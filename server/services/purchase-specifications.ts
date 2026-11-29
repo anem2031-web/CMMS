@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import { readScopeChunks } from "../_core/authz/read-batch";
 import { BYPASS_ALL_ROLES, VISIBILITY_POLICY } from "../_core/authz/policy";
 import { canPerformAction } from "../_core/authz/engine";
+import { loadSpecificationRejectionPhotos, saveSpecificationRejectionPhotos, SPECIFICATION_REJECTION_ATTACHMENT, type SpecificationPhotoPort } from "./purchase-specification-photos";
 import {
   CONSTRUCTION_SPECIFICATION_ROLE, canReviewPurchaseSpecifications, canViewPurchaseSpecifications, canReadSpecificationReturns,
   specificationDecisionInput, specificationListInput, type SpecificationActor,
@@ -11,6 +12,7 @@ import {
 export type PurchaseSpecificationPorts = {
   database(): Promise<any>;
   readGuard(actor: SpecificationActor, orders?: readonly any[]): Promise<(order: any) => void>;
+  photos?: SpecificationPhotoPort;
 };
 async function rows(tx: any, statement: any): Promise<any[]> {
   const response = await tx.execute(statement);
@@ -112,6 +114,22 @@ export async function canReadSeniorSpecificationPhoto(
   return matches.some(row => [row.purchasedPhotoUrl, row.invoicePhotoUrl, row.warehousePhotoUrl].some(value => toKey(value) === key));
 }
 
+/** Evidence is private to its saved rejection decision; another readable reference cannot widen access. */
+export async function assertCanReadSpecificationRejectionPhoto(ports: PurchaseSpecificationPorts, actor: SpecificationActor, lotId: number, key: string): Promise<void> {
+  if (!canReviewPurchaseSpecifications(actor) && !canReadSpecificationReturns(actor)) throw new TRPCError({ code: "FORBIDDEN", message: "ليس لديك صلاحية لفتح صور رفض المطابقة" });
+  const db = await ports.database();
+  if (!db) throw Error("قاعدة البيانات غير متاحة");
+  const mode = canReviewPurchaseSpecifications(actor) ? "review" : "returns";
+  const live = await currentActor(db, actor, mode);
+  const [source] = await rows(db, sql`SELECT ${sourceColumns} ${sourceFrom} WHERE l.id=${lotId} AND ${sourceCondition}
+    AND l.specificationStatus IN ('rejected','partial')`);
+  if (!source) throw new TRPCError({ code: "FORBIDDEN", message: "دليل رفض المطابقة غير متاح" });
+  const authorize = await loadSpecificationParentScopes(db, live, [source], ports.readGuard);
+  authorize(source);
+  const [image] = await rows(db, sql`SELECT id FROM attachments WHERE entityType=${SPECIFICATION_REJECTION_ATTACHMENT} AND entityId=${lotId} AND fileKey=${key} LIMIT 1`);
+  if (!image) throw new TRPCError({ code: "FORBIDDEN", message: "الصورة لا تخص قرار رفض المطابقة" });
+}
+
 function dto(row: any) {
   const numeric = ["id", "lotId", "revision", "purchaseOrderId", "purchaseOrderItemId", "quantity", "receiptId", "receiptItemId", "warehouseId", "inventoryId", "remainingReturnableQuantity", "rejectedQuantity", "rejectedRemainingQuantity"];
   return { ...row, ...Object.fromEntries(numeric.map(key => [key, Number(row[key])])) };
@@ -169,6 +187,10 @@ export class PurchaseSpecificationsService {
         return live.role === "senior_management" ? [{ ...dto(row), canOpenOrder: false }] : [];
       }
     });
+    if (mode === "returns" && visible.length) {
+      const photos = await loadSpecificationRejectionPhotos(db, visible.map(row => Number(row.id)));
+      return { rows: visible.map(row => ({ ...row, rejectionPhotos: photos.get(Number(row.id)) || [] })), total: Number(count?.total || 0), page: input.page, pageSize: input.pageSize };
+    }
     return { rows: visible, total: Number(count?.total || 0), page: input.page, pageSize: input.pageSize };
   }
   async rejectedReturnSource(actor: SpecificationActor, id: number) {
@@ -182,7 +204,8 @@ export class PurchaseSpecificationsService {
     if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "الصنف المرفوض غير متاح للإرجاع أو اكتمل إرجاع كميته" });
     const authorize = await loadSpecificationParentScopes(db, live, [row], this.ports.readGuard);
     authorize(row);
-    return dto(row);
+    const photos = await loadSpecificationRejectionPhotos(db, [Number(row.id)]);
+    return { ...dto(row), rejectionPhotos: photos.get(Number(row.id)) || [] };
   }
   async decide(actor: SpecificationActor, rawInput: unknown) {
     capability(actor, "review");
@@ -229,13 +252,16 @@ export class PurchaseSpecificationsService {
         }
       }
       const status = partial ? "partial" : input.decision;
+      const rejectionPhotos = input.decision === "rejected"
+        ? await saveSpecificationRejectionPhotos(tx, live.id, input.id, input.rejectionPhotoKeys || [], this.ports.photos)
+        : [];
       const result = await tx.execute(sql`UPDATE inventory_lots SET specificationStatus=${status},
         specificationRejectedQuantity=${rejected},specificationRejectedRemainingQuantity=${rejected},
         specificationRevision=specificationRevision+1,specificationReviewedById=${live.id},specificationReviewedAt=CURRENT_TIMESTAMP,specificationNotes=${notes}
         WHERE id=${input.id} AND specificationStatus='pending' AND specificationRevision=${input.revision}`);
       if (Number(result?.[0]?.affectedRows) !== 1) throw new TRPCError({ code: "CONFLICT", message: "تغير قرار المطابقة أثناء الحفظ" });
       await tx.execute(sql`INSERT INTO audit_logs(userId,action,entityType,entityId,newValues)
-        VALUES (${live.id},${`specification_${input.decision}`},'inventory_lot',${input.id},${JSON.stringify({ purchaseOrderId: row.purchaseOrderId, purchaseOrderItemId: row.purchaseOrderItemId, receiptId: row.receiptId, receiptItemId: row.receiptItemId, status, notes, quantity: input.decision === "rejected" ? rejected : received, receivedQuantity: received, approvedQuantity: approved, rejectedQuantity: rejected, unit: row.unit })})`);
+        VALUES (${live.id},${`specification_${input.decision}`},'inventory_lot',${input.id},${JSON.stringify({ purchaseOrderId: row.purchaseOrderId, purchaseOrderItemId: row.purchaseOrderItemId, receiptId: row.receiptId, receiptItemId: row.receiptItemId, status, notes, quantity: input.decision === "rejected" ? rejected : received, receivedQuantity: received, approvedQuantity: approved, rejectedQuantity: rejected, unit: row.unit, rejectionPhotoKeys: rejectionPhotos.map(photo => photo.fileKey) })})`);
       return partial ? { id: input.id, status, revision: input.revision + 1, approvedQuantity: approved, rejectedQuantity: rejected }
         : { id: input.id, status, revision: input.revision + 1 };
     });

@@ -11,6 +11,7 @@ export interface MediaAccessPort {
   authorize(user: MediaActor, reference: MediaReference, key?: string): Promise<void>;
 }
 const denied = () => new TRPCError({ code: "FORBIDDEN", message: "ليس لديك صلاحية لفتح هذا الملف" });
+const specificationRejectionAttachmentType = "purchase_specification_rejection";
 
 async function teamReportMediaReadable(user: MediaActor, ticketId: number, key?: string): Promise<boolean> {
   if (!key || !["technician", "it_manager", "it_member", "warehouse"].includes(user.role)) return false;
@@ -122,6 +123,14 @@ export const mediaAccessPort: MediaAccessPort = {
     }
     if (ref.kind === "attachment") {
       const type = ref.entityType || "";
+      if (type === specificationRejectionAttachmentType) {
+        if (!key || !ref.parentId) throw denied();
+        const [{ getDb }, { createPurchaseOrderReadGuard }, { assertCanReadSpecificationRejectionPhoto }] = await Promise.all([
+          import("../db"), import("./guard"), import("../../services/purchase-specifications"),
+        ]);
+        await assertCanReadSpecificationRejectionPhoto({ database: getDb, readGuard: createPurchaseOrderReadGuard }, user, ref.parentId, key);
+        return;
+      }
       if (isPurchaseDocumentAttachment(type)) {
         // Preserve the delegate's existing frozen archive access, independent of
         // a later PO reassignment. The new approval prerequisite is financial-role only.
@@ -239,6 +248,12 @@ export async function assertMediaAccess(user: MediaActor | null | undefined, raw
   if (key.startsWith("cmms/backups/")) throw denied();
   if (user.role === "observer") return key;
   const references = await port.references(key);
+  // Saved rejection evidence retains its original receipt/PO boundary even if
+  // someone later grafts the same key onto an otherwise readable image record.
+  const rejectionReferences = references.filter(ref => ref.kind === "attachment" && ref.entityType === specificationRejectionAttachmentType);
+  for (const reference of rejectionReferences) {
+    await port.authorize(user, reference, key);
+  }
   const externalReferences = references.filter(reference => reference.kind === "external");
   if (isDelegateRole(user.role) && externalReferences.length) {
     // A report/image graft must not turn an original financial PDF into a new
@@ -267,6 +282,7 @@ export async function assertMediaAccess(user: MediaActor | null | undefined, raw
       await port.authorize(user, reference, key);
     }
   }
+  if (rejectionReferences.length) return key;
   // Preview an unlinked upload only. Once saved, its parent determines access
   // even if the uploader later loses access to that document.
   if (user.role !== "gate_security" && !references.length && key.startsWith(`cmms/uploads/u-${user.id}/`)) return key;

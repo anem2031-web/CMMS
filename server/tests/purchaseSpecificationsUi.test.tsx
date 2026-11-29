@@ -3,9 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fixture = vi.hoisted(() => ({ rejected: { rows: [] as any[], total: 0, page: 1, pageSize: 10 }, error: null as any, loading: false, queryCalls: [] as any[] }));
+const fixture = vi.hoisted(() => ({ rejected: { rows: [] as any[], total: 0, page: 1, pageSize: 10 }, error: null as any, loading: false, queryCalls: [] as any[], compress: vi.fn() }));
+vi.mock("../../client/src/hooks/useOfflineUpload", () => ({ compressImage: fixture.compress }));
 vi.mock("../../client/src/lib/trpc", () => ({ trpc: { purchaseSpecifications: {
   decide: { useMutation: () => ({ mutate: vi.fn(), isPending: false }) },
   rejectedReturns: { useQuery: (input: any, options: any) => { fixture.queryCalls.push({ input, options }); return { data: fixture.rejected, isLoading: fixture.loading, error: fixture.error }; } },
@@ -17,7 +18,7 @@ vi.mock("../../client/src/components/ui/dialog", () => ({
 }));
 vi.mock("wouter", () => ({ Link: ({ href, children, ...props }: any) => <a href={href} {...props}>{children}</a> }));
 
-import { SpecificationReviewList, RejectedSpecificationReturns } from "../../client/src/components/purchase/PurchaseSpecifications";
+import { SpecificationReviewList, RejectedSpecificationReturns, SpecificationRejectionDialog, uploadSpecificationRejectionPhoto } from "../../client/src/components/purchase/PurchaseSpecifications";
 
 const row = { id: 81, revision: 3, status: "pending", purchaseOrderId: 52, poNumber: "PR-TEST-52", purchaseOrderItemId: 33, itemName: "مادة الإنشاءات", quantity: 5, unit: "قطعة", receiptNumber: "REC-24", warehouseName: "الرئيسي", lotCode: "LOT-81", supplierName: "المورد", invoiceNumber: "INV-52", receivedAt: "2026-11-04", warehousePhotoUrl: "/api/media?key=goods-photo", purchasedPhotoUrl: "/api/media?key=purchase-photo", invoicePhotoUrl: "/api/media?key=invoice-photo", remainingReturnableQuantity: 4 };
 const componentSource = readFileSync(new URL("../../client/src/components/purchase/PurchaseSpecifications.tsx", import.meta.url), "utf8");
@@ -43,7 +44,24 @@ function specificationEffect() {
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-beforeEach(() => { fixture.rejected = { rows: [], total: 0, page: 1, pageSize: 10 }; fixture.error = null; fixture.loading = false; fixture.queryCalls = []; });
+function photoHarness(enabled = true, upload: any = vi.fn(async (file: any) => ({ fileKey: `cmms/uploads/${file.name}`, fileUrl: `/${file.name}` }))) {
+  const hook = nodes(componentSource, ts.isFunctionDeclaration).find(node => node.name?.text === "useSpecificationRejectionPhotos")!;
+  let photos: any[] = [], cleanup = () => {}, nextId = 0;
+  const updates = vi.fn((value: any[]) => { photos = value; });
+  const urls = { createObjectURL: vi.fn(() => `blob:photo-${++nextId}`), revokeObjectURL: vi.fn() };
+  const errors = vi.fn();
+  const fn = evaluate(hook.getText().replace(/^export /, ""), {
+    useState: (value: any) => [value, updates], useRef: (value: any) => ({ current: value }),
+    useEffect: (effect: () => () => void) => { cleanup = effect(); }, URL: urls, AbortController, Error,
+    crypto: { randomUUID: () => `draft-${++nextId}` }, MAX_REJECTION_PHOTOS: 4,
+    toast: { error: errors }, uploadSpecificationRejectionPhoto: upload,
+  });
+  return { controller: fn(enabled), photos: () => photos, cleanup: () => cleanup(), upload, urls, errors, updates };
+}
+const imageFile = (name = "photo.jpg") => ({ name, type: "image/jpeg", size: 1024 }) as File;
+
+beforeEach(() => { fixture.rejected = { rows: [], total: 0, page: 1, pageSize: 10 }; fixture.error = null; fixture.loading = false; fixture.queryCalls = []; fixture.compress.mockReset(); fixture.compress.mockImplementation(async file => file); });
+afterEach(() => vi.unstubAllGlobals());
 
 describe("rejected specification presentation inside Returns Center", () => {
   it("filters only the loaded page in either language while retaining the exact source links and server paging", () => {
@@ -103,18 +121,25 @@ describe("specification review UI", () => {
     expect(html).toContain("goods-photo"); expect(html).not.toContain('href="/purchase-orders/52"');
     expect(html).not.toContain("مطابق — موافقة"); expect(html).not.toContain("غير مطابق — رفض"); expect(html).not.toContain("ملاحظات المطابقة (اختياري)");
   });
-  it("sends independent server id/revision decisions, trimmed notes and no stock mutation", () => {
+  it("keeps approval unchanged and opens the rejection dialog before sending a separate confirmed rejection", async () => {
     const callbacks = nodes(componentSource, ts.isJsxAttribute).filter(node => node.name.getText() === "onClick" && node.initializer?.getText().includes("decide.mutate"));
-    expect(callbacks).toHaveLength(2);
+    expect(callbacks).toHaveLength(1);
     const mutate = vi.fn();
     for (const callback of callbacks) {
       const expression = (callback.initializer as ts.JsxExpression).expression!.getText();
       evaluate(expression, { decide: { mutate }, row, notes: { [row.id]: "  غير مطابق  " }, rejectedQuantity: 2 })();
     }
-    expect(mutate.mock.calls.map(([input]) => ({ ...input }))).toEqual([
-      { id: 81, revision: 3, decision: "approved", notes: "غير مطابق" },
-      { id: 81, revision: 3, decision: "rejected", rejectedQuantity: 2, notes: "غير مطابق" },
-    ]);
+    expect(mutate.mock.calls.map(([input]) => ({ ...input }))).toEqual([{ id: 81, revision: 3, decision: "approved", notes: "غير مطابق" }]);
+    expect(mutate.mock.calls[0][0]).not.toHaveProperty("rejectionPhotoKeys");
+    const open = nodes(componentSource, ts.isJsxAttribute).find(node => node.name.getText() === "onClick" && node.initializer?.getText().includes("setRejection({ row"))!;
+    const setRejection = vi.fn();
+    evaluate((open.initializer as ts.JsxExpression).expression!.getText(), { setRejection, row, rejectedQuantity: 2, notes: { [row.id]: "سبب الرفض" } })();
+    expect(setRejection).toHaveBeenCalledWith({ row, quantity: 2, notes: "سبب الرفض" });
+    expect(mutate).toHaveBeenCalledTimes(1);
+    const confirmed = nodes(componentSource, ts.isJsxAttribute).find(node => node.name.getText() === "onConfirm" && node.initializer?.getText().includes("decide.mutateAsync"))!;
+    const mutateAsync = vi.fn(async () => ({}));
+    await evaluate((confirmed.initializer as ts.JsxExpression).expression!.getText(), { decide: { mutateAsync }, rejection: { row, quantity: 2 } })("سبب الرفض", ["cmms/uploads/rejected.jpg"]);
+    expect(mutateAsync).toHaveBeenCalledWith({ id: 81, revision: 3, decision: "rejected", rejectedQuantity: 2, notes: "سبب الرفض", rejectionPhotoKeys: ["cmms/uploads/rejected.jpg"] });
   });
   it.each(["construction_procurement_manager", "admin", "owner", "warehouse", "accounting", "senior_management", "technician", "maintenance_manager"])("preserves exact tab grant for %s", role => {
     expect(evaluate(initializer(orderSource, "canReviewSpecifications"), { user: { role } })).toBe(["construction_procurement_manager", "admin", "owner"].includes(role));
@@ -138,6 +163,14 @@ describe("specification review UI", () => {
 });
 
 describe("rejected stock handoff to native supplier returns", () => {
+  it("shows saved rejection photos under the reason with exact preview URLs and no removal controls", () => {
+    fixture.rejected = { rows: [{ ...row, status: "partial", notes: "سبب الرفض", rejectionPhotos: [{ id: 1, fileKey: "cmms/uploads/rejection-1.jpg", fileUrl: "/api/media?key=cmms%2Fuploads%2Frejection-1.jpg" }] }], total: 1, page: 1, pageSize: 10 };
+    const html = renderToStaticMarkup(<RejectedSpecificationReturns />);
+    expect(html.indexOf("سبب الرفض")).toBeLessThan(html.indexOf("صور توضح سبب الرفض"));
+    expect(html).toContain('aria-label="تكبير صورة الرفض 1 — PR-TEST-52"');
+    expect(html).toContain('src="/api/media?key=cmms%2Fuploads%2Frejection-1.jpg"');
+    expect(html).not.toContain("حذف صورة الرفض");
+  });
   it("shows remaining rejected quantity and a verified-source link without creating a return", () => {
     fixture.rejected.rows = [{ ...row, status: "rejected", notes: "المقاس لا يطابق" }]; fixture.rejected.total = 1;
     const html = renderToStaticMarkup(<RejectedSpecificationReturns />);
@@ -172,5 +205,104 @@ describe("rejected stock handoff to native supplier returns", () => {
     expect(evaluate(expression, { ...base, returnLotInfo: { trackingToken: "other-lot" } })).toBe(true);
     expect(evaluate(expression, { ...base, returnWarehouseId: "8" })).toBe(true);
     expect(evaluate(expression, { ...base, specificationRequested: false, specificationReady: false })).toBe(false);
+  });
+});
+
+describe("optional rejection image dialog", () => {
+  it("keeps the chosen quantity read-only and offers separate camera/gallery inputs sharing a four-photo budget", () => {
+    const html = renderToStaticMarkup(<SpecificationRejectionDialog row={{ ...row, quantity: 20 }} rejectedQuantity={9} initialNotes="سبب الرفض" saving={false} canDecide onClose={() => {}} onConfirm={async () => {}} />);
+    expect(html).toContain('id="specification-confirm-rejected-quantity"');
+    expect(html).toContain('readOnly=""'); expect(html).toContain('value="9"');
+    expect(html).toContain('capture="environment"'); expect(html).toContain('multiple=""');
+    expect(html).toContain("اختيار صور الرفض من الجهاز"); expect(html).toContain("التقاط صورة للرفض");
+    expect(html).toContain("تأكيد الرفض"); expect(html).toContain("0 / 4");
+  });
+  it("does not expose uploads or rejection controls to a view-only actor", () => {
+    const html = renderToStaticMarkup(<SpecificationRejectionDialog row={row} rejectedQuantity={2} initialNotes="" saving={false} canDecide={false} onClose={() => {}} onConfirm={async () => {}} />);
+    expect(html).not.toContain('type="file"'); expect(html).not.toContain("تأكيد الرفض");
+    const h = photoHarness(false); h.controller.addPhotos([imageFile()]);
+    expect(h.upload).not.toHaveBeenCalled(); expect(h.urls.createObjectURL).not.toHaveBeenCalled();
+    expect(h.controller.photoKeys()).toBeNull(); h.cleanup();
+  });
+  it("reserves four slots synchronously across overlapping camera and gallery selections", async () => {
+    const h = photoHarness();
+    h.controller.addPhotos([imageFile("1.jpg"), imageFile("2.jpg"), imageFile("3.jpg")]);
+    h.controller.addPhotos([imageFile("4.jpg"), imageFile("5.jpg")]);
+    expect(h.photos()).toHaveLength(4); expect(h.upload).toHaveBeenCalledTimes(4);
+    expect(h.controller.photoKeys()).toBeNull();
+    await tick();
+    expect(h.controller.photoKeys()).toEqual(["cmms/uploads/1.jpg", "cmms/uploads/2.jpg", "cmms/uploads/3.jpg", "cmms/uploads/4.jpg"]);
+    expect(h.errors).toHaveBeenCalledWith("يمكن إرفاق أربع صور فقط للرفض"); h.cleanup();
+  });
+  it("rejects non-image and oversized inputs while accepting Android octet-stream image files", async () => {
+    const h = photoHarness();
+    h.controller.addPhotos([
+      { name: "document.pdf", type: "application/pdf", size: 1000 },
+      { name: "camera.jpg", type: "application/octet-stream", size: 1000 },
+      { name: "too-large.jpg", type: "image/jpeg", size: 16 * 1024 * 1024 + 1 },
+      { name: "empty.png", type: "image/png", size: 0 },
+    ] as File[]);
+    await tick();
+    expect(h.photos()).toHaveLength(1); expect(h.upload).toHaveBeenCalledTimes(1);
+    expect(h.photos()[0].file.name).toBe("camera.jpg"); expect(h.errors).toHaveBeenCalledTimes(3); h.cleanup();
+  });
+  it("checks final reason, upload completion, read-only state and duplicate clicks before confirmation", async () => {
+    const expression = initializer(componentSource, "confirm"), onConfirm = vi.fn(async () => ({}));
+    const base = { images: { photoKeys: () => [] }, canDecide: true, busy: false, submitLock: { current: false },
+      partial: true, reason: "  سبب الرفض  ", setSubmitting: vi.fn(), onConfirm };
+    for (const changes of [{ reason: " " }, { canDecide: false }, { busy: true }, { submitLock: { current: true } }, { images: { photoKeys: () => null } }]) {
+      await evaluate(expression, { ...base, ...changes })();
+    }
+    expect(onConfirm).not.toHaveBeenCalled();
+    await evaluate(expression, base)(); expect(onConfirm).toHaveBeenCalledWith("سبب الرفض", []);
+  });
+  it("keeps the rejection draft open while its nested image preview is active", () => {
+    const callback = nodes(componentSource, ts.isJsxAttribute).find(node => node.name.getText() === "onOpenChange" && node.initializer?.getText().includes("!busy && !preview"))!;
+    const onClose = vi.fn();
+    evaluate((callback.initializer as ts.JsxExpression).expression!.getText(), { busy: false, preview: { url: "blob:local-photo" }, onClose })(false);
+    expect(onClose).not.toHaveBeenCalled();
+    evaluate((callback.initializer as ts.JsxExpression).expression!.getText(), { busy: false, preview: null, onClose })(false);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+  it("blocks confirmation after an upload failure until retry succeeds or the failed image is removed", async () => {
+    const upload = vi.fn().mockRejectedValueOnce(Error("تعذر الرفع")).mockResolvedValueOnce({ fileKey: "cmms/uploads/retried.jpg", fileUrl: "/retried.jpg" });
+    const h = photoHarness(true, upload);
+    h.controller.addPhotos([imageFile()]); await tick();
+    expect(h.photos()[0]).toMatchObject({ status: "error", error: "تعذر الرفع" });
+    expect(h.controller.photoKeys()).toBeNull();
+    h.controller.retryPhoto(h.photos()[0].id); await tick();
+    expect(h.controller.photoKeys()).toEqual(["cmms/uploads/retried.jpg"]);
+    h.controller.removePhoto(h.photos()[0].id);
+    expect(h.controller.photoKeys()).toEqual([]); expect(h.urls.revokeObjectURL).toHaveBeenCalledTimes(1); h.cleanup();
+  });
+  it("aborts closing uploads, releases object URLs and ignores callbacks that finish after close", async () => {
+    let finish!: (value: any) => void;
+    const upload = vi.fn((_file: any, _signal: AbortSignal) => new Promise(resolve => { finish = resolve; }));
+    const h = photoHarness(true, upload); h.controller.addPhotos([imageFile()]);
+    const updateCount = h.updates.mock.calls.length;
+    h.cleanup();
+    expect(upload.mock.calls[0][1].aborted).toBe(true);
+    expect(h.urls.revokeObjectURL).toHaveBeenCalledTimes(1);
+    finish({ fileKey: "cmms/uploads/late.jpg", fileUrl: "/late.jpg" }); await tick();
+    expect(h.updates).toHaveBeenCalledTimes(updateCount);
+    h.controller.addPhotos([imageFile("after-close.jpg")]); expect(upload).toHaveBeenCalledTimes(1);
+  });
+  it("compresses and uploads through the existing endpoint with credentials, submitting clean keys separately", async () => {
+    const compressed = new Blob(["small"], { type: "image/jpeg" }); fixture.compress.mockResolvedValue(compressed);
+    const fetcher = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) => ({ ok: true, json: async () => ({ fileKey: "cmms/uploads/photo.jpg", url: "/api/media?key=photo.jpg" }) }));
+    vi.stubGlobal("fetch", fetcher);
+    expect(await uploadSpecificationRejectionPhoto(imageFile(), new AbortController().signal)).toEqual({ fileKey: "cmms/uploads/photo.jpg", fileUrl: "/api/media?key=photo.jpg" });
+    expect(fetcher.mock.calls[0][0]).toBe("/api/upload");
+    expect(fetcher.mock.calls[0][1]).toMatchObject({ method: "POST", credentials: "include" });
+    expect((fetcher.mock.calls[0][1] as any).body.get("file").type).toBe("image/jpeg");
+  });
+  it("rejects oversized compressed photos and unconfirmed upload responses without saving a decision", async () => {
+    fixture.compress.mockResolvedValue(new Blob([new Uint8Array(10 * 1024 * 1024 + 1)], { type: "image/jpeg" }));
+    const fetcher = vi.fn(); vi.stubGlobal("fetch", fetcher);
+    await expect(uploadSpecificationRejectionPhoto(imageFile(), new AbortController().signal)).rejects.toThrow("10 ميجابايت");
+    expect(fetcher).not.toHaveBeenCalled();
+    fixture.compress.mockResolvedValue(new Blob(["small"], { type: "image/jpeg" }));
+    fetcher.mockResolvedValue({ ok: true, json: async () => ({ url: "/missing-key.jpg" }) });
+    await expect(uploadSpecificationRejectionPhoto(imageFile(), new AbortController().signal)).rejects.toThrow("تعذر تأكيد رفع الصورة");
   });
 });

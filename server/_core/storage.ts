@@ -122,9 +122,9 @@ export async function storageGet(relKey: string): Promise<{ key: string; url: st
   }
 }
 
-export async function storageGetStream(relKey: string): Promise<{ stream: NodeJS.ReadableStream; contentType: string }> {
+export async function storageGetStream(relKey: string, options: { signal?: AbortSignal } = {}): Promise<{ stream: NodeJS.ReadableStream; contentType: string }> {
   const key = normalizeKey(relKey);
-  const response = await s3.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: key }));
+  const response = await s3.send(new GetObjectCommand({ Bucket: S3_BUCKET, Key: key }), options.signal ? { abortSignal: options.signal } : {});
   const stream = response.Body as NodeJS.ReadableStream;
   const contentType = response.ContentType || "application/octet-stream";
   return { stream, contentType };
