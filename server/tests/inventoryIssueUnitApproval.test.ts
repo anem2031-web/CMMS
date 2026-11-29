@@ -14,12 +14,14 @@ vi.mock("../services/inventory/issue-unit-request-conversion", () => ({
 const input = { inventoryId: 10, issueUnit: "حبة", factor: 20 };
 const dialect = new MySqlDialect();
 
-function fixture(options: { supplierReturnNumber?: string } = {}) {
+function fixture(options: { supplierReturnNumber?: string; specificationStatus?: string; rejectedQuantity?: string; rejectedRemainingQuantity?: string } = {}) {
   const item = { id: 10, unit: "كرتون", issueUnit: "كرتون", issueUnitApprovedAt: null as string | null,
     quantity: "3.000", averageCost: "100.0000", totalCostValue: "300.00", minQuantity: "1.000",
     conversionFactor: "1.0000", isFrozen: 0, linkedItemId: 21, warehouseId: 1 };
   const lots = [{ balanceId: 1, lotId: 55, lotCode: "LOT-55", quantity: "3.000", remainingQuantity: "3.000",
-    originalQuantity: "4.000", issueUnit: "كرتون", issueUnitCost: "100.0000", conversionFactor: "1.0000" }];
+    originalQuantity: "4.000", issueUnit: "كرتون", issueUnitCost: "100.0000", conversionFactor: "1.0000",
+    specificationStatus: options.specificationStatus ?? null, specificationRejectedQuantity: options.rejectedQuantity ?? null,
+    specificationRejectedRemainingQuantity: options.rejectedRemainingQuantity ?? null }];
   const writes: Array<{ table: string; values?: any }> = [];
   const db = {
     execute: vi.fn(async statement => {
@@ -87,6 +89,26 @@ describe("warehouse issue unit approval", () => {
     await expect(matchCatalogIssueUnit(f.db, { inventoryId: 10, expectedCatalogUnit: "علبة" }, 9)).rejects.toMatchObject({ code: "CONFLICT" });
     await matchCatalogIssueUnit(f.db, { inventoryId: 10, expectedCatalogUnit: "كرتون" }, 9);
     expect(f.writes).toContainEqual({ table: "catalog_audit_logs", values: expect.objectContaining({ entityId: 21 }) });
+  });
+
+  it.each(["9.000", "0.000"])("does not reinterpret a partial inspection's original rejected quantity when its reserve is %s", async rejectedRemainingQuantity => {
+    const f = fixture({ specificationStatus: "partial", rejectedQuantity: "9.000", rejectedRemainingQuantity });
+    const preview = await previewIssueUnitConversion(f.db, input);
+    expect(preview.blockers).toContainEqual(expect.stringContaining("رفض جزء منها"));
+    await expect(approveIssueUnitConversion(f.db, { ...input, confirmationToken: preview.confirmationToken }, 9))
+      .rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.writes).toHaveLength(0);
+  });
+
+  it("rechecks the partial decision when confirming a preview made before the inspection", async () => {
+    const f = fixture();
+    const preview = await previewIssueUnitConversion(f.db, input);
+    f.lots[0].specificationStatus = "partial";
+    f.lots[0].specificationRejectedQuantity = "1.000";
+    f.lots[0].specificationRejectedRemainingQuantity = "1.000";
+    await expect(approveIssueUnitConversion(f.db, { ...input, confirmationToken: preview.confirmationToken }, 9))
+      .rejects.toMatchObject({ code: "CONFLICT" });
+    expect(f.writes).toHaveLength(0);
   });
 
   it("grants the three endpoints to active warehouse accounts among guarded roles", () => {

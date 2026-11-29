@@ -151,7 +151,7 @@ export const returnsRouter = router({
         const purchaseOrderId = lot.purchaseOrderId ?? receipt.purchaseOrderId ?? null;
         const po = purchaseOrderId ? await db.getPurchaseOrderById(purchaseOrderId) : null;
         const inventoryQuantity = Number((item as any).quantity || 0);
-        const availableQuantity = Math.min(lot.balanceQuantity, lot.remainingQuantity, inventoryQuantity);
+        const availableQuantity = Math.min(lot.availableQuantity ?? lot.balanceQuantity, lot.remainingQuantity, inventoryQuantity);
         if (!(availableQuantity > 0)) throw new Error("لا يوجد رصيد متاح للإرجاع من هذه الدفعة");
 
         return {
@@ -200,6 +200,7 @@ export const returnsRouter = router({
       inventoryId: z.number().optional(),
       // 2B-8: عند تفعيل Lots يكون هذا هو المدخل الوحيد الموثوق لتحديد الصنف/المصدر.
       lotTrackingToken: z.string().trim().min(1).optional(),
+      specificationId: z.number().int().positive().optional(),
       warehouseId: z.number().int().positive().optional(),
       returnedQuantity: z.number().min(1),
       reason: z.string().min(1, "سبب الإرجاع مطلوب"),
@@ -222,6 +223,7 @@ export const returnsRouter = router({
           result = await db.createLotAwareSupplierReturn({
             trackingToken,
             warehouseId: input.warehouseId,
+            specificationId: input.specificationId,
             returnedQuantity: input.returnedQuantity,
             reason: input.reason,
             recipientName: input.recipientName,

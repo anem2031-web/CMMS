@@ -3,7 +3,13 @@ import base from "../maintenance-team-tickets/execution-vitest.config.mjs";
 
 const files = [
   "server/tests/purchaseSpecificationsGuard.test.ts",
+  "server/tests/inventoryIssueUnitApproval.test.ts",
   "server/tests/purchaseSpecificationsService.test.ts",
+  "server/tests/purchaseSpecificationsPartial.test.ts",
+  "server/tests/purchaseSpecificationsPartialCompletion.test.ts",
+  "server/tests/purchaseSpecificationsPartialMovement.test.ts",
+  "server/tests/purchaseSpecificationsPartialReaders.test.ts",
+  "server/tests/purchaseSpecificationsPartialSupplierReturn.test.ts",
   "server/tests/purchaseSpecificationsRpc.test.ts",
   "server/tests/purchaseSpecificationsWriters.test.ts",
   "server/tests/purchaseSpecificationsUi.test.tsx",

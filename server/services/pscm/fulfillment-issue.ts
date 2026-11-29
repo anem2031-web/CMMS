@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { sql } from "drizzle-orm";
+import { specificationAvailableSql } from "../purchase-specification-guards";
 import { APP_ROLE } from "../../../shared/roles";
 import { assertCanPerformItemStatusAction } from "../../_core/authz/engine";
 import { getActiveCatalogUnitCanonicalName } from "../../_core/catalog-unit-governance";
@@ -105,7 +106,7 @@ export async function issuePscmFulfillment(input: PscmFulfillmentIssueInput, act
     // Match the central writer's stock-then-lot lock order.
     const [stock] = await executionRows(tx, sql`SELECT id,quantity,isFrozen FROM inventory WHERE id=${inventoryId} FOR UPDATE`);
     const [lot] = await executionRows(tx, sql`SELECT l.trackingToken,l.specificationStatus,l.purchaseUnit,l.issueUnit,
-        l.conversionFactor,l.remainingQuantity,b.quantity AS balance
+        l.conversionFactor,l.remainingQuantity,${specificationAvailableSql("l", sql`b.inventoryId`, sql`b.quantity`)} AS balance
       FROM inventory_lots l
       INNER JOIN warehouse_receipt_items li ON li.id=l.receiptItemId AND li.receiptId=l.receiptId
       INNER JOIN warehouse_receipts r ON r.id=li.receiptId AND r.status='confirmed'
@@ -114,7 +115,7 @@ export async function issuePscmFulfillment(input: PscmFulfillmentIssueInput, act
         AND l.sourceType='receipt' AND li.purchaseOrderItemId=${input.purchaseOrderItemId} AND li.inventoryId=${inventoryId} FOR UPDATE`);
     const needsMatching = item.reviewRole === APP_ROLE.CONSTRUCTION_PROCUREMENT_MANAGER;
     if (!lot || !stock || Number(stock.isFrozen) === 1 || !lot.trackingToken ||
-      (lot.specificationStatus !== "approved" && (needsMatching || lot.specificationStatus != null))) {
+      (lot.specificationStatus !== "approved" && lot.specificationStatus !== "partial" && (needsMatching || lot.specificationStatus != null))) {
       throw new TRPCError({ code: "PRECONDITION_FAILED", message: "دفعة الاستلام غير جاهزة للصرف أو لم تُعتمد مطابقتها" });
     }
     const available = Math.min(Number(lot.balance), Number(lot.remainingQuantity), Number(stock.quantity));

@@ -79,6 +79,21 @@ describe("Available Lot filtering", () => {
   it("fails closed on a filtering read failure", async () => {
     await expect(filterSpecificationLots({ execute: async () => { throw Error("unavailable"); } }, [{ id: 1 }])).rejects.toThrow("unavailable");
   });
+  it("clips partial quantities using bounded source batches rather than one lookup per displayed lot", async () => {
+    const rows = Array.from({ length: 1201 }, (_, index) => ({ lotId: index + 100, inventoryId: index + 20000, quantity: 20 }));
+    for (const [index, row] of Array.from(rows.entries())) {
+      f.insert("warehouse_receipt_items", { id: index + 1000, receiptId: index + 500, purchaseOrderItemId: index + 700, inventoryId: row.inventoryId });
+      f.insert("inventory_lots", { id: row.lotId, receiptItemId: index + 1000, receiptId: index + 500, purchaseOrderItemId: index + 700,
+        specificationStatus: "partial", remainingQuantity: 20, specificationRejectedRemainingQuantity: 9 });
+      f.insert("inventory_lot_balances", { lotId: row.lotId, inventoryId: row.inventoryId, quantity: 20 });
+    }
+    f.queries.length = 0;
+    const filtered = await filterSpecificationLots(f.db, [...rows, ...rows]);
+    expect(filtered).toHaveLength(2402);
+    expect(filtered.every(row => row.quantity === 11)).toBe(true);
+    expect(f.queries.length).toBeLessThanOrEqual(8);
+    expect(f.queries.every(query => query.params.length <= 500)).toBe(true);
+  });
 });
 
 describe("Aggregate-only writes cannot bypass held physical lots", () => {
@@ -147,15 +162,15 @@ describe("Linked purchase item completion has its own fresh boundary", () => {
   it("denies completion while a pending receipt remains, without denying the old physical lot", async () => {
     await expect(assertSpecificationPurchaseItemCompletion(f.db, 100)).rejects.toThrow();
     await expect(assertSpecificationLotMovement(f.db, { lotId: 1, kind: "issue" })).resolves.toBeUndefined();
-    await expect(assertSpecificationPurchaseItemCompletion(f.db, 999)).resolves.toBeUndefined();
+    await expect(assertSpecificationPurchaseItemCompletion(f.db, 999)).resolves.toBe(true);
   });
   it("rechecks approval and rejection on each completion attempt, then stops holding exhausted rejected stock", async () => {
     f.memory.exec("UPDATE inventory_lots SET specificationStatus='approved' WHERE id=2");
-    await expect(assertSpecificationPurchaseItemCompletion(f.db, 100)).resolves.toBeUndefined();
+    await expect(assertSpecificationPurchaseItemCompletion(f.db, 100)).resolves.toBe(true);
     f.memory.exec("UPDATE inventory_lots SET specificationStatus='rejected' WHERE id=2");
     await expect(assertSpecificationPurchaseItemCompletion(f.db, 100)).rejects.toThrow();
     f.memory.exec("UPDATE inventory_lot_balances SET quantity=0 WHERE lotId=2");
-    await expect(assertSpecificationPurchaseItemCompletion(f.db, 100)).resolves.toBeUndefined();
+    await expect(assertSpecificationPurchaseItemCompletion(f.db, 100)).resolves.toBe(true);
     await expect(assertSpecificationPurchaseItemCompletion(f.db, 200)).rejects.toThrow();
   });
   it("propagates a completion infrastructure failure rather than allowing the linked item", async () => {

@@ -4,7 +4,8 @@ import { materialExecutionCostsEnabled } from "../../services/material-costs/fea
 import { getDb } from "../../_core/db/client";
 import { createRecipientWarehouseReturn, issueDelivery } from "../../_core/db/warehouse-returns";
 import { isInventoryLotsEnabled } from "../../_core/inventory-lots";
-import { filterSpecificationLots, loadEmergencyHolds } from "../../services/purchase-specification-guards";
+import { filterSpecificationLots, loadEmergencyHolds, specificationAvailableSql } from "../../services/purchase-specification-guards";
+import { specificationHeldReceiptSql } from "../materials/specification-purchase-coverage";
 import type {
   CatalogAdapter,
   DeliveryAdapter,
@@ -523,7 +524,7 @@ export const currentInventoryAdapter: InventoryAdapter = {
               eq(inventory.warehouseId, warehouseId),
               eq(inventory.isFrozen, 0),
               gt(inventoryLotBalances.quantity, "0"),
-              or(isNull(inventoryLots.specificationStatus), eq(inventoryLots.specificationStatus, "approved")),
+              gt(specificationAvailableSql("inventory_lots", sql`${inventory.id}`, sql`${inventoryLotBalances.quantity}`), 0),
             ),
           )
           .groupBy(inventory.id, inventory.linkedItemId)
@@ -616,7 +617,7 @@ export const currentInventoryAdapter: InventoryAdapter = {
       .orderBy(asc(inventoryLots.createdAt), asc(inventoryLots.id));
 
     const eligibleRows = await filterSpecificationLots(db, rows, (row) => Number(row.id));
-    return eligibleRows.map((row) => ({
+    return eligibleRows.filter(row => Number(row.quantity) > 0).map((row) => ({
       id: Number(row.id),
       inventoryId: Number(row.inventoryId),
       lotCode: String(row.lotCode),
@@ -802,10 +803,10 @@ export const currentWarehouseTransferAdapter: WarehouseTransferAdapter = {
 
 
 /** Read-only boundary over the current Purchase and confirmed Warehouse Receipt truth. */
-const specificationHeldReceiptQuantity = sql<number>`CASE WHEN EXISTS (
-  SELECT 1 FROM inventory_lots sl WHERE sl.receiptItemId=${warehouseReceiptItems.id}
-  AND sl.specificationStatus IN ('pending','rejected') AND sl.remainingQuantity>0
-) THEN ${warehouseReceiptItems.receivedQuantity} ELSE 0 END`;
+const specificationHeldReceiptQuantity = specificationHeldReceiptSql({
+  receiptItemId: sql`${warehouseReceiptItems.id}`, inventoryId: sql`${warehouseReceiptItems.inventoryId}`,
+  receivedQuantity: sql`${warehouseReceiptItems.receivedQuantity}`,
+});
 
 export const currentPurchaseAdapter: PurchaseAdapter = {
   async getOrdersByIds(ids) {

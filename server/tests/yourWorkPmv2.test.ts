@@ -55,6 +55,8 @@ function stock(warehouseId = 2, specificationStatus: string | null = null, quant
 beforeEach(() => {
   vi.stubEnv("PMV2_SIMPLIFIED_ENABLED", "false"); vi.stubEnv("INVENTORY_LOTS_ENABLED", "true"); statements = []; memory = new DatabaseSync(":memory:");
   memory.function("UNIX_TIMESTAMP", timestamp);
+  memory.function("GREATEST", { varargs: true }, (...values) => Math.max(...values.map(Number)));
+  memory.function("LEAST", { varargs: true }, (...values) => Math.min(...values.map(Number)));
   const selected = [schema.pmv2MaterialRequests, schema.pmv2MaterialRequestItems, schema.pmv2MaterialUsages, schema.pmv2TaskItems, schema.pmv2Tasks, schema.pmv2Teams,
     schema.pmv2ItemActions, schema.pmv2Visits, schema.pmv2ProgramTargets, schema.warehouses, schema.catalogItems, schema.inventory,
     schema.inventoryLots, schema.inventoryLotBalances, schema.pmv2MaterialPurchaseLinks, schema.purchaseOrderItems, schema.purchaseOrders,
@@ -96,7 +98,7 @@ describe("Batched PMV2 personal warehouse actions", () => {
   it("keeps specification-held receipts in the pending purchase coverage", async () => {
     base(); request(); insert("purchase_orders", { id: 1, status: "approved" }); insert("purchase_order_items", { id: 1, purchaseOrderId: 1, status: "delivered_to_warehouse" });
     insert("warehouse_receipts", { id: 1, status: "confirmed" }); insert("warehouse_receipt_items", { id: 1, receiptId: 1, purchaseOrderItemId: 1, receivedQuantity: 5 });
-    insert("inventory_lots", { id: 1, receiptItemId: 1, specificationStatus: "pending" });
+    insert("inventory_lots", { id: 1, receiptItemId: 1, specificationStatus: "pending", remainingQuantity: 5 });
     insert("pmv2_material_purchase_links", { id: 1, materialRequestItemId: 100, purchaseOrderId: 1, purchaseOrderItemId: 1, linkedQuantity: 5 });
     expect(await readPmv2Operations(database(), actor(), support())).toEqual([]);
   });

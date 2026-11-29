@@ -80,6 +80,18 @@ describe("specification review UI", () => {
     for (const key of ["goods-photo", "purchase-photo", "invoice-photo"]) expect(html).toContain(key);
     expect(html).not.toContain("receiptId=");
   });
+  it("defaults the rejected quantity to all received stock and explains automatic approval of the remainder", () => {
+    const html = renderToStaticMarkup(<SpecificationReviewList data={{ rows: [{ ...row, quantity: 20 }], total: 1, page: 1, pageSize: 10 }} isLoading={false} page={1} onPageChange={() => {}} onDecisionSaved={() => {}} />);
+    expect(html).toContain("الكمية المراد رفضها"); expect(html).toContain('value="20"');
+    expect(html).toContain('max="20"'); expect(html).toContain('step="0.001"');
+    expect(html).toContain("زر «مطابق — موافقة» يعتمد كامل الكمية المستلمة");
+  });
+  it("shows only the rejected portion as returnable while preserving the full received quantity", () => {
+    fixture.rejected = { rows: [{ ...row, status: "partial", quantity: 20, rejectedQuantity: 9, rejectedRemainingQuantity: 9, remainingReturnableQuantity: 9 }], total: 1, page: 1, pageSize: 10 };
+    const html = renderToStaticMarkup(<RejectedSpecificationReturns />);
+    expect(html).toContain("الكمية المرفوضة"); expect(html).toContain("9 قطعة");
+    expect(html).toContain("20 قطعة"); expect(html).toContain("المتبقي القابل للإرجاع: 9 قطعة");
+  });
   it("reports load failures and empty scope explicitly", () => {
     const props = { isLoading: false, page: 1, onPageChange: () => {}, onDecisionSaved: () => {} };
     expect(renderToStaticMarkup(<SpecificationReviewList {...props} error={{ message: "تعذر تحميل المطابقة" }} />)).toContain('role="alert"');
@@ -97,11 +109,11 @@ describe("specification review UI", () => {
     const mutate = vi.fn();
     for (const callback of callbacks) {
       const expression = (callback.initializer as ts.JsxExpression).expression!.getText();
-      evaluate(expression, { decide: { mutate }, row, notes: { [row.id]: "  غير مطابق  " } })();
+      evaluate(expression, { decide: { mutate }, row, notes: { [row.id]: "  غير مطابق  " }, rejectedQuantity: 2 })();
     }
     expect(mutate.mock.calls.map(([input]) => ({ ...input }))).toEqual([
       { id: 81, revision: 3, decision: "approved", notes: "غير مطابق" },
-      { id: 81, revision: 3, decision: "rejected", notes: "غير مطابق" },
+      { id: 81, revision: 3, decision: "rejected", rejectedQuantity: 2, notes: "غير مطابق" },
     ]);
   });
   it.each(["construction_procurement_manager", "admin", "owner", "warehouse", "accounting", "senior_management", "technician", "maintenance_manager"])("preserves exact tab grant for %s", role => {

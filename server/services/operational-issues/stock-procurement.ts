@@ -4,7 +4,7 @@ import { DEFAULT_PURCHASE_DELIVERY_DAYS } from "../../../shared/purchaseItemNeed
 import type { OperationalActor, OperationalLine, OperationalOrder, OperationalPurchaseLink, OperationalStock } from "../../../shared/operational-issues";
 import { executionRows as rows } from "./issue-reference";
 import { dispatchContext } from "../../../shared/operational-dispatch";
-import { loadEmergencyHolds } from "../purchase-specification-guards";
+import { loadEmergencyHolds, specificationAvailableSql } from "../purchase-specification-guards";
 
 export interface OperationalPurchasePorts {
   nextNumber(): Promise<string>;
@@ -51,7 +51,8 @@ export async function loadOperationalStock(tx: any, lines: OperationalLine[], lo
     FROM inventory i INNER JOIN warehouses w ON (w.id=i.warehouseId OR (i.warehouseId IS NULL AND w.id=(SELECT MIN(m.id) FROM warehouses m WHERE m.type='main' AND m.isActive=1)))
     WHERE i.linkedItemId IN (${catalogIds}) AND i.isFrozen=0 AND w.isActive=1 ${warehouseId ? sql`AND w.id=${warehouseId}` : sql``} ORDER BY i.id ${lock ? sql`FOR UPDATE` : sql``}`);
   const lots = await rows(tx, sql`SELECT b.inventoryId,b.quantity,l.id AS lotId,l.catalogItemId,l.lotCode,l.trackingToken,
-    l.issueUnit,l.issueUnitCost,l.remainingQuantity,l.createdAt AS receivedAt,l.specificationStatus,l.purchaseOrderItemId
+    l.issueUnit,l.issueUnitCost,l.remainingQuantity,l.createdAt AS receivedAt,l.specificationStatus,l.purchaseOrderItemId,
+    ${specificationAvailableSql("l", sql`b.inventoryId`, sql`b.quantity`)} AS specificationAvailableQuantity
     FROM inventory_lot_balances b INNER JOIN inventory_lots l ON l.id=b.lotId
     INNER JOIN inventory i ON i.id=b.inventoryId WHERE i.linkedItemId IN (${catalogIds}) AND b.quantity>0 ORDER BY l.createdAt,l.id,b.inventoryId`);
   const holds = await loadEmergencyHolds(tx, lots.map(lot => Number(lot.purchaseOrderItemId)));
@@ -68,10 +69,10 @@ export async function loadOperationalStock(tx: any, lines: OperationalLine[], lo
       let covered = 0;
       for (const lot of balances) {
         covered += Number(lot.quantity);
-        if (holds.has(Number(lot.purchaseOrderItemId)) || lot.specificationStatus === "pending" || lot.specificationStatus === "rejected") {
-          if (String(inventory.unit || "").trim() === line.unit.trim()) specificationHeldQuantity += Number(lot.quantity);
-          continue;
-        }
+        const available = holds.has(Number(lot.purchaseOrderItemId)) || ["pending", "rejected"].includes(lot.specificationStatus)
+          ? 0 : Number(lot.specificationAvailableQuantity);
+        if (String(inventory.unit || "").trim() === line.unit.trim()) specificationHeldQuantity += Math.max(0, Number(lot.quantity) - available);
+        if (!(available > 0)) continue;
         const valid = Number(lot.catalogItemId) === Number(line.catalogItemId)
           && String(lot.issueUnit || inventory.unit || "").trim() === line.unit.trim()
           && String(inventory.unit || "").trim() === line.unit.trim()
@@ -81,7 +82,7 @@ export async function loadOperationalStock(tx: any, lines: OperationalLine[], lo
         choices.push({ inventoryId: Number(inventory.id), warehouseId: Number(inventory.warehouseId),
           warehouseNameAr: String(inventory.warehouseNameAr), warehouseNameEn: inventory.warehouseNameEn || null,
           lotId: Number(lot.lotId), lotCode: String(lot.lotCode), trackingToken: String(lot.trackingToken),
-          quantity: Number(lot.quantity), unit: line.unit, unitCost: Number(lot.issueUnitCost), receivedAt: lot.receivedAt instanceof Date ? lot.receivedAt.toISOString() : String(lot.receivedAt || "") });
+          quantity: available, unit: line.unit, unitCost: Number(lot.issueUnitCost), receivedAt: lot.receivedAt instanceof Date ? lot.receivedAt.toISOString() : String(lot.receivedAt || "") });
       }
       if (Math.abs(covered - Number(inventory.quantity)) > 0.0005) needsReview = true;
     }

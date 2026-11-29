@@ -6,7 +6,7 @@ import { sql, and, eq, gte, notInArray } from "drizzle-orm";
 import * as schema from "../../drizzle/schema";
 import { captureDocumentSignature } from "../../shared/documentSignatureSnapshot";
 import { calculateMovementTotal, normalizeInventoryQuantity, roundTo } from "../_core/inventory-costing";
-import { createReceiptInventoryLot, consumeInventoryLotForIssue, moveInventoryLotBalanceForTransfer } from "../_core/inventory-lots";
+import { createReceiptInventoryLot, consumeInventoryLotForIssue, moveInventoryLotBalanceForTransfer, resolveInventoryLotForIssue } from "../_core/inventory-lots";
 import { assertSpecificationReceiptTracking } from "../services/purchase-specifications";
 import { assertSpecificationPurchaseItemCompletion } from "../services/purchase-specification-guards";
 import { specificationFixture, seedSpecificationReceipt, specificationPeople as people } from "./fixtures/purchaseSpecificationsSeed";
@@ -130,6 +130,7 @@ describe("Existing PO delivery writer cannot complete a held receipt using an un
       getPurchaseOrderById: async (id: number) => f.get("purchase_orders", id),
       getInventoryItemById: async (id: number) => f.get("inventory", id),
       assertSpecificationPurchaseItemCompletion,
+      resolveInventoryLotForIssue,
       assertOperationalIssueReference: async () => null,
       consumeInventoryLotForIssue,
       normalizeIssueCostAllocations: async () => [],

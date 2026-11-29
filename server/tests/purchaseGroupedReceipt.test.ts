@@ -51,6 +51,8 @@ function txFixture() {
     execute: async (query:any) => {
       const statement = dialect.sqlToQuery(query);
       if(statement.sql.includes("SELECT DATABASE()")) return [[{databaseName:"isolated_receipt_fixture"}]];
+      // Optional emergency tables are absent in this ordinary receipt fixture.
+      if (statement.sql.includes("information_schema.TABLES")) return [[], []];
       if (/SELECT id FROM purchase_order_items/.test(statement.sql) && statement.sql.includes("reviewRole=")) {
         return [f.items.filter(item => statement.params.includes(item.id) && item.reviewRole === "construction_procurement_manager").slice(0, 1).map(item => ({ id: item.id })), []];
       }

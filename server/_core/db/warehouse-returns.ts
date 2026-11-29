@@ -53,7 +53,7 @@ import { getInventoryItemById, getUserById } from "./deletes";
 import { getPOItemById, getPurchaseOrderById, getPOItems, updatePurchaseOrder } from "./purchase";
 import { getNextDeliveryNumber, getNextReturnNumber } from "./warehouse-receipts";
 import { calculateInventoryValue, calculateIssueQuantity, calculateIssueUnitCost, calculateMovementTotal, normalizeInventoryQuantity, roundTo } from "../inventory-costing";
-import { consumeInventoryLotForIssue, isInventoryLotsEnabled, resolveInventoryLotForSupplierReturn } from "../inventory-lots";
+import { consumeInventoryLotForIssue, isInventoryLotsEnabled, resolveInventoryLotForIssue, resolveInventoryLotForSupplierReturn } from "../inventory-lots";
 import { assertNoSpecificationAggregateBypass, assertSpecificationPurchaseItemCompletion } from "../../services/purchase-specification-guards";
 import { materialExecutionCostsEnabled } from "../../services/material-costs/feature";
 import { resolveExecutionCostContext } from "../../services/material-costs/context";
@@ -178,6 +178,7 @@ export async function getReturnSources(inventoryId: number, tx?: any) {
 export async function createLotAwareSupplierReturn(params: {
   trackingToken: string;
   warehouseId: number;
+  specificationId?: number;
   returnedQuantity: number;
   reason: string;
   recipientName?: string;
@@ -252,6 +253,10 @@ export async function createLotAwareSupplierReturn(params: {
       }
     }
 
+    // Match issue/transfer writers: hold Aggregate Inventory before the lot and
+    // balance locks, including when accepted and rejected shares move together.
+    await tx.execute(sql`SELECT id FROM inventory WHERE id = ${resolvedLot.inventoryId} FOR UPDATE`);
+
     const consumedLot = await consumeInventoryLotForIssue({
       tx,
       trackingToken: resolvedLot.trackingToken,
@@ -260,10 +265,11 @@ export async function createLotAwareSupplierReturn(params: {
       quantity: returnedQuantity,
       actionLabel: "المرتجع",
       specificationMovementKind: "supplier_return",
+      specificationId: params.specificationId,
     });
 
-    // Phase 5.2: بعد حجز رصيد الـLot نقفل Aggregate Inventory ونقرأ الرصيد
-    // ومتوسط التكلفة الحاليين. أي فشل بعد ذلك يعيد تعديلات الـLot بالـRollback.
+    // Re-read the current financial state under the same Aggregate Inventory
+    // lock. Any later failure rolls back the lot, reserve and stock together.
     await tx.execute(sql`SELECT id FROM inventory WHERE id = ${resolvedLot.inventoryId} FOR UPDATE`);
     const lockedInventoryRows = await tx
       .select()
@@ -1375,9 +1381,6 @@ export async function issueDelivery(params: {
     const item = await getInventoryItemById(params.inventoryId, tx);
     if (!item) throw new Error("الصنف غير موجود في المخزون");
     if (!lotsEnabled) await assertNoSpecificationAggregateBypass(tx, params.inventoryId);
-    if (params.markPurchaseOrderItemDelivered && params.purchaseOrderItemId) {
-      await assertSpecificationPurchaseItemCompletion(tx, params.purchaseOrderItemId);
-    }
     const operational = await assertOperationalIssueReference(tx, {
       ...params, selectedTicketItemId: params.costAllocations?.[0]?.ticketItemId,
       operationKey: params.operationalOperationKey, catalogItemId: (item as any).linkedItemId ?? null,
@@ -1396,6 +1399,22 @@ export async function issueDelivery(params: {
     if (deliveryQuantity <= 0) throw new Error("الكمية المسلّمة يجب أن تكون أكبر من صفر");
     if (deliveryQuantity > Number(item.quantity || 0)) {
       throw new Error(`الكمية المطلوبة (${deliveryQuantity}) أكبر من الرصيد المتاح (${item.quantity})`);
+    }
+
+    let shouldMarkPurchaseOrderItemDelivered = !!params.markPurchaseOrderItemDelivered;
+    if (shouldMarkPurchaseOrderItemDelivered && params.purchaseOrderItemId) {
+      const source = lotsEnabled ? await resolveInventoryLotForIssue({
+        tx,
+        trackingToken: lotTrackingToken,
+        inventoryId: params.inventoryId,
+        inventoryCatalogItemId: (item as any).linkedItemId ?? null,
+      }) : null;
+      // A partial inspection permits the accepted quantity from its own lot,
+      // while its rejected reserve must not complete the whole purchase line.
+      shouldMarkPurchaseOrderItemDelivered = await assertSpecificationPurchaseItemCompletion(
+        tx, params.purchaseOrderItemId,
+        source ? { lotId: source.lotId, inventoryId: params.inventoryId } : undefined,
+      );
     }
 
     // 2B-8: QR هو الحقيقة الفيزيائية للصرف. لا نثق بأي lotId مرسل من الواجهة؛
@@ -1445,7 +1464,7 @@ export async function issueDelivery(params: {
 
     const deliveryNumber = await getNextDeliveryNumber(tx);
 
-    if (params.markPurchaseOrderItemDelivered && params.purchaseOrderItemId && purchaseOrderId) {
+    if (shouldMarkPurchaseOrderItemDelivered && params.purchaseOrderItemId && purchaseOrderId) {
       // تحديث شرطي يمنع طلبين متزامنين من احتساب نفس احتياج البلاغ مرتين.
       // إذا سبق طلب آخر وغيّر الحالة إلى delivered_to_requester يفشل هذا الطلب
       // وتُرجع المعاملة كاملةً قبل خصم أي كمية إضافية من المخزون.
@@ -1538,7 +1557,7 @@ export async function issueDelivery(params: {
       });
     }
 
-    if (params.markPurchaseOrderItemDelivered && params.purchaseOrderItemId && purchaseOrderId) {
+    if (shouldMarkPurchaseOrderItemDelivered && params.purchaseOrderItemId && purchaseOrderId) {
       const allItems = await getPOItems(purchaseOrderId, tx);
       const activeItems = allItems.filter((poItem: any) =>
         !["rejected", "cancelled"].includes(poItem.status)

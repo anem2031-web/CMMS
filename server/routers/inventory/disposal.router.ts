@@ -50,7 +50,7 @@ export const disposalRouter = router({
           location: item.location ?? null,
           averageCost: item.averageCost ?? "0",
           inventoryQuantity: Number(item.quantity || 0),
-          availableQuantity: lot.balanceQuantity,
+          availableQuantity: lot.availableQuantity ?? lot.balanceQuantity,
           remainingQuantity: lot.remainingQuantity,
         };
       } catch (err: any) {

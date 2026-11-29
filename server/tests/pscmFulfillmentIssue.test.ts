@@ -40,6 +40,9 @@ function fixture() {
     INSERT INTO warehouse_receipts VALUES (24,'confirmed');
     INSERT INTO warehouse_receipt_items VALUES (25,24,11,22);
   `);
+  db.exec("ALTER TABLE inventory_lots ADD COLUMN specificationRejectedRemainingQuantity NUMERIC DEFAULT 0");
+  db.function("GREATEST", { varargs: true }, (...values) => Math.max(...values.map(Number)));
+  db.function("LEAST", { varargs: true }, (...values) => Math.min(...values.map(Number)));
   const dialect = new MySqlDialect();
   const tx = {
     async execute(query: SQL) {

@@ -5,6 +5,7 @@ import type { FollowupTx } from "../../supplier-return-followup/commands";
 import { decimal4, format4 } from "../../supplier-return-followup/amounts";
 import { getPmv2MaterialQuantityValidationMessage,pmv2MaterialUnitRequiresWholeQuantity } from "../../../shared/pmv2MaterialQuantity";
 import { loadActiveCompensationCases } from "../../supplier-return-followup/active-cases";
+import { specificationAvailableSql } from "../../services/purchase-specification-guards";
 
 export type Pmv2Replacement = { requestItemId: number; plan: ReplacementFulfillment; maximumOriginalQuantity: number };
 export class Pmv2ReplacementCoverageError extends Error {}
@@ -156,11 +157,11 @@ export async function loadPmv2ReplacementStock(tx:FollowupTx,replacements:Pmv2Re
   const provenance=new Map(replacements.flatMap(({plan})=>plan.lots.map(lot=>[lot.lotId,{catalogItemId:plan.catalogItemId,unit:lot.unit}] as const)));
   const result=new Map<string,Pmv2ReplacementStock>();
   for(let start=0;start<lots.length;start+=500) for(let ws=0;ws<warehouses.length;ws+=500) {
-    const rows=await readRows(tx,sql`SELECT b.lotId,b.inventoryId,v.warehouseId,v.linkedItemId AS catalogItemId,COALESCE(v.issueUnit,v.unit) AS unit,b.quantity,l.lotCode,l.trackingToken
+    const rows=await readRows(tx,sql`SELECT b.lotId,b.inventoryId,v.warehouseId,v.linkedItemId AS catalogItemId,COALESCE(v.issueUnit,v.unit) AS unit,${specificationAvailableSql("l", sql`v.id`, sql`b.quantity`)} AS quantity,l.lotCode,l.trackingToken
       FROM inventory_lot_balances b INNER JOIN inventory v ON v.id=b.inventoryId
       INNER JOIN inventory_lots l ON l.id=b.lotId AND l.catalogItemId=v.linkedItemId
       INNER JOIN warehouses w ON w.id=v.warehouseId AND w.isActive=1
-      WHERE b.quantity>0 AND (l.specificationStatus IS NULL OR l.specificationStatus='approved') AND b.lotId IN (${sql.join(lots.slice(start,start+500).map(id=>sql`${id}`),sql`,`)})
+      WHERE b.quantity>0 AND ${specificationAvailableSql("l", sql`v.id`, sql`b.quantity`)}>0 AND b.lotId IN (${sql.join(lots.slice(start,start+500).map(id=>sql`${id}`),sql`,`)})
         AND v.warehouseId IN (${sql.join(warehouses.slice(ws,ws+500).map(id=>sql`${id}`),sql`,`)}) ORDER BY l.createdAt,l.id`);
     for(const row of rows) {
       const expected=provenance.get(Number(row.lotId));

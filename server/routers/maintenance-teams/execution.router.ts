@@ -2,6 +2,7 @@ import { warehouseLotSelectionSchema, type WarehouseLotOption } from "../../../s
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
+import { specificationAvailableSql } from "../../services/purchase-specification-guards";
 import { router, protectedProcedure } from "../_shared/procedures";
 import { TeamTicketError } from "../../../shared/maintenance-team-tickets/model";
 import {
@@ -481,9 +482,9 @@ export function createTicketTeamExecutionRouter(
           const rows = await selectRows(
             db,
             sql`SELECT c.id,c.nameAr AS name,c.nameEn,c.unit,c.code,COALESCE(teamStock.quantity,0) AS availableQuantity,(history.catalogItemId IS NOT NULL) AS usedByTeam FROM catalog_items c
-              LEFT JOIN (SELECT v.linkedItemId,SUM(b.quantity) AS quantity FROM inventory v
+              LEFT JOIN (SELECT v.linkedItemId,SUM(${specificationAvailableSql("l", sql`v.id`, sql`b.quantity`)}) AS quantity FROM inventory v
                 INNER JOIN inventory_lot_balances b ON b.inventoryId=v.id
-                INNER JOIN inventory_lots l ON l.id=b.lotId AND (l.specificationStatus IS NULL OR l.specificationStatus='approved')
+                INNER JOIN inventory_lots l ON l.id=b.lotId
                 WHERE v.warehouseId=${assignment.warehouseId} AND COALESCE(v.isFrozen,0)=0 AND v.quantity>0 AND b.quantity>0
                 GROUP BY v.linkedItemId) teamStock ON teamStock.linkedItemId=c.id
               LEFT JOIN (SELECT DISTINCT n.catalogItemId FROM ticket_team_material_needs n

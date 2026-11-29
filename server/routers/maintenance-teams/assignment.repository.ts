@@ -1,6 +1,7 @@
 import { loadTicketTeamList } from "./assignment-list";
 import type { TicketTeamListInput } from "../../../shared/maintenance-team-tickets/list";
 import { sql, type SQL } from "drizzle-orm";
+import { specificationAvailableSql } from "../../services/purchase-specification-guards";
 import { ticketExecutionSession } from "../../../shared/maintenance-team-tickets/execution-session";
 import { TeamTicketError } from "../../../shared/maintenance-team-tickets/model";
 import { materialStockUnitApproval, materialSupplyRemaining } from "../../../shared/maintenance-team-tickets/material-routing";
@@ -321,7 +322,7 @@ export class SqlTicketTeamAssignmentRepository implements TeamAssignmentReposito
       n.createdAt AS requestCreatedAt,u.name AS requestCreatorName,
       COALESCE(d.issued,0) AS issued,COALESCE(d.returned,0) AS returned,
       CASE WHEN (SELECT COUNT(*) FROM inventory v WHERE v.warehouseId=n.warehouseId AND v.linkedItemId=n.catalogItemId)=1
-      THEN COALESCE((SELECT LEAST(FLOOR(v.quantity),COALESCE((SELECT SUM(FLOOR(b.quantity)) FROM inventory_lot_balances b INNER JOIN inventory_lots l ON l.id=b.lotId WHERE b.inventoryId=v.id AND b.quantity>0 AND l.catalogItemId=n.catalogItemId AND (l.specificationStatus IS NULL OR l.specificationStatus='approved') AND COALESCE(NULLIF(l.issueUnit,''),NULLIF(v.issueUnit,''),v.unit)=n.unitSnapshot),0)) FROM inventory v INNER JOIN warehouses w ON w.id=v.warehouseId AND w.isActive=1 WHERE v.warehouseId=n.warehouseId AND v.linkedItemId=n.catalogItemId AND COALESCE(v.isFrozen,0)=0 AND COALESCE(NULLIF(v.issueUnit,''),v.unit)=n.unitSnapshot),0) ELSE 0 END AS available,
+      THEN COALESCE((SELECT LEAST(FLOOR(v.quantity),COALESCE((SELECT SUM(FLOOR(${specificationAvailableSql("l", sql`v.id`, sql`b.quantity`)})) FROM inventory_lot_balances b INNER JOIN inventory_lots l ON l.id=b.lotId WHERE b.inventoryId=v.id AND b.quantity>0 AND l.catalogItemId=n.catalogItemId AND COALESCE(NULLIF(l.issueUnit,''),NULLIF(v.issueUnit,''),v.unit)=n.unitSnapshot),0)) FROM inventory v INNER JOIN warehouses w ON w.id=v.warehouseId AND w.isActive=1 WHERE v.warehouseId=n.warehouseId AND v.linkedItemId=n.catalogItemId AND COALESCE(v.isFrozen,0)=0 AND COALESCE(NULLIF(v.issueUnit,''),v.unit)=n.unitSnapshot),0) ELSE 0 END AS available,
       a.materialRound AS currentRound
       FROM ticket_team_material_needs n INNER JOIN ticket_team_assignments a ON a.id=n.assignmentId
       LEFT JOIN users u ON u.id=n.requestedById

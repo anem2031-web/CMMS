@@ -15,6 +15,7 @@ type LotRow = {
   balanceId: number; lotId: number; lotCode: string | null; quantity: string;
   originalQuantity: string; remainingQuantity: string; issueUnit: string | null;
   issueUnitCost: string; conversionFactor: string;
+  specificationStatus?: string | null; specificationRejectedQuantity?: string | null; specificationRejectedRemainingQuantity?: string | null;
 };
 const zero = BigInt(0);
 const fourDecimalScale = BigInt(10_000);
@@ -97,13 +98,18 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
   const blockers: string[] = [];
   const lockSql = lock ? sql`FOR UPDATE` : sql``;
   const balances = await read<LotRow>(tx, sql`SELECT b.id AS balanceId,b.lotId,b.quantity,l.lotCode,
-    l.originalQuantity,l.remainingQuantity,l.issueUnit,l.issueUnitCost,l.conversionFactor
+    l.originalQuantity,l.remainingQuantity,l.issueUnit,l.issueUnitCost,l.conversionFactor,
+    l.specificationStatus,l.specificationRejectedQuantity,l.specificationRejectedRemainingQuantity
     FROM inventory_lot_balances b LEFT JOIN inventory_lots l ON l.id=b.lotId
     WHERE b.inventoryId=${row.id} ORDER BY b.lotId,b.id ${lockSql}`);
   const lots = balances.filter(lot => lot.lotCode != null);
   const lotIds = lots.map(lot => Number(lot.lotId));
 
   if (changed) {
+    if (lots.some(lot => lot.specificationStatus === "partial" || Number(lot.specificationRejectedQuantity || 0) > 0
+      || Number(lot.specificationRejectedRemainingQuantity || 0) > 0)) {
+      blockers.push("لا يمكن تحويل وحدة دفعة سبق رفض جزء منها في مطابقة المواصفات؛ يجب حفظ كمية الرفض بوحدتها الأصلية.");
+    }
     if (!fromUnit && before.quantity > 0) blockers.push("وحدة الرصيد الحالي غير معروفة. راجع سجل الصنف قبل تحويله.");
     const lotQuantity = lots.reduce((total, lot) => total + scaled(lot.quantity, 3), zero);
     if ((balances.length || isInventoryLotsEnabled()) && lotQuantity !== scaled(row.quantity, 3)) {

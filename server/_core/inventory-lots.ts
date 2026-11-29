@@ -11,7 +11,7 @@ import {
   inventorySettlements,
 } from "../../drizzle/schema";
 import { normalizeInventoryQuantity } from "./inventory-costing";
-import { assertSpecificationLotMovement, type SpecificationMovementKind } from "../services/purchase-specification-guards";
+import { assertSpecificationLotMovement, specificationAvailableSql, type SpecificationMovementKind } from "../services/purchase-specification-guards";
 import { receiptSpecificationFields } from "../services/purchase-specifications";
 
 export type InventoryLotSourceType = "receipt" | "opening_balance";
@@ -33,6 +33,7 @@ export interface InventoryLotIssueResolution extends InventoryLotIdentity {
   balanceId: number;
   balanceQuantity: number;
   remainingQuantity: number;
+  availableQuantity?: number;
 }
 
 export interface InventoryLotSupplierReturnResolution extends InventoryLotIssueResolution {
@@ -313,6 +314,7 @@ export async function resolveInventoryLotForIssue(params: {
       remainingQuantity: inventoryLots.remainingQuantity,
       balanceId: inventoryLotBalances.id,
       balanceQuantity: inventoryLotBalances.quantity,
+      availableQuantity: specificationAvailableSql("inventory_lots", sql`${inventoryLotBalances.inventoryId}`, sql`${inventoryLotBalances.quantity}`),
     })
     .from(inventoryLots)
     .innerJoin(
@@ -363,6 +365,7 @@ export async function resolveInventoryLotForIssue(params: {
     balanceId: Number(row.balanceId),
     balanceQuantity,
     remainingQuantity,
+    availableQuantity: Number(row.availableQuantity ?? Math.min(balanceQuantity, remainingQuantity)),
   };
 }
 
@@ -481,6 +484,7 @@ export async function resolveInventoryLotForWarehouseTransfer(params: {
       remainingQuantity: inventoryLots.remainingQuantity,
       balanceId: inventoryLotBalances.id,
       balanceQuantity: inventoryLotBalances.quantity,
+      availableQuantity: specificationAvailableSql("inventory_lots", sql`${inventoryLotBalances.inventoryId}`, sql`${inventoryLotBalances.quantity}`, "transfer"),
       inventoryId: inventory.id,
       warehouseId: inventory.warehouseId,
       inventoryCatalogItemId: inventory.linkedItemId,
@@ -527,6 +531,7 @@ export async function resolveInventoryLotForWarehouseTransfer(params: {
     balanceId: Number(row.balanceId),
     balanceQuantity,
     remainingQuantity,
+    availableQuantity: Number(row.availableQuantity ?? Math.min(balanceQuantity, remainingQuantity)),
     inventoryId: Number(row.inventoryId),
     warehouseId: Number(row.warehouseId),
     inventoryCatalogItemId,
@@ -562,7 +567,7 @@ export async function moveInventoryLotBalanceForTransfer(params: {
     fromInventoryId: params.fromInventoryId,
   });
 
-  await assertSpecificationLotMovement(params.tx, { lotId: lot.lotId, kind: "transfer" });
+  await assertSpecificationLotMovement(params.tx, { lotId: lot.lotId, kind: "transfer", inventoryId: lot.inventoryId, quantity });
 
   await assertInventoryLotMovementAllowedDuringCount({
     tx: params.tx,
@@ -647,6 +652,7 @@ export async function resolveInventoryLotForDisposal(params: {
       remainingQuantity: inventoryLots.remainingQuantity,
       balanceId: inventoryLotBalances.id,
       balanceQuantity: inventoryLotBalances.quantity,
+      availableQuantity: specificationAvailableSql("inventory_lots", sql`${inventoryLotBalances.inventoryId}`, sql`${inventoryLotBalances.quantity}`, "disposal"),
       inventoryId: inventory.id,
       warehouseId: inventory.warehouseId,
       inventoryCatalogItemId: inventory.linkedItemId,
@@ -706,6 +712,7 @@ export async function resolveInventoryLotForDisposal(params: {
     balanceId: Number(row.balanceId),
     balanceQuantity,
     remainingQuantity,
+    availableQuantity: Number(row.availableQuantity ?? Math.min(balanceQuantity, remainingQuantity)),
     inventoryId: Number(row.inventoryId),
     warehouseId: Number(row.warehouseId),
     inventoryCatalogItemId,
@@ -834,6 +841,8 @@ export async function applyInventoryLotCountAdjustment(params: {
 
   const lotRows = await params.tx.select({
     remainingQuantity: inventoryLots.remainingQuantity,
+    specificationStatus: inventoryLots.specificationStatus,
+    availableQuantity: specificationAvailableSql("inventory_lots", sql`${params.inventoryId}`, sql`${currentBalance}`),
   }).from(inventoryLots).where(eq(inventoryLots.id, params.lotId)).limit(1);
   if (!lotRows[0]) throw new Error("دفعة المخزون غير موجودة");
   const currentRemaining = normalizeInventoryQuantity(Number(lotRows[0].remainingQuantity || 0));
@@ -849,6 +858,10 @@ export async function applyInventoryLotCountAdjustment(params: {
   // The discrepancy belongs to the finalized count reference, not to the current
   // balance at settlement time. Apply only that frozen variance to current stock.
   const diff = normalizeInventoryQuantity(counted - expected);
+  if (diff < 0 && (lotRows[0] as any).specificationStatus === "partial" &&
+    -diff > Number((lotRows[0] as any).availableQuantity || 0)) {
+    throw new Error("فرق الجرد يمس كمية مرفوضة محجوزة؛ عالج مرتجع المطابقة قبل تخفيض هذا الرصيد");
+  }
   if (diff === 0) {
     return {
       lotId: params.lotId,
@@ -948,6 +961,7 @@ export async function resolveInventoryLotForSupplierReturn(params: {
       balanceId: inventoryLotBalances.id,
       inventoryId: inventoryLotBalances.inventoryId,
       balanceQuantity: inventoryLotBalances.quantity,
+      availableQuantity: specificationAvailableSql("inventory_lots", sql`${inventoryLotBalances.inventoryId}`, sql`${inventoryLotBalances.quantity}`, "supplier_return"),
       warehouseId: inventory.warehouseId,
     })
     .from(inventoryLots)
@@ -1013,6 +1027,7 @@ export async function resolveInventoryLotForSupplierReturn(params: {
     warehouseId: Number(row.warehouseId),
     balanceQuantity,
     remainingQuantity,
+    availableQuantity: Number(row.availableQuantity ?? Math.min(balanceQuantity, remainingQuantity)),
   };
 }
 
@@ -1029,6 +1044,7 @@ export async function consumeInventoryLotForIssue(params: {
   quantity: number;
   actionLabel?: string;
   specificationMovementKind?: SpecificationMovementKind;
+  specificationId?: number;
 }): Promise<InventoryLotIssueResolution> {
   const quantity = normalizeInventoryQuantity(params.quantity);
   const actionLabel = String(params.actionLabel || "الصرف").trim() || "الصرف";
@@ -1036,7 +1052,7 @@ export async function consumeInventoryLotForIssue(params: {
 
   const lot = await resolveInventoryLotForIssue(params);
 
-  await assertSpecificationLotMovement(params.tx, { lotId: lot.lotId, kind: params.specificationMovementKind ?? "issue" });
+  await assertSpecificationLotMovement(params.tx, { lotId: lot.lotId, kind: params.specificationMovementKind ?? "issue", inventoryId: params.inventoryId, quantity, specificationId: params.specificationId });
 
   await assertInventoryLotMovementAllowedDuringCount({
     tx: params.tx,
@@ -1071,10 +1087,14 @@ export async function consumeInventoryLotForIssue(params: {
     .update(inventoryLots)
     .set({
       remainingQuantity: sql`${inventoryLots.remainingQuantity} - ${quantity}`,
+      ...(params.specificationMovementKind === "supplier_return" ? {
+        specificationRejectedRemainingQuantity: sql`CASE WHEN ${inventoryLots.specificationStatus}='partial' AND ${inventoryLots.specificationRejectedRemainingQuantity}>0 THEN ${inventoryLots.specificationRejectedRemainingQuantity}-${quantity} ELSE ${inventoryLots.specificationRejectedRemainingQuantity} END`,
+      } : {}),
     } as any)
     .where(and(
       eq(inventoryLots.id, lot.lotId),
       gte(inventoryLots.remainingQuantity, quantity),
+      ...(params.specificationMovementKind === "supplier_return" ? [sql`(${inventoryLots.specificationStatus} IS NULL OR ${inventoryLots.specificationStatus}<>'partial' OR ${inventoryLots.specificationRejectedRemainingQuantity}=0 OR ${inventoryLots.specificationRejectedRemainingQuantity}>=${quantity})`] : []),
     ));
   if (Number(lotResult?.[0]?.affectedRows ?? 0) !== 1) {
     throw new Error(`الرصيد الكلي للدفعة تغيّر أثناء عملية ${actionLabel}؛ أعد المحاولة`);

@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { canRoleAccessPmv2Warehouse, PMV2_ALL_TEAM_EXECUTION_ROLES, PMV2_TECHNICIAN_EXECUTION_ROLES } from "../../../shared/roles";
 import type { YourWorkItem } from "../../../shared/your-work";
 import { assertPmv2UnitApprovalUntouched } from "../../pmv2/materials/catalog-unit-policy";
-import { pendingPurchaseCoverageQuantity } from "../../pmv2/materials/specification-purchase-coverage";
+import { pendingPurchaseCoverageQuantity, specificationHeldReceiptSql } from "../../pmv2/materials/specification-purchase-coverage";
 import { filterSpecificationLots, loadEmergencyHolds } from "../purchase-specification-guards";
 import { readScopeChunks, groupReadRows } from "../../_core/authz/read-batch";
 import { listPmv2Members } from "../../pmv2/security/team-membership-list";
@@ -122,8 +122,8 @@ export async function readPmv2Operations(db: OperationsDatabase, actor: Operatio
   for (const stock of eligibleLots) { const key = stockKey(stock.warehouseId, stock.catalogItemId), list = lotsByStock.get(key) || []; list.push(stock); lotsByStock.set(key, list); }
   const linkRows = await readScopeChunks(waiting.map(row => Number(row.requestItemId)), ids => operationRows(db, sql`/* your-work:pmv2-purchase-coverage */ SELECT k.materialRequestItemId,k.linkedQuantity,k.purchaseOrderItemId,p.status AS orderStatus,i.status AS itemStatus,
     COALESCE((SELECT SUM(ri.receivedQuantity) FROM warehouse_receipt_items ri INNER JOIN warehouse_receipts receipt ON receipt.id=ri.receiptId AND receipt.status='confirmed' WHERE ri.purchaseOrderItemId=i.id),0) AS received,
-    COALESCE((SELECT SUM(ri.receivedQuantity) FROM warehouse_receipt_items ri INNER JOIN warehouse_receipts receipt ON receipt.id=ri.receiptId AND receipt.status='confirmed' WHERE ri.purchaseOrderItemId=i.id
-      AND EXISTS (SELECT 1 FROM inventory_lots lot WHERE lot.receiptItemId=ri.id AND lot.specificationStatus IN ('pending','rejected'))),0) AS held,
+    COALESCE((SELECT SUM(${specificationHeldReceiptSql({ receiptItemId: sql`ri.id`, inventoryId: sql`ri.inventoryId`, receivedQuantity: sql`ri.receivedQuantity` })})
+      FROM warehouse_receipt_items ri INNER JOIN warehouse_receipts receipt ON receipt.id=ri.receiptId AND receipt.status='confirmed' WHERE ri.purchaseOrderItemId=i.id),0) AS held,
     UNIX_TIMESTAMP(i.purchaseCancelledAt)*1000 AS cancelledAt
     FROM pmv2_material_purchase_links k INNER JOIN purchase_order_items i ON i.id=k.purchaseOrderItemId AND i.purchaseOrderId=k.purchaseOrderId
     INNER JOIN purchase_orders p ON p.id=i.purchaseOrderId WHERE k.materialRequestItemId IN (${operationIds(ids)})`));

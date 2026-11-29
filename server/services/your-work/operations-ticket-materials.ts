@@ -168,7 +168,7 @@ export async function readTicketMaterialOperations(db: OperationsDatabase, actor
       if (cancelled) status = "cancelled";
       else if (held) status = "pending";
       else if (status !== "received") {
-        const sourceQuantity = mainId == null ? 0 : sourceLots.filter(lot => num(lot.warehouseId) === mainId).reduce((sum, lot) => sum + num(lot.quantity), 0);
+        const sourceQuantity = mainId == null ? 0 : eligible.filter(lot => num(lot.purchaseOrderItemId) === num(row.sourceId) && num(lot.warehouseId) === mainId).reduce((sum, lot) => sum + num(lot.quantity), 0);
         const factor = approval && approval.fromUnit === row.purchaseUnit ? approval.factor : 1;
         status = row.receivedAt != null && num(row.receivedQuantity) * factor >= num(row.linkedQuantity) && sourceQuantity >= num(row.linkedQuantity)
           && num(row.purchaseCatalogItemId) === need.catalogItemId && (row.purchaseUnit === need.unit || approval?.fromUnit === row.purchaseUnit)

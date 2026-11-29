@@ -274,7 +274,7 @@ export default function WarehouseReturn() {
       }
       if (followupStatus.data?.enabled) {
         if (!delegateId) { toast.error("اختر المندوب المستلم للمرتجع"); return; }
-        const request = { trackingToken: returnLotInfo.trackingToken, warehouseId: Number(returnWarehouseId), delegateId: Number(delegateId), returnedQuantity, reason: reason.trim() };
+        const request = { trackingToken: returnLotInfo.trackingToken, warehouseId: Number(returnWarehouseId), delegateId: Number(delegateId), returnedQuantity, reason: reason.trim(), ...(specificationRequested ? { specificationId } : {}) };
         const fingerprint = JSON.stringify(request);
         if (!creationKeys.has(fingerprint)) creationKeys.set(fingerprint, crypto.randomUUID());
         followupMut.mutate({ ...request, operationKey: creationKeys.get(fingerprint)! });
@@ -283,6 +283,7 @@ export default function WarehouseReturn() {
       returnMut.mutate({
         lotTrackingToken: returnLotInfo.trackingToken,
         warehouseId: Number(returnWarehouseId),
+        ...(specificationRequested ? { specificationId } : {}),
         returnedQuantity,
         reason,
         recipientName: recipientName.trim() || undefined,

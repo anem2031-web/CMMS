@@ -9,7 +9,7 @@ const warehouse = { id: 20, role: "warehouse", isActive: 1, name: "Warehouse" };
 const inventory = (id: number, quantity: number, unit = "حبة", catalogId = 5) => ({ id, linkedItemId: catalogId, quantity, unit, warehouseId: id,
   warehouseNameAr: `مخزن ${id}`, warehouseNameEn: `Warehouse ${id}`, active: true, frozen: false });
 const lot = (inventoryId: number, id: number, quantity: number, cost = 10) => ({ inventoryId, lotId: id, catalogItemId: 5, quantity,
-  lotCode: `LOT-${id}`, trackingToken: `token-${id}`, issueUnit: "حبة", issueUnitCost: cost, remainingQuantity: quantity });
+  lotCode: `LOT-${id}`, trackingToken: `token-${id}`, issueUnit: "حبة", issueUnitCost: cost, remainingQuantity: quantity, specificationAvailableQuantity: quantity });
 
 function fixture() {
   let state: any = {

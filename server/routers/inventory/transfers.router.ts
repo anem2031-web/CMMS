@@ -46,7 +46,7 @@ export const transfersRouter = router({
           itemName: item.itemName,
           internalCode: item.internalCode ?? null,
           unit: item.unit ?? null,
-          availableQuantity: lot.balanceQuantity,
+          availableQuantity: lot.availableQuantity ?? lot.balanceQuantity,
           remainingQuantity: lot.remainingQuantity,
         };
       } catch (err: any) {

@@ -20,4 +20,7 @@ export const specificationListInput = z.object({
 export const specificationDecisionInput = z.object({
   id: z.number().int().positive(), revision: z.number().int().nonnegative(),
   decision: z.enum(["approved", "rejected"]), notes: z.string().trim().max(2000).optional(),
+  // Omitted by older clients: their rejection continues to cover the complete lot.
+  rejectedQuantity: z.number().finite().positive().max(999999999.999)
+    .refine(value => Math.abs(value * 1000 - Math.round(value * 1000)) < 0.00001, "الكمية تقبل ثلاث منازل عشرية فقط").optional(),
 });

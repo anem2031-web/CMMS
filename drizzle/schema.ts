@@ -1387,7 +1387,10 @@ export const inventoryLots = mysqlTable("inventory_lots", {
 	purchaseUnitCost: decimal({ precision: 12, scale: 4 }),
 	issueUnitCost: decimal({ precision: 12, scale: 4 }).default('0.0000').notNull(),
 	// NULL preserves historical/non-construction lots. Only new construction receipts await a decision.
-	specificationStatus: mysqlEnum(['pending','approved','rejected']),
+	specificationStatus: mysqlEnum(['pending','approved','rejected','partial']),
+	// Partial decisions reserve only the rejected remainder in the original receipt inventory.
+	specificationRejectedQuantity: decimal({ precision: 12, scale: 3 }).default('0.000').notNull(),
+	specificationRejectedRemainingQuantity: decimal({ precision: 12, scale: 3 }).default('0.000').notNull(),
 	specificationRevision: int().default(0).notNull(),
 	specificationReviewedById: int(),
 	specificationReviewedAt: timestamp({ mode: 'string' }),

@@ -59,6 +59,7 @@ beforeEach(() => {
     INSERT INTO inventory VALUES (51,12,0),(52,12,0);
     INSERT INTO inventory_lot_balances VALUES (111,51,12),(112,52,12);
   `);
+  sqlite.exec("ALTER TABLE inventory_lots ADD COLUMN specificationRejectedRemainingQuantity NUMERIC DEFAULT 0");
   const dialect = new MySqlDialect();
   const db = {
     execute: async (statement: SQL | SQLWrapper) => {
@@ -79,6 +80,11 @@ afterEach(() => {
 });
 
 describe("PSCM warehouse progress from committed documents", () => {
+  it("keeps the received invoice quantity while offering only the approved partial physical stock", async () => {
+    sqlite.exec("UPDATE inventory_lots SET specificationStatus='partial',specificationRejectedRemainingQuantity=3 WHERE id=111");
+    expect(await getPscmFulfillment("pscm", [14])).toMatchObject({ items: [{ receivedQuantity: 1, readyQuantity: 0.75 }] });
+    expect((await listPscmReady(actor)).items[0]).toMatchObject({ purchaseOrderItemId: 31, lots: [{ id: 111, quantity: 9 }] });
+  });
   it("scopes progress to the exact instance, ignores draft receipts, and separates matching from issue", async () => {
     expect(await getPscmFulfillment("pscm", [14, 14])).toEqual({
       items: [{ requisitionId: 14, sequence: 1, unit: "كرتون", receivedQuantity: 1,
@@ -112,7 +118,7 @@ describe("PSCM warehouse progress from committed documents", () => {
       sqlite.prepare("INSERT INTO purchase_order_items VALUES(?,1,?,'delivered_to_warehouse','general_maintenance_manager')").run(n,n===154 ? 'Very distinctive item' : 'Other material');
       sqlite.prepare("INSERT INTO warehouse_receipts VALUES(?,'confirmed')").run(n+1000);
       sqlite.prepare("INSERT INTO warehouse_receipt_items VALUES(?,?,?,?,1,'Piece')").run(n+2000,n+1000,n,n+3000);
-      sqlite.prepare("INSERT INTO inventory_lots VALUES(?,?,?,?,?,1,1,'Piece',1,NULL,'receipt')").run(n+4000,'LOT-'+n,n+2000,n+1000,n);
+      sqlite.prepare("INSERT INTO inventory_lots VALUES(?,?,?,?,?,1,1,'Piece',1,NULL,'receipt',0)").run(n+4000,'LOT-'+n,n+2000,n+1000,n);
       sqlite.prepare("INSERT INTO inventory VALUES(?,1,0)").run(n+3000);
       sqlite.prepare("INSERT INTO inventory_lot_balances VALUES(?,?,1)").run(n+4000,n+3000);
     }

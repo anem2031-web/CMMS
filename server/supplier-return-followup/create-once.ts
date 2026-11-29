@@ -11,6 +11,7 @@ export const newReturnRequest = z.object({
   warehouseId: z.number().int().positive(),
   delegateId: z.number().int().positive(),
   returnedQuantity: z.number().int().positive(),
+  specificationId: z.number().int().positive().optional(),
   reason: z.string().trim().min(1).max(4000),
 }).strict();
 export type NewReturnRequest = z.infer<typeof newReturnRequest>;

@@ -19,6 +19,7 @@ function fixture() {
   const memory = new DatabaseSync(":memory:"); stores.push(memory);
   memory.function("UNIX_TIMESTAMP", (value: string | null) => value == null ? null : Date.parse(value.replace(" ", "T") + "Z") / 1000);
   memory.function("LEAST", { varargs: true }, (...values: number[]) => Math.min(...values));
+  memory.function("GREATEST", { varargs: true }, (...values: number[]) => Math.max(...values));
   memory.exec(`
     CREATE TABLE users(id INTEGER PRIMARY KEY,name TEXT,role TEXT,isActive INTEGER);
     CREATE TABLE ticket_team_assignments(id INTEGER PRIMARY KEY,ticketId INTEGER,ticketItemId INTEGER,ticketNumber TEXT,titleSnapshot TEXT,teamId INTEGER,warehouseId INTEGER,materialRound INTEGER,stage TEXT,siteId INTEGER,sectionId INTEGER,createdAt TEXT);
@@ -33,7 +34,8 @@ function fixture() {
     CREATE TABLE catalog_units(nameAr TEXT,nameEn TEXT,isActive INTEGER);
     CREATE TABLE inventory(id INTEGER PRIMARY KEY,warehouseId INTEGER,linkedItemId INTEGER,quantity NUMERIC,isFrozen INTEGER,issueUnit TEXT,unit TEXT);
     CREATE TABLE inventory_lot_balances(inventoryId INTEGER,lotId INTEGER,quantity NUMERIC);
-    CREATE TABLE inventory_lots(id INTEGER PRIMARY KEY,catalogItemId INTEGER,issueUnit TEXT,purchaseOrderItemId INTEGER,specificationStatus TEXT);
+    CREATE TABLE inventory_lots(id INTEGER PRIMARY KEY,catalogItemId INTEGER,issueUnit TEXT,purchaseOrderItemId INTEGER,specificationStatus TEXT,receiptItemId INTEGER,receiptId INTEGER,remainingQuantity NUMERIC,specificationRejectedRemainingQuantity NUMERIC DEFAULT 0);
+    CREATE TABLE warehouse_receipt_items(id INTEGER PRIMARY KEY,receiptId INTEGER,purchaseOrderItemId INTEGER,inventoryId INTEGER);
     CREATE TABLE ticket_team_actions(id INTEGER PRIMARY KEY,assignmentId INTEGER,kind TEXT,note TEXT,revision INTEGER,createdAt TEXT);
     CREATE TABLE ticket_team_delivery_links(id INTEGER PRIMARY KEY,needId INTEGER,deliveryDocumentId INTEGER,deliveryNumber TEXT,lotId INTEGER,inventoryTransactionId INTEGER,issuedQuantity INTEGER,receivedById INTEGER,usedQuantity INTEGER,returnedQuantity INTEGER);
     CREATE TABLE ticket_team_supply_links(id INTEGER PRIMARY KEY,needId INTEGER,sourceKind TEXT,sourceId INTEGER,sourceNumber TEXT,linkedQuantity INTEGER,status TEXT,createdAt TEXT);
@@ -64,7 +66,7 @@ function fixture() {
   function stock(warehouseId: number, quantity: number, options: { catalog?: number; id?: number; lot?: number; source?: number | null; specification?: string | null; frozen?: number; unit?: string } = {}) {
     const { catalog = 10, id = warehouseId * 100 + catalog, lot = id, source = null, specification = null, frozen = 0, unit = catalog === 11 ? "علبة" : "قطعة" } = options;
     memory.prepare("INSERT INTO inventory VALUES(?,?,?,?,?,?,?)").run(id, warehouseId, catalog, quantity, frozen, unit, unit);
-    memory.prepare("INSERT INTO inventory_lots VALUES(?,?,?,?,?)").run(lot, catalog, unit, source, specification);
+    memory.prepare("INSERT INTO inventory_lots(id,catalogItemId,issueUnit,purchaseOrderItemId,specificationStatus,remainingQuantity) VALUES(?,?,?,?,?,?)").run(lot, catalog, unit, source, specification, quantity);
     memory.prepare("INSERT INTO inventory_lot_balances VALUES(?,?,?)").run(id, lot, quantity);
   }
   function source(id = 1, options: { status?: string; received?: number; receivedAt?: string | null; itemStatus?: string; cancelAt?: string | null; kind?: string; lot?: number } = {}) {

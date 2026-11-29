@@ -7,7 +7,7 @@ import { createPurchaseOrderReadScope } from "../../_core/authz/guard";
 import { groupReadRows, readScopeChunks } from "../../_core/authz/read-batch";
 import { isInventoryLotsEnabled } from "../../_core/inventory-lots";
 import { pscmAvailableIssueQuantity, pscmLotUnitsPerOrderUnit } from "./fulfillment-issue";
-import { loadEmergencyHolds } from "../purchase-specification-guards";
+import { loadEmergencyHolds, specificationAvailableSql } from "../purchase-specification-guards";
 
 type Actor = Parameters<typeof createPurchaseOrderReadScope>[0];
 type Database = Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "execute">;
@@ -90,7 +90,7 @@ async function loadFulfillment(db: Database, lines: Line[], lotsEnabled: boolean
       SELECT ri.purchaseOrderItemId, ri.receivedQuantity, ri.purchaseUnit AS receivedUnit,
         l.id AS lotId, l.lotCode, l.issueUnit, l.conversionFactor AS factor, l.specificationStatus,
         CASE WHEN inv.id IS NOT NULL AND inv.isFrozen = 0
-          THEN GREATEST(0, LEAST(COALESCE(b.quantity, 0), l.remainingQuantity, inv.quantity))
+          THEN LEAST(${specificationAvailableSql("l", sql`inv.id`, sql`COALESCE(b.quantity,0)`)}, GREATEST(0,inv.quantity))
           ELSE 0 END AS available
       FROM warehouse_receipt_items ri
       JOIN warehouse_receipts h ON h.id = ri.receiptId AND h.status = 'confirmed'
@@ -146,7 +146,7 @@ async function loadFulfillment(db: Database, lines: Line[], lotsEnabled: boolean
       if (emergencyHolds.has(line.purchaseOrderItemId) || !lotsEnabled || line.itemStatus !== "delivered_to_warehouse" ||
         ["closed", "rejected", "draft", "revision_needed"].includes(line.orderStatus) ||
         !receipt.lotId || !receipt.lotCode ||
-        (receipt.specificationStatus !== "approved" &&
+        (receipt.specificationStatus !== "approved" && receipt.specificationStatus !== "partial" &&
           (line.reviewRole === APP_ROLE.CONSTRUCTION_PROCUREMENT_MANAGER || receipt.specificationStatus !== null))) continue;
       const stockPerOrder = pscmLotUnitsPerOrderUnit({
         orderUnit, purchaseUnit: receivedUnit, issueUnit: stockUnit, conversionFactor: factor,
@@ -198,7 +198,7 @@ export async function listPscmReady(actor: Actor, after = 0, search = "") {
         SELECT 1 FROM inventory_lots l
         JOIN inventory_lot_balances b ON b.lotId = l.id AND b.quantity >= 1
         WHERE l.purchaseOrderItemId = m.purchaseOrderItemId AND l.sourceType = 'receipt'
-          AND (l.specificationStatus IS NULL OR l.specificationStatus = 'approved')
+          AND ${specificationAvailableSql("l", sql`b.inventoryId`, sql`b.quantity`)} >= 1
       )
     ORDER BY m.purchaseOrderItemId LIMIT ${queuePageSize + 1}`);
   const page = candidates.slice(0, queuePageSize);

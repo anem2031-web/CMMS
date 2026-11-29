@@ -95,6 +95,7 @@ export const inventoryRouter = router({
       const rows = await database
         .select({
           lotId: inventoryLots.id,
+          inventoryId: inventoryLotBalances.inventoryId,
           lotCode: inventoryLots.lotCode,
           trackingToken: inventoryLots.trackingToken,
           sourceType: inventoryLots.sourceType,
@@ -370,7 +371,7 @@ export const inventoryRouter = router({
         sourceType: lot.sourceType,
         catalogItemId: lot.catalogItemId,
         receiptId: lot.receiptId,
-        availableQuantity: lot.balanceQuantity,
+        availableQuantity: lot.availableQuantity ?? lot.balanceQuantity,
         remainingQuantity: lot.remainingQuantity,
         issueUnitCost: Number(lot.issueUnitCost || 0),
         unit: String((item as any).issueUnit || item.unit || ""),

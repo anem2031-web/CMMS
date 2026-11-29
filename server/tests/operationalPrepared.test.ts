@@ -137,6 +137,7 @@ function fixture() {
       trackingToken: `T-${l.lotId}`,
       issueUnit: "حبة",
       remainingQuantity: l.quantity,
+      specificationAvailableQuantity: l.quantity,
     })),
   };
   const flags = {

@@ -93,7 +93,9 @@ const sourceColumns = sql`l.id,l.id AS lotId,l.specificationRevision AS revision
   i.id AS inventoryId,l.lotCode,l.trackingToken,r.vendorName AS supplierName,r.invoiceNumber,
   l.createdAt AS receivedAt,pi.purchasedPhotoUrl,pi.invoicePhotoUrl,pi.warehousePhotoUrl,
   l.specificationNotes AS notes,l.specificationReviewedAt AS decidedAt,l.specificationReviewedById AS decidedById,
-  lb.quantity AS remainingReturnableQuantity`;
+  l.specificationRejectedQuantity AS rejectedQuantity,l.specificationRejectedRemainingQuantity AS rejectedRemainingQuantity,
+  CASE WHEN l.specificationStatus='partial' THEN LEAST(lb.quantity,l.remainingQuantity,l.specificationRejectedRemainingQuantity)
+    ELSE lb.quantity END AS remainingReturnableQuantity`;
 const sourceCondition = sql`pi.reviewRole=${CONSTRUCTION_SPECIFICATION_ROLE} AND r.status='confirmed' AND l.sourceType='receipt'`;
 
 /** Only the three images shown on a currently pending card are part of senior oversight. */
@@ -111,7 +113,7 @@ export async function canReadSeniorSpecificationPhoto(
 }
 
 function dto(row: any) {
-  const numeric = ["id", "lotId", "revision", "purchaseOrderId", "purchaseOrderItemId", "quantity", "receiptId", "receiptItemId", "warehouseId", "inventoryId", "remainingReturnableQuantity"];
+  const numeric = ["id", "lotId", "revision", "purchaseOrderId", "purchaseOrderItemId", "quantity", "receiptId", "receiptItemId", "warehouseId", "inventoryId", "remainingReturnableQuantity", "rejectedQuantity", "rejectedRemainingQuantity"];
   return { ...row, ...Object.fromEntries(numeric.map(key => [key, Number(row[key])])) };
 }
 
@@ -149,10 +151,11 @@ export class PurchaseSpecificationsService {
     const db = await this.ports.database();
     if (!db) throw Error("قاعدة البيانات غير متاحة");
     const live = await currentActor(db, actor, access);
-    const state = mode === "review" ? "pending" : "rejected";
+    const stateCondition = mode === "review" ? sql`l.specificationStatus='pending'`
+      : sql`(l.specificationStatus='rejected' OR (l.specificationStatus='partial' AND l.specificationRejectedRemainingQuantity>0))`;
     const search = input.search ? `%${input.search}%` : null;
     const searchCondition = search ? sql`AND (pi.itemName LIKE ${search} OR p.poNumber LIKE ${search} OR l.lotCode LIKE ${search} OR r.vendorName LIKE ${search})` : sql``;
-    const condition = sql`${sourceCondition} AND ${listParentScope(live)} AND l.specificationStatus=${state} AND lb.quantity>0 AND l.remainingQuantity>0 ${searchCondition}`;
+    const condition = sql`${sourceCondition} AND ${listParentScope(live)} AND ${stateCondition} AND lb.quantity>0 AND l.remainingQuantity>0 ${searchCondition}`;
     const [count] = await rows(db, sql`SELECT COUNT(*) AS total ${sourceFrom} WHERE ${condition}`);
     const selected = await rows(db, sql`SELECT ${sourceColumns} ${sourceFrom} WHERE ${condition}
       ORDER BY l.createdAt DESC,l.id DESC LIMIT ${input.pageSize} OFFSET ${(input.page - 1) * input.pageSize}`);
@@ -174,7 +177,8 @@ export class PurchaseSpecificationsService {
     if (!db) throw Error("قاعدة البيانات غير متاحة");
     const live = await currentActor(db, actor, "returns");
     const [row] = await rows(db, sql`SELECT ${sourceColumns} ${sourceFrom} WHERE l.id=${id} AND ${sourceCondition}
-      AND l.specificationStatus='rejected' AND lb.quantity>0 AND l.remainingQuantity>0`);
+      AND (l.specificationStatus='rejected' OR (l.specificationStatus='partial' AND l.specificationRejectedRemainingQuantity>0))
+      AND lb.quantity>0 AND l.remainingQuantity>0`);
     if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "الصنف المرفوض غير متاح للإرجاع أو اكتمل إرجاع كميته" });
     const authorize = await loadSpecificationParentScopes(db, live, [row], this.ports.readGuard);
     authorize(row);
@@ -187,23 +191,53 @@ export class PurchaseSpecificationsService {
     if (!db) throw Error("قاعدة البيانات غير متاحة");
     return db.transaction(async (tx: any) => {
       const live = await currentActor(tx, actor, "review", true);
-      const [lot] = await rows(tx, sql`SELECT id,specificationStatus,specificationRevision FROM inventory_lots WHERE id=${input.id} FOR UPDATE`);
+      // Follow the physical writers' inventory -> lot lock order. Re-read the
+      // receipt membership under those locks; a prior list never authorizes a write.
+      const [candidate] = await rows(tx, sql`SELECT ${sourceColumns} ${sourceFrom} WHERE l.id=${input.id} AND ${sourceCondition}`);
+      if (!candidate) throw new TRPCError({ code: "FORBIDDEN", message: "دفعة الاستلام لا تخص صنفًا موجّهًا للإنشاءات" });
+      const [stock] = await rows(tx, sql`SELECT id,quantity FROM inventory WHERE id=${Number(candidate.inventoryId)} FOR UPDATE`);
+      const [lot] = await rows(tx, sql`SELECT id,specificationStatus,specificationRevision,originalQuantity,remainingQuantity
+        FROM inventory_lots WHERE id=${input.id} FOR UPDATE`);
       if (!lot) throw new TRPCError({ code: "NOT_FOUND", message: "دفعة المطابقة غير موجودة" });
       if (lot.specificationStatus !== "pending" || Number(lot.specificationRevision) !== input.revision) {
         throw new TRPCError({ code: "CONFLICT", message: "سبق اتخاذ قرار أو تغيرت بيانات المطابقة؛ حدّث القائمة" });
       }
       const [row] = await rows(tx, sql`SELECT ${sourceColumns} ${sourceFrom} WHERE l.id=${input.id} AND ${sourceCondition}`);
-      if (!row) throw new TRPCError({ code: "FORBIDDEN", message: "دفعة الاستلام لا تخص صنفًا موجّهًا للإنشاءات" });
+      if (!row || Number(row.inventoryId) !== Number(stock?.id)) throw new TRPCError({ code: "CONFLICT", message: "تغير مصدر الاستلام؛ حدّث قائمة المطابقة" });
       const authorize = await loadSpecificationParentScopes(tx, live, [row], this.ports.readGuard);
       authorize(row);
       const notes = input.notes?.trim() || null;
-      const result = await tx.execute(sql`UPDATE inventory_lots SET specificationStatus=${input.decision},
+      const received = Number(lot.originalQuantity);
+      const rejected = input.decision === "rejected" ? input.rejectedQuantity ?? received : 0;
+      if (!Number.isFinite(received) || !(received > 0) || rejected > received) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "كمية الرفض يجب ألا تتجاوز الكمية المستلمة" });
+      }
+      const partial = input.decision === "rejected" && rejected < received;
+      const approved = Math.round((received - rejected) * 1000) / 1000;
+      if (partial) {
+        if (!Number.isInteger(rejected)) throw new TRPCError({ code: "BAD_REQUEST", message: "الرفض الجزئي يقبل كمية صحيحة فقط وفق مسار مرتجع المورد الحالي" });
+        if (!notes) throw new TRPCError({ code: "BAD_REQUEST", message: "اكتب سبب رفض الكمية غير المطابقة" });
+        const balances = await rows(tx, sql`SELECT id,inventoryId,quantity FROM inventory_lot_balances
+          WHERE lotId=${input.id} ORDER BY inventoryId,id FOR UPDATE`);
+        // Classification must not reserve stock that has already moved or changed.
+        // Keep the original lot, receipt, invoice, costs and QR unchanged.
+        if (Number(lot.remainingQuantity) !== received || balances.some(balance =>
+          Number(balance.inventoryId) !== Number(row.inventoryId) && Number(balance.quantity) !== 0)
+          || Number(balances.find(balance => Number(balance.inventoryId) === Number(row.inventoryId))?.quantity) !== received
+          || Number(stock.quantity) < received) {
+          throw new TRPCError({ code: "CONFLICT", message: "تغير رصيد الدفعة؛ حدّث البيانات وراجع الكميات قبل المطابقة الجزئية" });
+        }
+      }
+      const status = partial ? "partial" : input.decision;
+      const result = await tx.execute(sql`UPDATE inventory_lots SET specificationStatus=${status},
+        specificationRejectedQuantity=${rejected},specificationRejectedRemainingQuantity=${rejected},
         specificationRevision=specificationRevision+1,specificationReviewedById=${live.id},specificationReviewedAt=CURRENT_TIMESTAMP,specificationNotes=${notes}
         WHERE id=${input.id} AND specificationStatus='pending' AND specificationRevision=${input.revision}`);
       if (Number(result?.[0]?.affectedRows) !== 1) throw new TRPCError({ code: "CONFLICT", message: "تغير قرار المطابقة أثناء الحفظ" });
       await tx.execute(sql`INSERT INTO audit_logs(userId,action,entityType,entityId,newValues)
-        VALUES (${live.id},${`specification_${input.decision}`},'inventory_lot',${input.id},${JSON.stringify({ purchaseOrderId: row.purchaseOrderId, purchaseOrderItemId: row.purchaseOrderItemId, receiptId: row.receiptId, receiptItemId: row.receiptItemId, status: input.decision, notes, quantity: Number(row.quantity), unit: row.unit })})`);
-      return { id: input.id, status: input.decision, revision: input.revision + 1 };
+        VALUES (${live.id},${`specification_${input.decision}`},'inventory_lot',${input.id},${JSON.stringify({ purchaseOrderId: row.purchaseOrderId, purchaseOrderItemId: row.purchaseOrderItemId, receiptId: row.receiptId, receiptItemId: row.receiptItemId, status, notes, quantity: input.decision === "rejected" ? rejected : received, receivedQuantity: received, approvedQuantity: approved, rejectedQuantity: rejected, unit: row.unit })})`);
+      return partial ? { id: input.id, status, revision: input.revision + 1, approvedQuantity: approved, rejectedQuantity: rejected }
+        : { id: input.id, status, revision: input.revision + 1 };
     });
   }
 }

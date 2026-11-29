@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -31,6 +33,8 @@ export interface PurchaseSpecificationRow {
   warehousePhotoUrl?: string | null;
   notes?: string | null;
   remainingReturnableQuantity?: number | string;
+  rejectedQuantity?: number | string;
+  rejectedRemainingQuantity?: number | string;
   canOpenOrder?: boolean;
 }
 
@@ -45,6 +49,7 @@ function SpecificationFacts({ row }: { row: PurchaseSpecificationRow }) {
     <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
       {[
         ["الكمية المستلمة", `${row.quantity} ${row.unit || ""}`],
+        ...((row.status === "rejected" || row.status === "partial") ? [["الكمية المرفوضة", `${Number(row.rejectedQuantity) > 0 ? row.rejectedQuantity : row.quantity} ${row.unit || ""}`]] : []),
         ["المورد", row.supplierName || "—"],
         ["رقم الفاتورة", row.invoiceNumber || "—"],
         ["سند الاستلام", row.receiptNumber || "—"],
@@ -79,10 +84,12 @@ export function SpecificationReviewList({ data, isLoading, error, page, onPageCh
   canDecide?: boolean;
 }) {
   const [notes, setNotes] = useState<Record<number, string>>({});
+  const [rejectedQuantities, setRejectedQuantities] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<{ url: string; label: string } | null>(null);
   const decide = trpc.purchaseSpecifications.decide.useMutation({
-    onSuccess: (_result, input) => {
-      toast.success(input.decision === "approved" ? "تمت مطابقة المواصفات؛ يمكن للمستودع استكمال الإجراءات" : "تم رفض المطابقة وإظهار الصنف للمستودع لبدء الإرجاع");
+    onSuccess: (result, input) => {
+      if (result.status === "partial") toast.success(`تم رفض ${result.rejectedQuantity} واعتماد ${result.approvedQuantity}؛ ظهرت الكمية المرفوضة في المرتجعات`);
+      else toast.success(input.decision === "approved" ? "تمت مطابقة المواصفات؛ يمكن للمستودع استكمال الإجراءات" : "تم رفض المطابقة وإظهار الصنف للمستودع لبدء الإرجاع");
       onDecisionSaved();
     },
     onError: error => toast.error(error.message),
@@ -92,6 +99,15 @@ export function SpecificationReviewList({ data, isLoading, error, page, onPageCh
     {error && <p role="alert" className="text-sm text-destructive">{error.message}</p>}
     {isLoading ? <Loader2 className="h-5 w-5 animate-spin" aria-label="جارٍ تحميل المطابقة" /> : !error && !data?.rows.length ? <Card><CardContent className="p-6 text-center text-muted-foreground">لا توجد أصناف بانتظار مطابقة المواصفات</CardContent></Card> : null}
     {(data?.rows || []).map(row => {
+      const quantityKey = `${row.id}:${row.revision}`;
+      const rejectedValue = rejectedQuantities[quantityKey] ?? String(row.quantity);
+      const rejectedQuantity = Number(rejectedValue);
+      const rejectionValid = rejectedValue.trim() !== "" && Number.isFinite(rejectedQuantity)
+        && rejectedQuantity > 0 && rejectedQuantity <= Number(row.quantity)
+        && (rejectedQuantity === Number(row.quantity) || Number.isInteger(rejectedQuantity))
+        && Math.abs(rejectedQuantity * 1000 - Math.round(rejectedQuantity * 1000)) < 0.00001;
+      const partialRejection = rejectionValid && rejectedQuantity < Number(row.quantity);
+      const approvedQuantity = Math.round((Number(row.quantity) - rejectedQuantity) * 1000) / 1000;
       const photos = [
         { label: "صورة الصنف عند الاستلام", url: row.warehousePhotoUrl },
         { label: "صورة الصنف المشترى", url: row.purchasedPhotoUrl },
@@ -105,10 +121,20 @@ export function SpecificationReviewList({ data, isLoading, error, page, onPageCh
             <span>{photo.label}</span>
           </button>)}
         </div>}
-        {canDecide && <><Textarea aria-label={`ملاحظات مطابقة ${row.poNumber} — ${row.itemName}`} placeholder="ملاحظات المطابقة (اختياري)" maxLength={2000} value={notes[row.id] || ""} disabled={decide.isPending} onChange={event => setNotes(old => ({ ...old, [row.id]: event.target.value }))} />
+        {canDecide && <>
+        <div className="space-y-2">
+          <Label htmlFor={`specification-rejected-quantity-${row.id}`}>الكمية المراد رفضها ({row.unit})</Label>
+          <Input id={`specification-rejected-quantity-${row.id}`} type="number" inputMode="decimal" min="0.001" max={Number(row.quantity)} step="0.001"
+            value={rejectedValue} disabled={decide.isPending} aria-invalid={!rejectionValid} dir="ltr"
+            onChange={event => setRejectedQuantities(old => ({ ...old, [quantityKey]: event.target.value }))} />
+          {!rejectionValid ? <p role="alert" className="text-sm text-destructive">أدخل كمية صحيحة أكبر من صفر ولا تتجاوز الكمية المستلمة. الرفض الكامل يحتفظ بكمية الاستلام الأصلية.</p>
+            : <p className="text-sm text-muted-foreground" role="status">عند الضغط على «غير مطابق — رفض»: تُرفض {rejectedQuantity} {row.unit}، وتُعتمد {approvedQuantity} {row.unit} كمطابقة.</p>}
+          <p className="text-sm text-muted-foreground">زر «مطابق — موافقة» يعتمد كامل الكمية المستلمة.</p>
+        </div>
+        <Textarea aria-label={`ملاحظات مطابقة ${row.poNumber} — ${row.itemName}`} placeholder={partialRejection ? "سبب رفض الكمية (إجباري)" : "ملاحظات المطابقة (اختياري)"} required={partialRejection} maxLength={2000} value={notes[row.id] || ""} disabled={decide.isPending} onChange={event => setNotes(old => ({ ...old, [row.id]: event.target.value }))} />
         <div className="flex flex-wrap gap-2">
           <Button disabled={decide.isPending} onClick={() => decide.mutate({ id: row.id, revision: row.revision, decision: "approved", notes: notes[row.id]?.trim() || undefined })}>مطابق — موافقة</Button>
-          <Button variant="destructive" disabled={decide.isPending} onClick={() => decide.mutate({ id: row.id, revision: row.revision, decision: "rejected", notes: notes[row.id]?.trim() || undefined })}>غير مطابق — رفض</Button>
+          <Button variant="destructive" disabled={decide.isPending || !rejectionValid || (partialRejection && !notes[row.id]?.trim())} onClick={() => decide.mutate({ id: row.id, revision: row.revision, decision: "rejected", rejectedQuantity, notes: notes[row.id]?.trim() || undefined })}>غير مطابق — رفض</Button>
         </div></>}
       </CardContent></Card>;
     })}
