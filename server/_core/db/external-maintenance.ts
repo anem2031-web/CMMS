@@ -551,6 +551,7 @@ export async function handoverExternalMaintenanceAsset(input: {
   jobId: number;
   warehouseUserId: number;
   actualRecipientId: number;
+  confirmOutsideTeam?: boolean;
   notes?: string;
 }, existingTx?: any) {
   const executeHandover = async (tx: any) => {
@@ -560,6 +561,10 @@ export async function handoverExternalMaintenanceAsset(input: {
     const job = rows[0];
     if (!job) throw new Error("EXTERNAL_JOB_NOT_FOUND");
     if (job.status !== "waiting_technician_handover") throw new Error("EXTERNAL_JOB_INVALID_HANDOVER_STAGE");
+    // The team-window caller already checks its actor inside the enclosing transaction.
+    if (!existingTx) await assertExternalActor(tx, input.warehouseUserId, [APP_ROLE.WAREHOUSE, APP_ROLE.ADMIN, APP_ROLE.OWNER]);
+    const [recipient] = await tx.select().from(users).where(eq(users.id, input.actualRecipientId)).for("update");
+    if (!recipient || Number(recipient.isActive) !== 1) throw new Error("EXTERNAL_HANDOVER_RECIPIENT_INVALID");
 
     const ticketRows = await tx.select().from(tickets)
       .where(eq(tickets.id, job.ticketId)).limit(1);
@@ -573,12 +578,23 @@ export async function handoverExternalMaintenanceAsset(input: {
       : [];
     const item = itemRows[0];
     let assignedTechnicianId = item?.assignedToId ?? ticket?.assignedToId;
-    // Team tickets keep their independent assignment. A real recipient must be an active team technician.
+    // Choosing an outside technician changes custody only, never the ticket's team assignment.
+    let outsideTeamHandover = false;
+    let outsideTeamAssignment: { id: number; stage: string; revision: number } | null = null;
     if (ticket?.workflowModel === "sub_ticket" && item) {
-      const [teamRows] = await tx.execute(sql`SELECT a.id,a.teamId FROM ticket_team_assignments a WHERE a.ticketId=${ticket.id} AND a.ticketItemId=${item.id} FOR UPDATE`);
+      const [teamRows] = await tx.execute(sql`SELECT a.id,a.teamId,a.stage,a.revision FROM ticket_team_assignments a WHERE a.ticketId=${ticket.id} AND a.ticketItemId=${item.id} FOR UPDATE`);
       if (teamRows.length) {
+        if (recipient.role !== APP_ROLE.TECHNICIAN) throw new Error("EXTERNAL_HANDOVER_RECIPIENT_INVALID");
         const [members] = await tx.execute(sql`SELECT u.id FROM maintenance_team_members m INNER JOIN maintenance_teams t ON t.id=m.teamId INNER JOIN users u ON u.id=m.userId WHERE m.teamId=${Number(teamRows[0].teamId)} AND m.userId=${input.actualRecipientId} AND m.isActive=1 AND t.isActive=1 AND u.isActive=1 AND u.role='technician' FOR UPDATE`);
-        if (!members.length) throw new Error("المستلم الفعلي يجب أن يكون فنيًا نشطًا في فريق البلاغ");
+        outsideTeamHandover = members.length === 0;
+        if (outsideTeamHandover && !input.confirmOutsideTeam) throw new Error("EXTERNAL_HANDOVER_OUTSIDE_TEAM_CONFIRMATION_REQUIRED");
+        if (outsideTeamHandover && !existingTx) {
+          const assignment = teamRows[0];
+          if (assignment.stage !== "external_in_progress" || !Number.isSafeInteger(Number(assignment.revision)) || Number(assignment.revision) < 0) {
+            throw new Error("EXTERNAL_HANDOVER_TEAM_CONFLICT");
+          }
+          outsideTeamAssignment = { id: Number(assignment.id), stage: assignment.stage, revision: Number(assignment.revision) };
+        }
         assignedTechnicianId = input.actualRecipientId;
       }
     }
@@ -622,15 +638,28 @@ export async function handoverExternalMaintenanceAsset(input: {
       }
     }
 
+    // An outside custodian cannot acknowledge the team's handover. Advance the same
+    // assignment here so its existing members can resume reinstalling without changing membership.
+    // The team-window writer handles its own revision/action when existingTx is supplied.
+    if (outsideTeamAssignment) {
+      const a = outsideTeamAssignment;
+      const revision = a.revision + 1;
+      const note = `تأكيد تسليم الأصل إلى الفني #${input.actualRecipientId} خارج الفريق؛ إعادة التركيب للفريق المسند`;
+      const [changed] = await tx.execute(sql`UPDATE ticket_team_assignments SET stage='reinstall_required',revision=${revision} WHERE id=${a.id} AND revision=${a.revision} AND stage='external_in_progress'`);
+      if (Number(changed?.affectedRows) !== 1) throw new Error("EXTERNAL_HANDOVER_TEAM_CONFLICT");
+      await tx.execute(sql`INSERT INTO ticket_team_actions (assignmentId,actorId,kind,note,revision,operationKey) VALUES (${a.id},${input.warehouseUserId},'external_handover',${note},${revision},${`external-warehouse-handover:${job.id}`})`);
+      await tx.execute(sql`INSERT INTO audit_logs (userId,action,entityType,entityId,oldValues,newValues) VALUES (${input.warehouseUserId},'ticket_team_external_handover','ticket_team_assignment',${a.id},${JSON.stringify({ stage: a.stage, revision: a.revision })},${JSON.stringify({ stage: "reinstall_required", revision, note, ticketId: job.ticketId, actualRecipientId: input.actualRecipientId, handoverDocumentNumber })})`);
+    }
+
     await tx.insert(ticketStatusHistory).values({
       ticketId: job.ticketId,
       fromStatus: ticket?.status,
       toStatus: "received_warehouse",
       changedById: input.warehouseUserId,
-      notes: `استلم المستودع الأصل العائد ثم سلّمه للمسؤول لإعادة تركيبه في موقعه${item ? ` (بند ${item.itemNumber})` : ""}`,
+      notes: `استلم المستودع الأصل العائد ثم سلّمه للمسؤول لإعادة تركيبه في موقعه${item ? ` (بند ${item.itemNumber})` : ""}${outsideTeamHandover ? " — تأكيد التسليم لفني خارج فريق البلاغ" : ""}`,
     } as any);
 
-    return { job, ticket, handoverDocumentNumber };
+    return { job, ticket, handoverDocumentNumber, outsideTeamHandover };
   };
   return existingTx ? executeHandover(existingTx) : withTransaction(executeHandover);
 }

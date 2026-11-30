@@ -2,7 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { purchaseSpecificationsDatabase } from "./fixtures/purchaseSpecificationsDatabase";
 import { APP_ROLE, isDelegateRole } from "../../shared/roles";
 import { externalDelegateRpcAllowed } from "../../shared/external-delegate-access";
-const state=vi.hoisted(()=>({db:null as any,memory:null as any,rows:[] as any[],notes:[] as any[],events:[] as string[],prepare:vi.fn(),decide:vi.fn(),list:vi.fn(),users:vi.fn()}));
+const state=vi.hoisted(()=>({db:null as any,memory:null as any,rows:[] as any[],notes:[] as any[],events:[] as string[],prepare:vi.fn(),decide:vi.fn(),list:vi.fn(),users:vi.fn(),handover:vi.fn(),audit:vi.fn()}));
 vi.mock("../_core/db/client",()=>({getDb:async()=>state.db}));
 vi.mock("../services/translation/translationEngine",()=>({queueTranslation:vi.fn()}));
 vi.mock("../services/translation/translation",()=>({detectLanguage:async()=>"ar"}));
@@ -18,7 +18,8 @@ vi.mock("../_core/db",()=>({getDb:async()=>state.db,
   listExternalMaintenanceJobsForDelegate:state.list,listExternalMaintenanceJobs:async()=>state.rows,
   listPathCTicketsWaitingWarehousePreparation:async()=>[],getUsersByRole:state.users,
   prepareExternalMaintenanceJob:state.prepare,decideExternalMaintenanceDelegateReceipt:state.decide,
-  createNotification:async(input:any)=>{state.events.push("notification");state.notes.push(input);},createAuditLog:async()=>1,
+  handoverExternalMaintenanceAsset:state.handover,
+  createNotification:async(input:any)=>{state.events.push("notification");state.notes.push(input);},createAuditLog:state.audit,
 }));
 import { router } from "../routers/_shared/procedures";
 import { externalMaintenanceRouter } from "../routers/external-maintenance/external-maintenance.router";
@@ -170,5 +171,57 @@ describe("only the current assigned delegate sees the original external asset ph
     expect(await isWaitingExternalWarehousePreparation(100)).toBe(true);
     f.memory.exec("UPDATE external_maintenance_jobs SET purchaseOrderId=5 WHERE id=1");
     expect(await isWaitingExternalWarehousePreparation(100)).toBe(false);
+  });
+});
+
+
+describe("external warehouse handover confirmation RPC", () => {
+  const input = { jobId: 1, actualRecipientId: 8 };
+  beforeEach(() => {
+    f.insert("users", { id: 8, role: "technician", isActive: 1, name: "Outside technician" });
+    f.memory.exec("UPDATE external_maintenance_jobs SET status='waiting_technician_handover' WHERE id=1");
+    state.audit.mockResolvedValue(1);
+    state.handover.mockResolvedValue({ job: getJob(), ticket: { id: 100, ticketNumber: "MT-TEST", assignedToId: null }, handoverDocumentNumber: "EXT-HND-1", outsideTeamHandover: true });
+  });
+  it("returns a confirmation request before translation, notifications or audit", async () => {
+    state.handover.mockRejectedValueOnce(Error("EXTERNAL_HANDOVER_OUTSIDE_TEAM_CONFIRMATION_REQUIRED"));
+    await expect(caller(actor(20, "warehouse")).handoverByWarehouse(input)).resolves.toEqual({ success: false, confirmationRequired: true });
+    expect(state.handover).toHaveBeenCalledWith({ ...input, warehouseUserId: 20 });
+    expect(state.notes).toEqual([]); expect(state.audit).not.toHaveBeenCalled();
+    expect(getJob().status).toBe("waiting_technician_handover");
+  });
+  it("passes explicit confirmation to the writer and records the actual recipient only after success", async () => {
+    await expect(caller(actor(20, "warehouse")).handoverByWarehouse({ ...input, confirmOutsideTeam: true })).resolves.toEqual({ success: true, handoverDocumentNumber: "EXT-HND-1" });
+    expect(state.handover).toHaveBeenCalledWith({ ...input, confirmOutsideTeam: true, warehouseUserId: 20 });
+    expect(state.notes).toEqual([expect.objectContaining({ userId: 8, relatedTicketId: 100 })]);
+    expect(state.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "handover_external_asset_for_reinstall", newValues: expect.objectContaining({ actualRecipientId: 8, outsideTeamHandover: true }) }));
+  });
+  it("retains normal same-team success without requesting an extra confirmation", async () => {
+    state.handover.mockResolvedValueOnce({ ticket: { id: 100, ticketNumber: "MT-TEST", assignedToId: 8 }, handoverDocumentNumber: "EXT-HND-1", outsideTeamHandover: false });
+    await expect(caller(actor(20, "warehouse")).handoverByWarehouse(input)).resolves.toMatchObject({ success: true });
+    expect(state.handover.mock.calls[0][0].confirmOutsideTeam).toBeUndefined();
+    expect(state.notes).toHaveLength(1);
+  });
+  it.each(["senior_management", "technician", "delegate", "it_manager", "construction_procurement_manager"])("does not grant %s the warehouse action through a confirmation flag", async role => {
+    await expect(caller(actor(20, role)).handoverByWarehouse({ ...input, confirmOutsideTeam: true })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(state.handover).not.toHaveBeenCalled(); expect(state.audit).not.toHaveBeenCalled();
+  });
+  it("does not use confirmation to bypass the workflow stage or inactive-recipient guard", async () => {
+    f.memory.exec("UPDATE external_maintenance_jobs SET status='waiting_warehouse_receipt' WHERE id=1");
+    await expect(caller(actor(20, "warehouse")).handoverByWarehouse({ ...input, confirmOutsideTeam: true })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    f.memory.exec("UPDATE external_maintenance_jobs SET status='waiting_technician_handover' WHERE id=1; UPDATE users SET isActive=0 WHERE id=8");
+    await expect(caller(actor(20, "warehouse")).handoverByWarehouse({ ...input, confirmOutsideTeam: true })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(state.handover).not.toHaveBeenCalled(); expect(state.audit).not.toHaveBeenCalled();
+  });
+  it("maps a recipient that changed before the writer into a clear user message", async () => {
+    state.handover.mockRejectedValueOnce(Error("EXTERNAL_HANDOVER_RECIPIENT_INVALID"));
+    await expect(caller(actor(20, "warehouse")).handoverByWarehouse({ ...input, confirmOutsideTeam: true })).rejects.toMatchObject({ code: "BAD_REQUEST", message: "يجب اختيار فني نشط صالح لاستلام الأصل" });
+    expect(state.notes).toEqual([]); expect(state.audit).not.toHaveBeenCalled();
+  });
+  it("requires a boolean confirmation and never accepts a client-supplied warehouse identity", async () => {
+    await expect(caller(actor(20, "warehouse")).handoverByWarehouse({ ...input, confirmOutsideTeam: "true" } as any)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect(state.handover).not.toHaveBeenCalled();
+    await caller(actor(20, "warehouse")).handoverByWarehouse({ ...input, confirmOutsideTeam: true, warehouseUserId: 1 } as any);
+    expect(state.handover).toHaveBeenCalledWith(expect.objectContaining({ warehouseUserId: 20 }));
   });
 });

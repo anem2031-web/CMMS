@@ -67,6 +67,7 @@ vi.mock("../../client/src/lib/printExternalMaintenanceDocument", () => ({ printE
 import { DelegateExternalMaintenanceCards } from "../../client/src/components/purchase/DelegateExternalMaintenanceCards";
 import ExternalMaintenanceWarehouseTab, { externalPreparationDraft, externalPreparationRows, filterSortExternalWarehouseRows } from "../../client/src/pages/purchase/ExternalMaintenanceWarehouseTab";
 import { printExternalMaintenanceDocument } from "../../client/src/lib/printExternalMaintenanceDocument";
+import { toast } from "sonner";
 
 const prepared = (): any => ({ ticketId: 9, ticketItemId: 10, ticketNumber: "MT-2026-010", ticketTitle: "Original ticket title", ticketDescription: "Original fault details",
   job: { id: 20, ticketId: 9, ticketItemId: 10, delegateId: 7, purchaseTitle: "صيانة موتور  Original title", assetName: "Asset A", assetBeforeCondition: "Stopped", warehouseNotes: "Keep upright", assetBeforePhotoUrl: "uploads/asset.webp", exitDocumentNumber: "EXT-20", status: "waiting_delegate_receipt", delegateReceiptStatus: "pending", preparationRevision: 4, purchaseOrderId: null, gateExitApprovedAt: null } });
@@ -249,6 +250,158 @@ describe("Warehouse title and re-preparation", () => {
     expect(fixture.calls).toEqual([{ name: "prepare", input: { ticketId: 9, ticketItemId: 10, jobId: 20, expectedRevision: 4, purchaseTitle: "Motor replacement maintenance", assetName: "Asset A", assetBeforePhotoUrl: "uploads/asset.webp", assetBeforeCondition: "Stopped", delegateId: 7, warehouseNotes: "Keep upright" } }]);
     fixture.callbacks.prepare.onSuccess({ exitDocumentNumber: "EXT-20" });
     expect(printExternalMaintenanceDocument).toHaveBeenCalledWith("exit", expect.objectContaining({ job: expect.objectContaining({ purchaseTitle: "  Motor replacement maintenance  ", exitDocumentNumber: "EXT-20", delegateReceiptStatus: "pending" }) }));
+  });
+});
+
+describe("Warehouse external asset handover confirmation", () => {
+  const submit = { jobId: 20, actualRecipientId: 8, notes: "Returned asset is ready" };
+  const warning = "الفني المختار ليس عضوًا في الفريق المسند إليه البلاغ. هل تريد متابعة التسليم إليه؟";
+  const renderWarehouse = () => render(<ExternalMaintenanceWarehouseTab />);
+
+  function openHandover() {
+    fixture.actual = { id: 50, role: "warehouse", name: "Warehouse user", isActive: 1 };
+    fixture.user = fixture.actual;
+    const row = prepared();
+    row.job.status = "waiting_technician_handover";
+    row.ticketAssignedToId = 8;
+    fixture.warehouse = { waitingPreparation: [], jobs: [row] };
+    renderWarehouse();
+    button(fixture.translations.workflow.purchase.handoverAsset).onClick();
+    renderWarehouse();
+    return row;
+  }
+
+  // Native selects are not replaced by a UI wrapper. Execute the actual JSX
+  // handler so changing recipient exercises production state transitions.
+  function selectRecipient(id: string) {
+    const source = ts.createSourceFile("warehouse.tsx", readFileSync("client/src/pages/purchase/ExternalMaintenanceWarehouseTab.tsx", "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    let handler = "";
+    const visit = (node: ts.Node) => {
+      if (ts.isJsxOpeningElement(node) && node.tagName.getText(source) === "select" && node.attributes.properties.some(prop => ts.isJsxAttribute(prop) && prop.name.getText(source) === "value" && prop.initializer?.getText(source).includes("handoverForm.actualRecipientId"))) {
+        const change = node.attributes.properties.find(prop => ts.isJsxAttribute(prop) && prop.name.getText(source) === "onChange") as ts.JsxAttribute;
+        handler = (change.initializer as ts.JsxExpression).expression!.getText(source);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    expect(handler).not.toBe("");
+    const formIndex = fixture.cells.findIndex(value => value && typeof value === "object" && "actualRecipientId" in value && !("jobId" in value));
+    expect(formIndex).toBeGreaterThanOrEqual(0);
+    const apply = vm.runInNewContext(ts.transpileModule(`(${handler})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
+      setHandoverConfirmation: vi.fn(),
+      setHandoverForm: (update: any) => { fixture.cells[formIndex] = typeof update === "function" ? update(fixture.cells[formIndex]) : update; },
+    });
+    apply({ target: { value: id } });
+  }
+
+  function requestHandover() {
+    fixture.areas.at(-1).onChange({ target: { value: `  ${submit.notes}  ` } });
+    renderWarehouse();
+    button(fixture.translations.workflow.purchase.confirmHandover).onClick();
+    expect(fixture.calls.at(-1)).toEqual({ name: "handover", input: submit });
+  }
+
+  it("keeps a non-member confirmation separate from successful handover side effects", () => {
+    openHandover(); requestHandover();
+    fixture.callbacks.handover.onSuccess({ success: false, confirmationRequired: true }, { ...submit });
+    const html = renderWarehouse();
+    expect(html).toContain(warning);
+    expect(html).toContain('role="alert"');
+    expect(html).toContain("Technician");
+    expect(button("متابعة التسليم").disabled).toBe(false);
+    expect(button("العودة لاختيار الفني").disabled).toBe(false);
+    expect(fixture.calls).toHaveLength(1);
+    expect(printExternalMaintenanceDocument).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(fixture.invalidations).toEqual([]);
+  });
+
+  it("returns without handing over, clears the selected recipient, and requires a new unconfirmed selection", () => {
+    openHandover(); requestHandover();
+    fixture.callbacks.handover.onSuccess({ success: false, confirmationRequired: true }, { ...submit });
+    renderWarehouse(); button("العودة لاختيار الفني").onClick();
+    let html = renderWarehouse();
+    expect(html).not.toContain(warning);
+    expect(html).toContain('<option value="" selected="">');
+    expect(button(ar.workflow.purchase.confirmHandover).disabled).toBe(true);
+    expect(fixture.calls).toHaveLength(1);
+    expect(printExternalMaintenanceDocument).not.toHaveBeenCalled();
+    expect(fixture.invalidations).toEqual([]);
+    selectRecipient("8"); html = renderWarehouse();
+    expect(button(ar.workflow.purchase.confirmHandover).disabled).toBe(false);
+    button(ar.workflow.purchase.confirmHandover).onClick();
+    expect(fixture.calls).toEqual([{ name: "handover", input: submit }, { name: "handover", input: submit }]);
+    expect(fixture.calls[1].input).not.toHaveProperty("confirmOutsideTeam");
+  });
+
+  it("continues with the exact submitted operation and records the actual recipient on success", () => {
+    const row = openHandover(); requestHandover();
+    const sent = { ...submit };
+    fixture.callbacks.handover.onSuccess({ success: false, confirmationRequired: true }, sent);
+    sent.jobId = 99; sent.actualRecipientId = 99; sent.notes = "Unrelated change";
+    renderWarehouse(); button("متابعة التسليم").onClick();
+    expect(fixture.calls.at(-1)).toEqual({ name: "handover", input: { ...submit, confirmOutsideTeam: true } });
+    fixture.callbacks.handover.onSuccess({ success: true, handoverDocumentNumber: "HND-20" }, { ...submit, confirmOutsideTeam: true });
+    const html = renderWarehouse();
+    expect(html).not.toContain('role="dialog"');
+    expect(printExternalMaintenanceDocument).toHaveBeenCalledTimes(1);
+    expect(printExternalMaintenanceDocument).toHaveBeenCalledWith("handover", expect.objectContaining({
+      ticketId: row.ticketId, actualRecipientName: "Technician", handoverByName: "Warehouse user",
+      job: expect.objectContaining({ id: 20, actualRecipientId: 8, handoverNotes: submit.notes, handoverDocumentNumber: "HND-20" }),
+    }));
+    expect(toast.success).toHaveBeenCalledWith(ar.workflow.purchase.assetHandoverSuccess);
+    expect(fixture.invalidations).toEqual(["warehouse"]);
+  });
+
+  it("completes a member or legacy handover without an extra warning", () => {
+    openHandover(); requestHandover();
+    fixture.callbacks.handover.onSuccess({ success: true, handoverDocumentNumber: "HND-20" }, { ...submit });
+    const html = renderWarehouse();
+    expect(html).not.toContain(warning);
+    expect(html).not.toContain('role="dialog"');
+    expect(fixture.calls).toHaveLength(1);
+    expect(printExternalMaintenanceDocument).toHaveBeenCalledTimes(1);
+    expect(fixture.invalidations).toEqual(["warehouse"]);
+  });
+
+  it.each([
+    ["ar", ar, "rtl", warning, "متابعة التسليم", "العودة لاختيار الفني"],
+    ["en", en, "ltr", "The selected technician is not a member of the ticket&#x27;s assigned team.", "Continue handover", "Return to choose a technician"],
+    ["ur", ur, "rtl", "منتخب ٹیکنیشن اس ٹکٹ کی مقررہ ٹیم کا رکن نہیں ہے۔", "حوالگی جاری رکھیں", "ٹیکنیشن منتخب کرنے کے لیے واپس جائیں"],
+  ] as const)("localizes the non-member warning and dialog direction in %s", (language, translations, direction, message, continueLabel, returnLabel) => {
+    fixture.language = language; fixture.translations = translations;
+    openHandover(); requestHandover();
+    fixture.callbacks.handover.onSuccess({ success: false, confirmationRequired: true }, { ...submit });
+    const html = renderWarehouse();
+    const dialog = html.slice(html.indexOf('<section role="dialog">'));
+    expect(dialog).toContain(`dir="${direction}"`);
+    expect(dialog).toContain(message);
+    expect(button(continueLabel).disabled).toBe(false);
+    expect(button(returnLabel).disabled).toBe(false);
+  });
+
+  it("disables both confirmation choices while the handover request is pending", () => {
+    openHandover(); requestHandover();
+    fixture.callbacks.handover.onSuccess({ success: false, confirmationRequired: true }, { ...submit });
+    fixture.pending = true; renderWarehouse();
+    expect(button("متابعة التسليم").disabled).toBe(true);
+    expect(button("العودة لاختيار الفني").disabled).toBe(true);
+    expect(fixture.calls).toHaveLength(1);
+  });
+
+  it("returns to recipient selection after a failed confirmed request without printing or invalidation", () => {
+    openHandover(); requestHandover();
+    fixture.callbacks.handover.onSuccess({ success: false, confirmationRequired: true }, { ...submit });
+    renderWarehouse(); button("متابعة التسليم").onClick();
+    fixture.callbacks.handover.onError({ message: "The recipient is no longer active" });
+    const html = renderWarehouse();
+    expect(html).not.toContain(warning);
+    expect(html).toContain('role="dialog"');
+    expect(button(ar.workflow.purchase.confirmHandover).disabled).toBe(false);
+    expect(toast.error).toHaveBeenCalledWith("The recipient is no longer active");
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(printExternalMaintenanceDocument).not.toHaveBeenCalled();
+    expect(fixture.invalidations).toEqual([]);
   });
 });
 

@@ -328,6 +328,9 @@ export default function ExternalMaintenanceWarehouseTab() {
   const [pageMonitoring, setPageMonitoring] = useState(1);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<ExternalWarehouseSort>("newest");
+  const [handoverConfirmation, setHandoverConfirmation] = useState<{
+    jobId: number; actualRecipientId: number; notes?: string;
+  } | null>(null);
   const resetPages = () => {
     setPagePreparation(1); setPageReceipt(1); setPageHandover(1); setPageMonitoring(1);
   };
@@ -373,19 +376,27 @@ export default function ExternalMaintenanceWarehouseTab() {
   });
 
   const handoverMut = trpc.externalMaintenance.handoverByWarehouse.useMutation({
-    onSuccess: (result) => {
+    onSuccess: (result, submitted) => {
+      if (!result.success) {
+        setHandoverConfirmation({ jobId: submitted.jobId, actualRecipientId: submitted.actualRecipientId, notes: submitted.notes });
+        return;
+      }
       toast.success(t.workflow.purchase.assetHandoverSuccess);
-      const recipient = recipients.find((u: any) => u.id === Number(handoverForm.actualRecipientId));
+      const recipient = recipients.find((u: any) => u.id === submitted.actualRecipientId);
       printExternalMaintenanceDocument("handover", {
         ...handoverRow,
         actualRecipientName: recipient?.name,
         handoverByName: user?.name || user?.username,
-        job: { ...handoverRow.job, ...handoverForm, handoverDocumentNumber: result.handoverDocumentNumber, handoverAt: new Date() },
+        job: { ...handoverRow.job, actualRecipientId: submitted.actualRecipientId, handoverNotes: submitted.notes, handoverDocumentNumber: result.handoverDocumentNumber, handoverAt: new Date() },
       });
+      setHandoverConfirmation(null);
       setHandoverRow(null);
       refetch();
     },
-    onError: (error: any) => toast.error(localizeApiError(error.message)),
+    onError: (error: any) => {
+      setHandoverConfirmation(null);
+      toast.error(localizeApiError(error.message));
+    },
   });
 
   const handleUpload = async (file: File, target: "before" | "after" | "report") => {
@@ -504,7 +515,7 @@ export default function ExternalMaintenanceWarehouseTab() {
       if (readOnly) setDetailsRow(row); else { setReceiveRow(row); setReceiveForm({ assetAfterReturnPhotoUrl: "", returnCondition: "", workshopReportUrl: "", notes: "" }); }
     } else if (row.job?.status === "waiting_technician_handover") {
       setSelectedTab("handover"); setPageHandover(Math.max(1, Math.floor(filterSortExternalWarehouseRows(handoverRows, "", sort).findIndex(sameRow) / PAGE_SIZE) + 1));
-      if (readOnly) setDetailsRow(row); else { setHandoverRow(row); setHandoverForm({ actualRecipientId: String(row.ticketAssignedToId || ""), notes: "" }); }
+      if (readOnly) setDetailsRow(row); else { setHandoverConfirmation(null); setHandoverRow(row); setHandoverForm({ actualRecipientId: String(row.ticketAssignedToId || ""), notes: "" }); }
     } else {
       setSelectedTab("monitoring"); setPageMonitoring(Math.max(1, Math.floor(filterSortExternalWarehouseRows(monitoringRows, "", sort).findIndex(sameRow) / PAGE_SIZE) + 1));
       if (readOnly) setDetailsRow(row);
@@ -636,7 +647,7 @@ export default function ExternalMaintenanceWarehouseTab() {
                   <div className="font-semibold">{row.ticketNumber} — {(externalJobTranslations[Number(row.job.id)]?.assetName || row.job.assetName)}</div>
                   <div className="text-xs text-muted-foreground mt-1">{t.workflow.purchase.ticketAssignedTechnician}: {row.assignedTechnicianName || t.workflow.purchase.notAssigned}</div>
                 </div>
-                {readOnly ? <Button variant="outline" onClick={event => { event.stopPropagation(); setDetailsRow(row); }}>{routeText("التفاصيل", "Details", "تفصیلات")}</Button> : <Button onClick={() => { setHandoverRow(row); setHandoverForm({ actualRecipientId: String(row.ticketAssignedToId || ""), notes: "" }); }} className="gap-2"><Send className="w-4 h-4"/> {t.workflow.purchase.handoverAsset}</Button>}
+                {readOnly ? <Button variant="outline" onClick={event => { event.stopPropagation(); setDetailsRow(row); }}>{routeText("التفاصيل", "Details", "تفصیلات")}</Button> : <Button onClick={() => { setHandoverConfirmation(null); setHandoverRow(row); setHandoverForm({ actualRecipientId: String(row.ticketAssignedToId || ""), notes: "" }); }} className="gap-2"><Send className="w-4 h-4"/> {t.workflow.purchase.handoverAsset}</Button>}
               </CardContent>
             </Card>
           ))}
@@ -750,15 +761,28 @@ export default function ExternalMaintenanceWarehouseTab() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!readOnly && !!handoverRow} onOpenChange={open => !open && setHandoverRow(null)}>
-        <DialogContent className="max-w-lg">
+      <Dialog open={!readOnly && !!handoverRow} onOpenChange={open => {
+        if (!open && !handoverMut.isPending) { setHandoverRow(null); setHandoverConfirmation(null); }
+      }}>
+        <DialogContent className="max-w-lg" dir={dir}>
           <DialogHeader><DialogTitle>{t.workflow.purchase.handoverReinstallTitle}</DialogTitle></DialogHeader>
-          <div className="space-y-3">
-            <div className="rounded-md border bg-muted/40 p-3"><div className="text-xs text-muted-foreground">{t.workflow.purchase.assignedResponsibleReadOnly}</div><div className="font-semibold">{handoverRow?.assignedTechnicianName || t.workflow.purchase.notAssigned}</div></div>
-            <div><Label>{t.workflow.purchase.actualRecipientRequired}</Label><select className="w-full border rounded-md h-10 px-3 bg-background" value={handoverForm.actualRecipientId} onChange={e => setHandoverForm(f => ({ ...f, actualRecipientId: e.target.value }))}><option value="">{t.workflow.purchase.chooseRecipient}</option>{recipients.map((u: any) => <option key={u.id} value={u.id}>{u.name} — {u.role}</option>)}</select></div>
-            <div><Label>{t.workflow.purchase.handoverNotes}</Label><Textarea value={handoverForm.notes} onChange={e => setHandoverForm(f => ({ ...f, notes: e.target.value }))}/></div>
-          </div>
-          <DialogFooter><Button variant="outline" onClick={() => setHandoverRow(null)}>{t.workflow.purchase.cancel}</Button><Button disabled={handoverMut.isPending || !handoverForm.actualRecipientId} onClick={() => handoverMut.mutate({ jobId: handoverRow.job.id, actualRecipientId: Number(handoverForm.actualRecipientId), notes: handoverForm.notes.trim() || undefined })}>{handoverMut.isPending ? <Loader2 className="w-4 h-4 animate-spin"/> : <Send className="w-4 h-4 me-1"/>} {t.workflow.purchase.confirmHandover}</Button></DialogFooter>
+          {handoverConfirmation ? <>
+            <div role="alert" className="rounded-md border border-amber-400 bg-amber-50 p-4 text-start text-amber-950 space-y-2">
+              <p className="font-semibold">{routeText("الفني المختار ليس عضوًا في الفريق المسند إليه البلاغ. هل تريد متابعة التسليم إليه؟", "The selected technician is not a member of the ticket's assigned team. Do you want to continue handing over the asset to them?", "منتخب ٹیکنیشن اس ٹکٹ کی مقررہ ٹیم کا رکن نہیں ہے۔ کیا آپ اسے اثاثہ حوالے کرنا جاری رکھنا چاہتے ہیں؟")}</p>
+              <p>{recipients.find((person: any) => person.id === handoverConfirmation.actualRecipientId)?.name}</p>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" disabled={handoverMut.isPending} onClick={() => { setHandoverConfirmation(null); setHandoverForm(form => ({ ...form, actualRecipientId: "" })); }}>{routeText("العودة لاختيار الفني", "Return to choose a technician", "ٹیکنیشن منتخب کرنے کے لیے واپس جائیں")}</Button>
+              <Button disabled={handoverMut.isPending} onClick={() => handoverMut.mutate({ ...handoverConfirmation, confirmOutsideTeam: true })}>{handoverMut.isPending && <Loader2 className="w-4 h-4 animate-spin me-1"/>}{routeText("متابعة التسليم", "Continue handover", "حوالگی جاری رکھیں")}</Button>
+            </DialogFooter>
+          </> : <>
+            <div className="space-y-3">
+              <div className="rounded-md border bg-muted/40 p-3"><div className="text-xs text-muted-foreground">{t.workflow.purchase.assignedResponsibleReadOnly}</div><div className="font-semibold">{handoverRow?.assignedTechnicianName || t.workflow.purchase.notAssigned}</div></div>
+              <div><Label>{t.workflow.purchase.actualRecipientRequired}</Label><select disabled={handoverMut.isPending} className="w-full border rounded-md h-10 px-3 bg-background" value={handoverForm.actualRecipientId} onChange={e => { setHandoverConfirmation(null); setHandoverForm(f => ({ ...f, actualRecipientId: e.target.value })); }}><option value="">{t.workflow.purchase.chooseRecipient}</option>{recipients.map((u: any) => <option key={u.id} value={u.id}>{u.name} — {u.role}</option>)}</select></div>
+              <div><Label>{t.workflow.purchase.handoverNotes}</Label><Textarea disabled={handoverMut.isPending} value={handoverForm.notes} onChange={e => setHandoverForm(f => ({ ...f, notes: e.target.value }))}/></div>
+            </div>
+            <DialogFooter><Button variant="outline" disabled={handoverMut.isPending} onClick={() => { setHandoverRow(null); setHandoverConfirmation(null); }}>{t.workflow.purchase.cancel}</Button><Button disabled={handoverMut.isPending || !handoverForm.actualRecipientId} onClick={() => handoverMut.mutate({ jobId: handoverRow.job.id, actualRecipientId: Number(handoverForm.actualRecipientId), notes: handoverForm.notes.trim() || undefined })}>{handoverMut.isPending ? <Loader2 className="w-4 h-4 animate-spin"/> : <Send className="w-4 h-4 me-1"/>} {t.workflow.purchase.confirmHandover}</Button></DialogFooter>
+          </>}
         </DialogContent>
       </Dialog>
     </div>

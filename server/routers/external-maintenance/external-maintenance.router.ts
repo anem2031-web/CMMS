@@ -45,6 +45,8 @@ function translateExternalDbError(error: unknown): never {
     EXTERNAL_DELEGATE_RECEIPT_REQUIRED: "يلزم تأكيد المندوب استلام أحدث تجهيز قبل موافقة الخروج",
     EXTERNAL_TICKET_INVALID_EXIT_STAGE: "البلاغ ليس جاهزًا لخروج الأصل في المسار C",
     EXTERNAL_TICKET_ASSIGNED_TECHNICIAN_REQUIRED: "يجب وجود فني مسند للبلاغ قبل تسليم الأصل لإعادة التركيب",
+    EXTERNAL_HANDOVER_RECIPIENT_INVALID: "يجب اختيار فني نشط صالح لاستلام الأصل",
+    EXTERNAL_HANDOVER_TEAM_CONFLICT: "تغيرت مرحلة الفريق؛ حدّث الصفحة قبل تسليم الأصل",
   };
   throw new TRPCError({
     code: code.includes("FORBIDDEN") ? "FORBIDDEN" : code.includes("EXISTS") || code.includes("CONFLICT") ? "CONFLICT" : "BAD_REQUEST",
@@ -383,6 +385,7 @@ export const externalMaintenanceRouter = router({
   handoverByWarehouse: warehouseProcedure.input(z.object({
     jobId: z.number(),
     actualRecipientId: z.number(),
+    confirmOutsideTeam: z.boolean().optional(),
     notes: z.string().trim().optional(),
   })).mutation(async ({ input, ctx }) => {
     const job = await db.getExternalMaintenanceJobById(input.jobId);
@@ -447,11 +450,15 @@ export const externalMaintenanceRouter = router({
         newValues: {
           assignedTechnicianId: result.ticket.assignedToId,
           actualRecipientId: input.actualRecipientId,
+          outsideTeamHandover: result.outsideTeamHandover,
           handoverDocumentNumber: result.handoverDocumentNumber,
         },
       });
-      return { success: true, handoverDocumentNumber: result.handoverDocumentNumber };
+      return { success: true as const, handoverDocumentNumber: result.handoverDocumentNumber };
     } catch (error) {
+      if (error instanceof Error && error.message === "EXTERNAL_HANDOVER_OUTSIDE_TEAM_CONFIRMATION_REQUIRED") {
+        return { success: false as const, confirmationRequired: true as const };
+      }
       translateExternalDbError(error);
     }
   }),
