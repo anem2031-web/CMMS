@@ -213,7 +213,10 @@ export const mediaAccessPort: MediaAccessPort = {
         const connection = await db.getDb();
         if (!connection) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "تعذر التحقق من صلاحية الملف" });
         const { canReadSeniorSpecificationPhoto } = await import("../../services/purchase-specifications");
-        if (!await canReadSeniorSpecificationPhoto(connection, user, ref.id, Number(po.id), key, mediaKeyFromValue)) throw error;
+        if (!await canReadSeniorSpecificationPhoto(connection, user, ref.id, Number(po.id), key, mediaKeyFromValue)) {
+          const { canReadSeniorLinkedPurchasePhoto } = await import("../../services/purchase/senior-linked-read");
+          if (!await canReadSeniorLinkedPurchasePhoto(connection, user, ref.id, Number(po.id), key, mediaKeyFromValue)) throw error;
+        }
       }
       return;
     }

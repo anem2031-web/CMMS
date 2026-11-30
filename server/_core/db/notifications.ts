@@ -1,4 +1,5 @@
 import { IT_TICKET_ARRIVAL_EVENT } from "@shared/itTeamWorkflow";
+import { pricingBundleApprovalNotificationPath } from "@shared/delegate-pricing-bundles";
 // ============================================================
 // db/notifications.ts — الإشعارات واشتراكات Push
 // (مُقسَّم من db.ts الأصلي حسب المجال الوظيفي)
@@ -164,8 +165,8 @@ export async function createNotification(data: { userId: number; title: string; 
 
   // Send Web Push notification asynchronously (fire-and-forget)
   getWebPush().then(wp => {
-    const url = data.relatedTicketId ? `/tickets/${data.relatedTicketId}` :
-                data.relatedPoId ? `/purchase-orders/${data.relatedPoId}` : "/notifications";
+    const url = pricingBundleApprovalNotificationPath(data.eventKey) ?? (data.relatedTicketId ? `/tickets/${data.relatedTicketId}` :
+                data.relatedPoId ? `/purchase-orders/${data.relatedPoId}` : "/notifications");
     wp.sendPushToUser(data.userId, {
       title: data.title,
       body: data.message,

@@ -1,3 +1,4 @@
+import { readSeniorLinkedPurchaseOrder } from "../../services/purchase/senior-linked-read";
 import { purchaseReviewRoleSchema, isRoutedPurchaseItem } from "../../../shared/purchase-item-review";
 import { requirePurchaseReviewSelection, purchaseReviewRecipients, assertNoWholeOrderRevisionOfRoutedItems, assertRoutedPurchaseItemReady } from "../../services/purchase-review-routing";
 import { queuePOItemsTranslation } from "../../services/purchase-item-translations";
@@ -2694,6 +2695,16 @@ export const purchaseOrdersRouter = router({
     );
     const localized = await localizePurchaseUserNames(actionable as any[], (ctx.user.preferredLanguage || "ar") as SupportedLanguage);
     return { items: localized, total: localized.length };
+  }),
+
+  // Explicit read-only follow-up reader; ordinary PO visibility/actions remain unchanged.
+  linkedReadOnly: protectedProcedure.input(z.object({ id: z.number().int().positive() }).strict()).query(async ({ input, ctx }) => {
+    if (ctx.user.role !== "senior_management" || Number(ctx.user.isActive) !== 1) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "ليس لديك صلاحية لاستعراض طلب الشراء المرتبط" });
+    }
+    const connection = await db.getDb();
+    if (!connection) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "تعذر تحميل طلب الشراء المرتبط" });
+    return readSeniorLinkedPurchaseOrder(connection, ctx.user, input.id, ctx.user.preferredLanguage || "ar");
   }),
 
   getById: protectedProcedure.input(z.object({ id: z.number() })).query(async ({ input, ctx }) => {

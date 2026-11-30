@@ -1,3 +1,4 @@
+import SeniorLinkedPurchaseOrder from "@/components/purchase/SeniorLinkedPurchaseOrder";
 import { SupplyWaitProvider, SupplyWaitExplanation } from "@/components/purchase/SupplyWaitExplanation";
 import { isDelegateRole } from "@shared/roles";
 import { ExternalWorkshopPricingFields, externalWorkshopForm, externalWorkshopIssue, externalWorkshopPayload, needsExternalWorkshop, type ExternalWorkshopForm } from "@/components/purchase/ExternalWorkshopPricingFields";
@@ -140,7 +141,7 @@ export default function PurchaseOrderDetail() {
   const displayUnit = (value: string | null | undefined) =>
     getLocalizedCatalogUnitName(value, catalogUnits as any[], language);
 
-  const { data: po, isLoading, refetch } = trpc.purchaseOrders.getById.useQuery({ id: poId }, { enabled: !!poId, ...independentReadOptions });
+  const { data: po, isLoading, refetch, error: orderError } = trpc.purchaseOrders.getById.useQuery({ id: poId }, { enabled: !!poId, ...independentReadOptions });
   const { data: directoryUsers } = trpc.users.list.useQuery(undefined, { enabled: !!user && !isDelegateRole(user.role) });
   const users = user && isDelegateRole(user.role) ? [
     { id: user.id, name: user.name, role: user.role },
@@ -734,6 +735,14 @@ const visibleItems = useMemo(() => {
     return null;
   };
 
+  // This child owns a narrow read-only query. Never pass its projection into
+  // ordinary PO actions, batch self-repair, translations, totals or PDF writers.
+  if (user?.role === "senior_management" && orderError?.data?.code === "FORBIDDEN") {
+    return <SeniorLinkedPurchaseOrder orderId={poId} />;
+  }
+  if (user?.role === "senior_management" && orderError) {
+    return <p role="alert" className="rounded-md border p-4 text-destructive">{localizeApiError(orderError.message, language)}</p>;
+  }
   if (isLoading) return <div className="space-y-4"><Skeleton className="h-8 w-48" /><Skeleton className="h-64 w-full" /></div>;
   if (!po) return <div className="text-center py-12 text-muted-foreground">{t.common.noData}</div>;
 

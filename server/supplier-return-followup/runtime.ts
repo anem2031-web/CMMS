@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { readScopeChunks } from "../_core/authz/read-batch";
 import { isDelegateRole } from "../../shared/roles";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -43,12 +44,7 @@ export async function supplierReturnValuePreview(actor: Actor, raw: z.input<type
   if (!await trialEnabled(tx)) throw new TRPCError({ code: "FORBIDDEN" });
   return previewReturnValuation(tx, valuationInput.parse(raw));
 }
-export async function listSupplierReturns(actor: Actor, raw: z.input<typeof listInput>, tx: FollowupTx) {
-  const input = listInput.parse(raw);
-  await identity(tx, actor);
-  if (!await trialEnabled(tx)) throw new TRPCError({ code: "FORBIDDEN", message: "متابعة مرتجع المورد غير مفعّلة لهذه القاعدة" });
-  // Source existence and assignment are evaluated in SQL before pagination.
-  // No single-record authorization reader is called inside a result loop.
+function supplierReturnReadQuery(actor: Actor, status: "active" | "completed" | "all") {
   const creatorId = sql`COALESCE(c.creatorId,CASE WHEN c.purchaseOrderId IS NULL AND c.purchaseOrderItemId IS NULL
     AND originalReceipt.id IS NOT NULL AND originalLine.id IS NOT NULL AND originalLot.id IS NOT NULL AND originalBalance.id IS NOT NULL
     AND r.returnedQuantity=c.returnedQuantity AND r.returnedQuantity>0
@@ -62,7 +58,7 @@ export async function listSupplierReturns(actor: Actor, raw: z.input<typeof list
     AND (c.purchaseOrderId IS NULL OR p.id IS NOT NULL)
     AND (c.purchaseOrderItemId IS NULL OR (i.id IS NOT NULL AND i.purchaseOrderId=p.id))
     ${isDelegateRole(actor.role) ? sql`AND c.delegateId=${actor.id}` : allCaseReaderRoles.has(actor.role) ? sql`` : sql`AND ${creatorId}=${actor.id}`}
-    ${input.status === "active" ? sql`AND c.closedAt IS NULL` : input.status === "completed" ? sql`AND c.closedAt IS NOT NULL` : sql``}`;
+    ${status === "active" ? sql`AND c.closedAt IS NULL` : status === "completed" ? sql`AND c.closedAt IS NOT NULL` : sql``}`;
   const joins = sql`FROM supplier_return_cases c INNER JOIN warehouse_returns r ON r.id=c.returnId
     INNER JOIN inventory v ON v.id=c.inventoryId
     LEFT JOIN warehouse_receipts originalReceipt ON originalReceipt.id=c.receiptId AND originalReceipt.id=r.receiptId AND originalReceipt.status='confirmed' AND originalReceipt.purchaseOrderId IS NULL
@@ -78,6 +74,83 @@ export async function listSupplierReturns(actor: Actor, raw: z.input<typeof list
     LEFT JOIN supplier_return_settlements refund ON refund.caseId=c.id AND refund.type='cash_refund' AND refund.status='completed' AND refund.operationKey=CONCAT('cash-refund:',c.id)
     LEFT JOIN purchase_orders p ON p.id=c.purchaseOrderId
     LEFT JOIN purchase_order_items i ON i.id=c.purchaseOrderItemId`;
+  return { creatorId, scope, joins };
+}
+
+
+/**
+ * Parent/line proof for the existing senior follow-up reader only. This grants
+ * no action, financial document or sibling item, and never reuses a list page.
+ */
+export async function readSeniorSupplierReturnPurchaseItems(
+  actor: Actor, orderIds: readonly number[], tx: FollowupTx,
+): Promise<Array<{ purchaseOrderId: number; itemId: number }>> {
+  if (actor.role !== "senior_management" || !Number.isSafeInteger(actor.id) || actor.id <= 0 ||
+    !orderIds.length || orderIds.some(id => !Number.isSafeInteger(id) || id <= 0)) return [];
+  await identity(tx, actor);
+  if (!await trialEnabled(tx)) return [];
+  const requiredTables = ["supplier_return_cases", "supplier_return_replacement_plans",
+    "supplier_return_settlements", "supplier_return_replacement_links"];
+  const installed = await readRows(tx, sql`SELECT TABLE_NAME AS tableName FROM information_schema.TABLES
+    WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (${sql.join(requiredTables.map(name => sql`${name}`), sql`,`)})`);
+  const tableNames = new Set(installed.map(row => String(row.tableName)));
+  if (requiredTables.some(name => !tableNames.has(name))) return [];
+  const { scope, joins } = supplierReturnReadQuery(actor, "all");
+  const found = await readScopeChunks([...orderIds], async selected => {
+    const selectedIds = new Set(selected);
+    const values = await readRows(tx, sql`SELECT DISTINCT replacementOrder.id AS purchaseOrderId,replacementLine.id AS itemId
+      ${joins}
+      INNER JOIN purchase_order_items replacementLine ON replacementLine.id=plan.purchaseOrderItemId
+        AND replacementLine.purchaseOrderId=plan.purchaseOrderId AND replacementLine.purchaseOrderId=replacementOrder.id
+        AND (plan.catalogItemId IS NULL OR replacementLine.catalogItemId=plan.catalogItemId)
+      INNER JOIN warehouse_receipts sourceReceipt ON sourceReceipt.id=c.receiptId AND sourceReceipt.id=r.receiptId
+        AND sourceReceipt.status='confirmed' AND sourceReceipt.purchaseOrderId <=> c.purchaseOrderId
+      INNER JOIN warehouse_receipt_items sourceLine ON sourceLine.id=c.receiptItemId
+        AND sourceLine.receiptId=sourceReceipt.id AND sourceLine.inventoryId=c.inventoryId
+        AND sourceLine.purchaseOrderItemId <=> c.purchaseOrderItemId
+      INNER JOIN inventory_lots sourceLot ON sourceLot.id=c.lotId AND sourceLot.id=r.lotId
+        AND sourceLot.receiptId=sourceReceipt.id AND sourceLot.receiptItemId=sourceLine.id AND sourceLot.sourceType='receipt'
+        AND sourceLot.purchaseOrderId <=> c.purchaseOrderId AND sourceLot.purchaseOrderItemId <=> c.purchaseOrderItemId
+      INNER JOIN inventory_lot_balances sourceBalance ON sourceBalance.lotId=sourceLot.id AND sourceBalance.inventoryId=c.inventoryId
+      WHERE ${scope} AND plan.purchaseOrderId IN (${sql.join(selected.map(id => sql`${id}`), sql`,`)})
+        AND r.returnedQuantity=c.returnedQuantity AND r.returnedQuantity>0
+        AND TRIM(sourceLot.issueUnit)=TRIM(c.returnedUnit) AND TRIM(sourceLot.issueUnit)<>''
+        AND (sourceLot.catalogItemId IS NULL OR sourceLine.catalogItemId IS NULL OR sourceLot.catalogItemId=sourceLine.catalogItemId)
+        AND (sourceLot.catalogItemId IS NULL OR v.linkedItemId IS NULL OR sourceLot.catalogItemId=v.linkedItemId)
+        AND (sourceLine.catalogItemId IS NULL OR v.linkedItemId IS NULL OR sourceLine.catalogItemId=v.linkedItemId)
+        AND ((c.purchaseOrderId IS NOT NULL AND c.purchaseOrderItemId IS NOT NULL
+          AND (i.catalogItemId IS NULL OR sourceLot.catalogItemId IS NULL OR i.catalogItemId=sourceLot.catalogItemId)
+          AND (i.catalogItemId IS NULL OR sourceLine.catalogItemId IS NULL OR i.catalogItemId=sourceLine.catalogItemId)
+          AND (i.catalogItemId IS NULL OR v.linkedItemId IS NULL OR i.catalogItemId=v.linkedItemId))
+          OR (c.purchaseOrderId IS NULL AND c.purchaseOrderItemId IS NULL AND c.createdById>0
+            AND (c.creatorId IS NULL OR c.creatorId=c.createdById)))
+        AND (c.parentReplacementPlanId IS NULL OR (
+          parentPlan.id IS NOT NULL AND parentCase.id IS NOT NULL AND parentReturn.id IS NOT NULL
+          AND parentCase.id<>c.id AND parentPlan.status='received' AND parentCase.handoverStatus='accepted'
+          AND parentPlan.purchaseOrderId=c.purchaseOrderId AND parentPlan.purchaseOrderItemId=c.purchaseOrderItemId
+          AND (parentPlan.catalogItemId IS NULL OR parentPlan.catalogItemId=i.catalogItemId)
+          AND EXISTS (SELECT 1 FROM supplier_return_replacement_links parentLink
+            WHERE parentLink.caseId=parentCase.id AND parentLink.purchaseOrderId=parentPlan.purchaseOrderId
+              AND parentLink.purchaseOrderItemId=parentPlan.purchaseOrderItemId
+              AND parentLink.lotId=c.lotId AND parentLink.receiptId=c.receiptId AND parentLink.receiptItemId=c.receiptItemId)))
+      ORDER BY replacementOrder.id,replacementLine.id`);
+    return values.map(row => {
+      const purchaseOrderId = Number(row.purchaseOrderId), itemId = Number(row.itemId);
+      if (!selectedIds.has(purchaseOrderId) || !Number.isSafeInteger(itemId) || itemId <= 0)
+        throw Error("Invalid supplier return purchase scope");
+      return { purchaseOrderId, itemId };
+    });
+  });
+  return Array.from(new Map(found.map(row => [`${row.purchaseOrderId}:${row.itemId}`, row])).values());
+}
+
+export async function listSupplierReturns(actor: Actor, raw: z.input<typeof listInput>, tx: FollowupTx) {
+  const input = listInput.parse(raw);
+  await identity(tx, actor);
+  if (!await trialEnabled(tx)) throw new TRPCError({ code: "FORBIDDEN", message: "متابعة مرتجع المورد غير مفعّلة لهذه القاعدة" });
+  // Source existence and assignment are evaluated in SQL before pagination.
+  // No single-record authorization reader is called inside a result loop.
+  const { creatorId, scope, joins } = supplierReturnReadQuery(actor, input.status);
   const [count] = await readRows(tx, sql`SELECT COUNT(*) AS total ${joins} WHERE ${scope}`);
   const items = await readRows(tx, sql`SELECT c.id,c.returnId,c.delegateId,c.returnedQuantity,c.returnedUnit,c.returnReason,c.handoverStatus,c.rejectionReason,c.resolution,c.creatorDecision,c.revision,c.closedAt,c.originalPurchaseValue,c.currency,c.valuationBasis,
     plan.id AS replacementPlanId,plan.status AS replacementPlanStatus,plan.purchaseOrderId AS replacementPurchaseOrderId,replacementOrder.poNumber AS replacementPoNumber,
