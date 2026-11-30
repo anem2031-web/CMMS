@@ -62,12 +62,13 @@ describe("senior warehouse oversight remains read only", () => {
       const query = new MySqlDialect().sqlToQuery(statement).sql; queries.push(query);
       if (query.includes("SELECT a.id AS assignmentId")) return [parents];
       if (query.includes("SELECT n.id,n.assignmentId")) return [needs];
+      if (query.includes("doc.unit AS documentUnit")) return [[]];
       if (query.includes("FROM ticket_team_actions") || query.includes("FROM ticket_team_supply_links")) return [[]];
       throw Error(`Unexpected query: ${query}`);
     } } as any;
     const repository = new SqlTicketTeamAssignmentRepository(async () => ({ db, tickets: {} as any }));
     const rows = await repository.queue({ id: senior.id, role: senior.role, active: true }, { materialsOnly: true });
-    expect(rows).toHaveLength(200); expect(queries).toHaveLength(4);
+    expect(rows).toHaveLength(200); expect(queries).toHaveLength(5);
     expect(queries[0]).toContain("INNER JOIN tickets k"); expect(queries[0]).toContain("i.ticketId=a.ticketId");
     expect(rows[0].materialNeeds?.[0]).toMatchObject({ name: "مادة", section: "returns", requestedQuantity: 5, issuedQuantity: 5, returnedQuantity: 1, availableQuantity: 4 });
   });

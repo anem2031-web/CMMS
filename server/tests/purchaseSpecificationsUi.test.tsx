@@ -64,6 +64,15 @@ beforeEach(() => { fixture.rejected = { rows: [], total: 0, page: 1, pageSize: 1
 afterEach(() => vi.unstubAllGlobals());
 
 describe("rejected specification presentation inside Returns Center", () => {
+  it("keeps rejected facts, photos and paging visible in read-only mode without a return action", () => {
+    fixture.rejected = { rows: [{ ...row, notes: "سبب الرفض", rejectionPhotos: [{ id: 91, fileKey: "cmms/uploads/rejected.jpg", fileUrl: "/api/media?key=rejected-photo" }] }], total: 24, page: 1, pageSize: 10 };
+    const html = renderToStaticMarkup(<RejectedSpecificationReturns centerMode readOnly />);
+    for (const value of [row.itemName, row.poNumber, row.lotCode, "سبب الرفض", "صور توضح سبب الرفض", "تكبير صورة الرفض 1", "التالي"]) expect(html).toContain(value);
+    expect(html).toContain("rejected-photo");
+    expect(html).not.toContain("بدء الإرجاع للمورد");
+    expect(html).not.toContain("/warehouse/return?");
+    expect(fixture.queryCalls[0].input).toEqual({ page: 1, pageSize: 10 });
+  });
   it("filters only the loaded page in either language while retaining the exact source links and server paging", () => {
     fixture.rejected = { rows: [row, { ...row, id: 82, itemName: "PIPE", poNumber: "PR-OTHER", supplierName: "Different" }], total: 24, page: 1, pageSize: 10 };
     const html = renderToStaticMarkup(<RejectedSpecificationReturns centerMode search="إنش" />);

@@ -3,6 +3,8 @@ import base from "../maintenance-team-tickets/execution-vitest.config.mjs";
 const files = [
   "server/tests/returnsCenterUi.test.tsx",
   "server/tests/returnsCenterNavigation.test.ts",
+  "server/tests/returnsSeniorReadOnly.test.ts",
+  "server/tests/warehouseSeniorReturnDetails.test.tsx",
   "server/tests/returnsCenterEmbedding.test.tsx",
   "server/tests/supplierReturnFollowupUi.test.tsx",
   "server/tests/purchaseSpecificationsUi.test.tsx",

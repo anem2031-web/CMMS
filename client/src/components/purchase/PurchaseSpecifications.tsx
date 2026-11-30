@@ -317,7 +317,7 @@ export function SpecificationReviewList({ data, isLoading, error, page, onPageCh
   </section>;
 }
 
-export function RejectedSpecificationReturns({ centerMode = false, search = "" }: { centerMode?: boolean; search?: string } = {}) {
+export function RejectedSpecificationReturns({ centerMode = false, search = "", readOnly = false }: { centerMode?: boolean; search?: string; readOnly?: boolean } = {}) {
   const [page, setPage] = useState(1);
   const [preview, setPreview] = useState<{ url: string; label: string } | null>(null);
   const query = trpc.purchaseSpecifications.rejectedReturns.useQuery({ page, pageSize: 10 }, independentReadOptions);
@@ -328,7 +328,7 @@ export function RejectedSpecificationReturns({ centerMode = false, search = "" }
     .some(value => String(value ?? "").toLocaleLowerCase().includes(searchTerm))) : loadedRows;
   return <section className="space-y-3" aria-label="مرفوضة في مطابقة المواصفات">
     <h2 className="font-semibold">مرفوضة في مطابقة المواصفات {query.data ? `(${query.data.total})` : ""}</h2>
-    <p className="text-sm text-muted-foreground">هذه الكميات لم يُنفّذ إرجاعها بعد. افتح الصنف لاستكمال مرتجع المورد بالإجراء المعتاد.</p>
+    <p className="text-sm text-muted-foreground">{readOnly ? "هذه الكميات لم يُنفّذ إرجاعها بعد. يمكنك استعراض تفاصيلها وصور الرفض." : "هذه الكميات لم يُنفّذ إرجاعها بعد. افتح الصنف لاستكمال مرتجع المورد بالإجراء المعتاد."}</p>
     {query.error && <p role="alert" className="text-sm text-destructive">{query.error.message}</p>}
     {query.isLoading && <Loader2 className="h-5 w-5 animate-spin" aria-label="جارٍ تحميل الأصناف المرفوضة" />}
     {centerMode && query.data && <p className="text-sm text-muted-foreground" role="status">البحث في الصفحة الحالية فقط — المعروض {visibleRows.length} من {loadedRows.length}. إجمالي المرفوضات: {query.data.total}.</p>}
@@ -343,7 +343,7 @@ export function RejectedSpecificationReturns({ centerMode = false, search = "" }
           <img src={mediaUrl(photo.fileUrl || photo.fileKey)} alt={`صورة الرفض ${index + 1}`} className="h-20 w-24 rounded border object-contain" />
         </button>)}
       </div></div>}
-      <Link href={`/warehouse/return?specificationId=${row.id}${centerMode ? "&returnTo=returns-center&returnTab=specifications" : ""}`}><Button size="sm" variant="outline">بدء الإرجاع للمورد</Button></Link>
+      {!readOnly && <Link href={`/warehouse/return?specificationId=${row.id}${centerMode ? "&returnTo=returns-center&returnTab=specifications" : ""}`}><Button size="sm" variant="outline">بدء الإرجاع للمورد</Button></Link>}
     </CardContent></Card>)}
     <PageControls data={query.data} page={page} onPageChange={setPage} />
     <Dialog open={!!preview} onOpenChange={open => { if (!open) setPreview(null); }}>

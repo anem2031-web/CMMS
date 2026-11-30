@@ -1,4 +1,5 @@
 import { isDelegateRole } from "@shared/roles";
+import { isReturnsCenterReadOnly } from "@shared/returns-center";
 import { useEffect, useState } from "react";
 import { trpc } from "@/lib/trpc";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -15,8 +16,11 @@ const replacementStatus: Record<string, string> = {
   partially_received: "استلام جزئي", received: "تم استلام البديل", cancelled: "ملغى",
 };
 
-export function SupplierReturns({ centerMode = false, search = "" }: { centerMode?: boolean; search?: string } = {}) {
-  const { user } = useAuth();
+export function SupplierReturns({ centerMode = false, search = "", readOnly: requestedReadOnly = false }: {
+  centerMode?: boolean; search?: string; readOnly?: boolean;
+} = {}) {
+  const { user, authenticatedUser } = useAuth();
+  const readOnly = requestedReadOnly || isReturnsCenterReadOnly((authenticatedUser ?? user)?.role);
   const workParams = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
   const workFocusId = Number(workParams.get("focusId"));
   const workFocusPage = Number(workParams.get("focusPage"));
@@ -56,6 +60,7 @@ export function SupplierReturns({ centerMode = false, search = "" }: { centerMod
     onError: error => toast.error(error.message),
   });
   const act = (row: any, action: "accept" | "reject" | "resend" | "resolve", resolution?: "same_item" | "change_item" | "refund") => {
+    if (readOnly) return;
     const rejection = (reason[row.id] ?? "").trim();
     if (action === "reject" && !rejection) { toast.error("سبب عدم الاستلام إلزامي"); return; }
     const command = { caseId: Number(row.id), expectedRevision: Number(row.revision), action,
@@ -65,6 +70,7 @@ export function SupplierReturns({ centerMode = false, search = "" }: { centerMod
     change.mutate({ ...command, operationKey: keys.get(identity)! } as Parameters<typeof change.mutate>[0]);
   };
   const selectReplacement = (row: any) => {
+    if (readOnly) return;
     const selected = replacement[row.id];
     if (!selected?.id || !Number.isSafeInteger(selected.quantity) || selected.quantity <= 0) { toast.error("اختر صنفًا وكمية صحيحة"); return; }
     const command = { caseId: Number(row.id), expectedRevision: Number(row.revision), catalogItemId: selected.id, quantity: selected.quantity };
@@ -82,12 +88,12 @@ export function SupplierReturns({ centerMode = false, search = "" }: { centerMod
   if (status.error) return <p role="alert">{status.error.message}</p>;
   if (!status.data?.enabled) return centerMode ? <p role="status" className="text-sm text-muted-foreground">متابعة مرتجعات المورد غير متاحة حاليًا.</p> : null;
   return <section className="space-y-3" aria-label="متابعة مرتجعات المورد">
-    <CatalogPickerDialog open={pickerCaseId != null} onClose={() => setPickerCaseId(null)} onSelect={item => {
+    {!readOnly && <CatalogPickerDialog open={pickerCaseId != null} onClose={() => setPickerCaseId(null)} onSelect={item => {
       if (pickerCaseId != null) setReplacement(prev => ({ ...prev, [pickerCaseId]: {
         id: item.id, name: item.nameAr, unit: item.unit || "", image: item.primaryImageUrl || "", quantity: 1,
       } }));
       setPickerCaseId(null);
-    }} />
+    }} />}
     <div className="flex items-center justify-between"><h2 className="font-bold">متابعة مرتجعات المورد</h2><Button variant="outline" onClick={() => void list.refetch()}>تحديث</Button></div>
     <div className="flex gap-2" role="tablist" aria-label="حالة متابعة المرتجع">
       <Button role="tab" aria-selected={returnStatus === "active"} variant={returnStatus === "active" ? "default" : "outline"} onClick={() => { setReturnStatus("active"); setPage(1); }}>قيد المتابعة</Button>
@@ -108,19 +114,19 @@ export function SupplierReturns({ centerMode = false, search = "" }: { centerMod
       <p>سبب المرتجع: {row.returnReason}</p>
       <p>{row.handoverStatus === "accepted" ? "استلم المندوب المرتجع" : row.handoverStatus === "rejected" ? "أُعيد للمستودع لمراجعة التسليم" : "بانتظار تأكيد استلام المندوب"}</p>
       {row.rejectionReason && <p>سبب عدم الاستلام: {row.rejectionReason}</p>}
-      {!row.closedAt && isDelegateRole(user?.role) && row.handoverStatus === "awaiting_delegate" && <div className="space-y-2">
+      {!readOnly && !row.closedAt && isDelegateRole(user?.role) && row.handoverStatus === "awaiting_delegate" && <div className="space-y-2">
         <Button disabled={change.isPending} onClick={() => act(row, "accept")}>استلمت المرتجع</Button>
         <Input aria-label="سبب عدم استلام المرتجع" placeholder="سبب عدم الاستلام (إلزامي عند الرفض)" value={reason[row.id] ?? ""} onChange={event => setReason({ ...reason, [row.id]: event.target.value })} />
         <Button variant="outline" disabled={change.isPending} onClick={() => act(row, "reject")}>لم أستلم المرتجع</Button>
       </div>}
-      {!row.closedAt && ["warehouse", "admin", "owner"].includes(user?.role ?? "") && row.handoverStatus === "rejected" && <Button disabled={change.isPending} onClick={() => act(row, "resend")}>إعادة التسليم للمندوب</Button>}
-      {!row.closedAt && isDelegateRole(user?.role) && row.handoverStatus === "accepted" && !row.resolution && <div className="flex gap-2 flex-wrap">
+      {!readOnly && !row.closedAt && ["warehouse", "admin", "owner"].includes(user?.role ?? "") && row.handoverStatus === "rejected" && <Button disabled={change.isPending} onClick={() => act(row, "resend")}>إعادة التسليم للمندوب</Button>}
+      {!readOnly && !row.closedAt && isDelegateRole(user?.role) && row.handoverStatus === "accepted" && !row.resolution && <div className="flex gap-2 flex-wrap">
         <Button disabled={change.isPending} onClick={() => act(row, "resolve", "same_item")}>استبدال بنفس الصنف</Button>
         <Button variant="outline" disabled={change.isPending} onClick={() => act(row, "resolve", "change_item")}>طلب صنف بديل من منشئ الطلب</Button>
         <Button variant="outline" disabled={change.isPending} onClick={() => act(row, "resolve", "refund")}>استرداد المبلغ</Button>
       </div>}
       {row.resolution && <p>الإجراء المختار: {row.resolution === "same_item" ? "استبدال بنفس الصنف" : row.resolution === "change_item" ? "طلب صنف بديل" : "استرداد المبلغ"}</p>}
-      {!row.closedAt && row.resolution === "refund" && !row.confirmedRefundId && isDelegateRole(user?.role) && Number(row.delegateId) === user?.id && <div className="space-y-2 rounded-md border p-3">
+      {!readOnly && !row.closedAt && row.resolution === "refund" && !row.confirmedRefundId && isDelegateRole(user?.role) && Number(row.delegateId) === user?.id && <div className="space-y-2 rounded-md border p-3">
         <p>أكد استلام مبلغ المرتجع من المورد بعد وصول النقد أو التحويل فعليًا.</p>
         <select aria-label="طريقة استلام المبلغ" value={refundMethod[row.id] || "cash"} onChange={event => setRefundMethod(prev => ({...prev,[row.id]:event.target.value as "cash" | "transfer"}))}>
           <option value="cash">نقدًا</option><option value="transfer">تحويل</option>
@@ -135,7 +141,7 @@ export function SupplierReturns({ centerMode = false, search = "" }: { centerMod
           confirmRefund.mutate({...command,operationKey:keys.get(identity)!});
         }}>تأكيد استلام مبلغ المرتجع</Button>
       </div>}
-      {!row.closedAt && (row.resolution === "change_item" || row.resolution === "refund" && row.confirmedRefundId) && row.creatorDecision === "pending" && Number(row.creatorId) === user?.id && <div className="space-y-2 rounded-md border p-3">
+      {!readOnly && !row.closedAt && (row.resolution === "change_item" || row.resolution === "refund" && row.confirmedRefundId) && row.creatorDecision === "pending" && Number(row.creatorId) === user?.id && <div className="space-y-2 rounded-md border p-3">
         <p className="font-medium">اختر الصنف البديل قبل إنشاء طلب الشراء</p>
         <Button variant="outline" onClick={() => setPickerCaseId(Number(row.id))}>اختيار من الكتالوج</Button>
         {replacement[row.id] && <div className="flex items-center gap-2 flex-wrap"><span>{replacement[row.id].name} — {replacement[row.id].unit}</span>
@@ -147,7 +153,7 @@ export function SupplierReturns({ centerMode = false, search = "" }: { centerMod
       {row.closedAt && <p className="text-emerald-800">{row.replacementPlanStatus === "received" ? "اكتملت متابعة المرتجع باستلام البديل." : "أُغلقت متابعة التعويض بعد استرداد المبلغ وقرار منشئ الطلب."}</p>}
       {!row.closedAt && row.resolution === "refund" && !row.confirmedRefundId && row.creatorDecision === "pending" && Number(row.creatorId) === user?.id
         && <p className="text-amber-800">بانتظار توثيق استرداد المبلغ قبل اتخاذ قرار الصنف الأصلي.</p>}
-      {!row.closedAt && row.resolution === "refund" && row.confirmedRefundId && row.creatorDecision === "pending" && Number(row.creatorId) === user?.id
+      {!readOnly && !row.closedAt && row.resolution === "refund" && row.confirmedRefundId && row.creatorDecision === "pending" && Number(row.creatorId) === user?.id
         && <Button variant="outline" disabled={cancelAfterRefund.isPending} onClick={() => {
           const command = { caseId: Number(row.id), expectedRevision: Number(row.revision) };
           const identity = JSON.stringify({ action: "cancelAfterRefund", ...command });
@@ -164,7 +170,7 @@ export function SupplierReturns({ centerMode = false, search = "" }: { centerMod
         {row.replacementQuotedTotal != null && <p>سعر البديل: {Number(row.replacementQuotedTotal).toFixed(2)} ر.س · رصيد المرتجع المستخدم: {Number(row.replacementCreditAllocated ?? 0).toFixed(2)} ر.س · فرق العهدة: {Number(row.replacementAdditionalFunding ?? 0).toFixed(2)} ر.س</p>}
         {row.residualCustodyAmount != null && Number(row.residualCustodyAmount) > 0 && <p className="font-semibold text-amber-800">متبقٍ بعهدة المندوب: {Number(row.residualCustodyAmount).toFixed(2)} ر.س</p>}
       </div>}
-      {row.replacementPlanId && !row.replacementPurchaseOrderId && row.replacementPlanStatus === "pending_review"
+      {!readOnly && row.replacementPlanId && !row.replacementPurchaseOrderId && row.replacementPlanStatus === "pending_review"
         && (Number(row.creatorId) === user?.id || ["admin", "owner"].includes(user?.role || ""))
         && <a className="inline-flex rounded-md bg-primary px-3 py-2 text-primary-foreground" href={`/purchase-orders/new?${new URLSearchParams({
           supplierReturnPlanId: String(row.replacementPlanId),

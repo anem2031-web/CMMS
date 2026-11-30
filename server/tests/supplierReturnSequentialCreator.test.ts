@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MySqlDialect } from "drizzle-orm/mysql-core";
 import { purchaseSpecificationsDatabase } from "./fixtures/purchaseSpecificationsDatabase";
 
 vi.mock("../supplier-return-followup/runtime", async importOriginal => {
@@ -44,6 +45,17 @@ beforeEach(() => {
       ('copycmms2','it_purchase_needs'),('copycmms2','pmv2_material_purchase_links'),
       ('copycmms2','operational_issue_purchase_links'),('copycmms2','external_maintenance_jobs');
   `);
+  // This suite supplies its own optional-module metadata. The shared inventory
+  // fixture's emergency-table shortcut must not hide these lineage link tables.
+  const execute = f.db.execute.bind(f.db);
+  f.db.execute = async (statement: any) => {
+    const query = new MySqlDialect().sqlToQuery(statement);
+    if (/SELECT TABLE_NAME AS name FROM information_schema\.TABLES/.test(query.sql)) {
+      f.queries.push(query);
+      return [f.memory.prepare(query.sql).all(...query.params), []];
+    }
+    return execute(statement);
+  };
   for (const user of [creator, { id: 13, role: "operator" }, { id: 99, role: "admin" }]) f.insert("users", { ...user, isActive: 1 });
   f.insert("purchase_orders", { id: 4, requestedById: 12 });
   f.insert("purchase_order_items", { id: 5, purchaseOrderId: 4, catalogItemId: 22 });

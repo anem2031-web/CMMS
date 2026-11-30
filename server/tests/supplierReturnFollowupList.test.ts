@@ -15,7 +15,7 @@ beforeEach(() => {
   memory.function("GREATEST", { varargs: true }, (...values: number[]) => Math.max(...values));
   memory.exec(`
     CREATE TABLE users(id INT PRIMARY KEY,role TEXT,isActive INT);
-    INSERT INTO users VALUES(10,'delegate',1),(20,'warehouse',1),(30,'accountant',1),(40,'owner',1);
+    INSERT INTO users VALUES(10,'delegate',1),(20,'warehouse',1),(30,'accountant',1),(40,'owner',1),(50,'senior_management',1);
     CREATE TABLE supplier_return_cases(id INT PRIMARY KEY,returnId INT,delegateId INT,createdById INT,creatorId INT,purchaseOrderId INT,purchaseOrderItemId INT,receiptId INT,receiptItemId INT,lotId INT,inventoryId INT,returnedQuantity NUMERIC,returnedUnit TEXT,returnReason TEXT,handoverStatus TEXT,rejectionReason TEXT,resolution TEXT,creatorDecision TEXT,revision INT DEFAULT 0,closedAt TEXT,originalPurchaseValue NUMERIC,currency TEXT,valuationBasis TEXT,createdAt TEXT DEFAULT CURRENT_TIMESTAMP,parentReplacementPlanId INT);
     CREATE TABLE warehouse_returns(id INT PRIMARY KEY,inventoryId INT,purchaseOrderId INT,purchaseOrderItemId INT,sourceDeliveryDocumentId INT,receiptId INT,lotId INT,returnNumber TEXT,returnedQuantity NUMERIC DEFAULT 2);
     CREATE TABLE inventory(id INT PRIMARY KEY,itemName TEXT,linkedItemId INT);
@@ -68,6 +68,22 @@ describe("Supplier return active/completed SQL list", () => {
     memory.exec("UPDATE users SET isActive=0 WHERE id=10");
     await expect(listSupplierReturns(actor, {}, port)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
+  it("gives senior management the same active/completed source-verified rows and totals as the warehouse", async () => {
+    seed(1); seed(2, { creator: 31 }); seed(3, { closed: true, creator: 50 }); seed(4, { closed: true, creator: 31 });
+    seed(5, { creator: 50 });
+    memory.exec("UPDATE warehouse_returns SET purchaseOrderId=999 WHERE id=5");
+    for (const status of ["active", "completed", "all"] as const) {
+      for (const page of [1, 2]) {
+        const input = { status, page, pageSize: 1 };
+        const warehouse = await listSupplierReturns({ id: 20, role: "warehouse" }, input, port);
+        const senior = await listSupplierReturns({ id: 50, role: "senior_management" }, input, port);
+        expect(senior).toEqual(warehouse);
+        expect(senior.items.some(row => row.id === 5)).toBe(false);
+      }
+    }
+    memory.exec("DELETE FROM purchase_orders WHERE id=1");
+    expect((await listSupplierReturns({ id: 50, role: "senior_management" }, { status: "all" }, port)).total).toBe(0);
+  });
   it("reports cheaper replacement remainder without posting or duplicating money", async () => {
     seed(1, { closed: true });
     memory.exec(`INSERT INTO supplier_return_replacement_plans(id,caseId,planNumber,status,quotedTotal,creditAllocated,additionalFunding) VALUES(1,1,1,'received',80,80,0);
@@ -105,13 +121,15 @@ describe("Supplier return active/completed SQL list", () => {
   });
   it("keeps a bounded four-query page independent of repeated original parents", async () => {
     for (let id = 1; id <= 1101; id++) seed(id);
-    for (const pageSize of [1, 50]) {
-      calls.length = 0;
-      const result = await listSupplierReturns(actor, { page: 2, pageSize }, port);
-      expect(result.items).toHaveLength(pageSize); expect(result.total).toBe(1101);
-      expect(calls).toHaveLength(4);
-      expect(calls[2].sql).toContain("c.closedAt IS NULL");
-      expect(calls[3].sql).toContain("LIMIT ? OFFSET ?");
+    for (const reader of [actor, { id: 20, role: "warehouse" }, { id: 50, role: "senior_management" }]) {
+      for (const pageSize of [1, 50]) {
+        calls.length = 0;
+        const result = await listSupplierReturns(reader, { page: 2, pageSize }, port);
+        expect(result.items).toHaveLength(pageSize); expect(result.total).toBe(1101);
+        expect(calls).toHaveLength(4);
+        expect(calls[2].sql).toContain("c.closedAt IS NULL");
+        expect(calls[3].sql).toContain("LIMIT ? OFFSET ?");
+      }
     }
     memory.exec("UPDATE purchase_order_items SET purchaseOrderId=999");
     expect((await listSupplierReturns(actor, {}, port)).items).toEqual([]);

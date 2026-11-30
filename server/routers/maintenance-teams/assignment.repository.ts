@@ -1,6 +1,7 @@
 import { loadTicketTeamList } from "./assignment-list";
 import type { TicketTeamListInput } from "../../../shared/maintenance-team-tickets/list";
 import { sql, type SQL } from "drizzle-orm";
+import { groupReadRows, readScopeChunks } from "../../_core/authz/read-batch";
 import { specificationAvailableSql } from "../../services/purchase-specification-guards";
 import { ticketExecutionSession } from "../../../shared/maintenance-team-tickets/execution-session";
 import { TeamTicketError } from "../../../shared/maintenance-team-tickets/model";
@@ -372,6 +373,21 @@ export class SqlTicketTeamAssignmentRepository implements TeamAssignmentReposito
       else value.pendingReturn += Math.max(0, Number(link.issuedQuantity) - Number(link.usedQuantity) - Number(link.returnedQuantity)) * factor;
       stockUnitAdjustments.set(needId, value);
     }
+    // Only enrich the already-authorized material queue. Keep physical document
+    // quantities separate from current need-unit conversions and writer snapshots.
+    const needsById = new Map(needs.map(need => [Number(need.id), need]));
+    const returnDeliveryRows = actor.role === "senior_management"
+      ? await readScopeChunks(needs.filter(need => Number(need.issued) > 0).map(need => Number(need.id)), async ids => rows(await db.execute(sql`
+        SELECT d.id,d.needId,d.deliveryNumber,d.lotId,d.issuedQuantity,d.receivedById,d.usedQuantity,d.returnedQuantity,
+          doc.unit AS documentUnit,doc.itemName AS deliveredItemName,l.lotCode,u.name AS recipientName
+        FROM ticket_team_delivery_links d
+        INNER JOIN ticket_team_material_needs n ON n.id=d.needId
+        LEFT JOIN delivery_documents doc ON doc.id=d.deliveryDocumentId
+        LEFT JOIN inventory_lots l ON l.id=d.lotId
+        LEFT JOIN users u ON u.id=d.receivedById
+        WHERE d.needId IN (${sql.join(ids.map(id => sql`${id}`), sql`,`)}) ORDER BY d.needId,d.id`)))
+      : [];
+    const returnDeliveries = groupReadRows(returnDeliveryRows.filter(row => needsById.has(Number(row.needId))), row => Number(row.needId));
     const supplies = rows(
       await db.execute(
         sql`SELECT s.needId,s.sourceKind AS kind,s.linkedQuantity AS quantity,s.status FROM ticket_team_supply_links s INNER JOIN ticket_team_material_needs n ON n.id=s.needId WHERE n.assignmentId IN (${queueIds}) AND s.sourceKind='transfer' AND s.status='received'`
@@ -397,6 +413,18 @@ export class SqlTicketTeamAssignmentRepository implements TeamAssignmentReposito
                 requestedQuantity: Number(n.requestedQuantity), issuedQuantity: issued,
                 returnedQuantity: returned, availableQuantity: Number(n.available),
                 usedQuantity: n.usedQuantity == null ? null : Number(n.usedQuantity),
+                ...(section === "returns" ? { returnDeliveries: (returnDeliveries.get(Number(n.id)) || []).map(delivery => {
+                  const approval = converted.get(Number(n.id));
+                  const priorUnit = approval?.deliveryIds.includes(Number(delivery.id)) ? approval.fromUnit : String(n.unitSnapshot ?? "");
+                  return {
+                    id: Number(delivery.id), deliveryNumber: String(delivery.deliveryNumber), lotId: Number(delivery.lotId),
+                    lotCode: delivery.lotCode == null ? null : String(delivery.lotCode),
+                    itemName: String(delivery.deliveredItemName ?? n.itemNameSnapshot ?? ""),
+                    quantity: Number(delivery.issuedQuantity), unit: String(delivery.documentUnit || priorUnit),
+                    recipientId: Number(delivery.receivedById), recipientName: delivery.recipientName == null ? null : String(delivery.recipientName),
+                    usedQuantity: delivery.usedQuantity == null ? null : Number(delivery.usedQuantity), returnedQuantity: Number(delivery.returnedQuantity),
+                  };
+                }) } : {}),
               } : {}),
             },
           ];

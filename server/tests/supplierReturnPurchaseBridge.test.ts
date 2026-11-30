@@ -35,6 +35,21 @@ it("fills missing historical purchase context only on the replacement order", as
   const { tx, input } = fixture();
   await expect(prepareReplacementPurchase(tx, actor, 1, input)).resolves.toMatchObject({ planId: 1, originalOrderId: 22 });
 });
+it("denies senior replacement creation from its own existing plan after checking the fresh identity", async () => {
+  const senior = { id: 2, role: "senior_management", isActive: 1 };
+  const f = fixture({}, senior);
+  await expect(prepareReplacementPurchase(f.tx, senior, 1, f.input)).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+it("preserves replacement creation by the warehouse as the original creator", async () => {
+  const warehouse = { id: 2, role: "warehouse", isActive: 1 };
+  const f = fixture({}, warehouse);
+  await expect(prepareReplacementPurchase(f.tx, warehouse, 1, f.input)).resolves.toMatchObject({ planId: 1 });
+});
+it.each(["role", "inactive"])("rejects a fresh %s change at the replacement purchase boundary", async change => {
+  const creator = { id: 2, role: "operator", isActive: 1 };
+  const f = fixture({}, { ...creator, role: change === "role" ? "senior_management" : creator.role, isActive: change === "inactive" ? 0 : 1 });
+  await expect(prepareReplacementPurchase(f.tx, creator, 1, f.input)).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
 it("links the confirmed refund retained by the delegate as the replacement's funding source",async()=>{
   const {tx,input}=fixture({resolution:"refund",creatorDecision:"replace"});
   await expect(prepareReplacementPurchase(tx,actor,1,input)).resolves.toMatchObject({creditId:11});

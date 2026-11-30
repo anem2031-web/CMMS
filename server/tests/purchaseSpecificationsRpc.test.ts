@@ -13,7 +13,7 @@ function caller(actor: any) {
 }
 const roles = Object.values(APP_ROLE);
 const reviewers = ["construction_procurement_manager", "admin", "owner"];
-const returnReaders = ["warehouse", "admin", "owner"];
+const returnReaders = ["warehouse", "admin", "owner", "senior_management"];
 function person(role: string) {
   const existing = Object.values(people).find(actor => actor.role === role);
   if (existing) return existing;

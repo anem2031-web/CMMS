@@ -43,6 +43,20 @@ export interface TicketReportMedia {
   type: "image" | "video";
   name: string;
 }
+/** Existing physical delivery facts for warehouse-return oversight only. */
+export interface TicketMaterialReturnDelivery {
+  id: number;
+  deliveryNumber: string;
+  lotId: number;
+  lotCode: string | null;
+  itemName: string;
+  quantity: number;
+  unit: string;
+  recipientId: number;
+  recipientName: string | null;
+  usedQuantity: number | null;
+  returnedQuantity: number;
+}
 export interface AssignedTeamTicket {
   assignmentId: number;
   ticketId: number;
@@ -77,6 +91,7 @@ export interface AssignedTeamTicket {
     returnedQuantity?: number;
     availableQuantity?: number;
     usedQuantity?: number | null;
+    returnDeliveries?: TicketMaterialReturnDelivery[];
   }>;
 }
 export interface AssignmentResult {

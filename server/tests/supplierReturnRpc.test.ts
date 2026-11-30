@@ -51,3 +51,10 @@ it("exposes cancellation only through the guarded business RPC", async () => {
   expect(await caller("accountant").cancelAfterRefund(input)).toMatchObject({ decision:"cancel" });
   await expect(caller("gate_security").cancelAfterRefund(input)).rejects.toMatchObject({ code:"FORBIDDEN" });
 });
+it("denies direct senior creator-selection and cancellation RPCs while retaining its read surface", async () => {
+  await expect(caller("senior_management").chooseReplacement({ caseId: 1, expectedRevision: 2, catalogItemId: 5,
+    quantity: 1, operationKey: "senior-creator-choice" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(caller("senior_management").cancelAfterRefund({ caseId: 1, expectedRevision: 2,
+    operationKey: "senior-creator-cancel" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(caller("senior_management").status()).resolves.toEqual({ enabled: true });
+});

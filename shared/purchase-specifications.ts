@@ -15,7 +15,7 @@ export function canViewPurchaseSpecifications(actor?: SpecificationActor | null)
   return canReviewPurchaseSpecifications(actor) || (active(actor) && actor!.role === "senior_management");
 }
 export function canReadSpecificationReturns(actor?: SpecificationActor | null): boolean {
-  return active(actor) && ["owner", "admin", "warehouse"].includes(actor!.role);
+  return active(actor) && ["owner", "admin", "warehouse", "senior_management"].includes(actor!.role);
 }
 export const specificationListInput = z.object({
   page: z.number().int().positive().default(1),

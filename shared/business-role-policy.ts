@@ -115,6 +115,7 @@ const warehouseQueries = [
  * warehouse workflow mutations remain exclusive to the warehouse role.
  */
 const warehouseOversightQueries = [
+  ...paths("purchaseSpecifications", "status rejectedReturns rejectedReturnSource"),
   "externalMaintenance.listForWarehouse",
   ...paths("warehouseRequestDocuments", "list detail"),
   ...paths("pmv2.warehouse", "waitingMaterialQueue readyToIssueQueue pendingReturns"),
@@ -186,7 +187,7 @@ export const BUSINESS_ROLE_CAPABILITIES: Record<BusinessRole, { query: readonly 
   accountant: { query: [...sharedQueries, ...costQueries, "attachments.listByType", ...paths("delegatePricingBundles", "status list listPage detail approvalQueue approvalDetail")],
     mutation: [...sharedMutations, ...paths("purchaseOrders", "approveAccounting approveAccountingBatch rejectAccountingBatchItem reject"), "purchasePackages.approveAccountingSubmission", ...paths("delegatePricingBundles","pdf approveAccounting resumeApproval")] },
   senior_management: { query: [...sharedQueries, ...documentQueries, ...settlementReviewQueries, ...warehouseOversightQueries, ...costQueries, ...managementQueries, ...seniorCatalogQueries, "attachments.listByType", "technicians.list", "purchaseOrders.supplyTracking", "purchaseSpecifications.list", ...paths("delegatePricingBundles", "status list listPage detail approvalQueue approvalDetail")],
-    mutation: [...sharedMutations, ...documentMutations, ...settlementReviewMutations, ...managementMutations, ...seniorCatalogMutations, ...paths("purchaseOrders", "reviewItems resolveDelegateChange approveManagement approveManagementBatch reject"), "purchasePackages.approveManagementSubmission", ...paths("delegatePricingBundles","pdf approveAccounting approveManagement resumeApproval")] },
+    mutation: [...sharedMutations.filter(path => !path.startsWith("supplierReturns.")), ...documentMutations, ...settlementReviewMutations, ...managementMutations, ...seniorCatalogMutations, ...paths("purchaseOrders", "reviewItems resolveDelegateChange approveManagement approveManagementBatch reject"), "purchasePackages.approveManagementSubmission", ...paths("delegatePricingBundles","pdf approveAccounting approveManagement resumeApproval")] },
   executive_director: { query: [...sharedQueries, ...documentQueries, ...costQueries, ...managementQueries, "technicians.list"],
     mutation: [...sharedMutations, ...documentMutations, ...managementMutations] },
   warehouse: { query: [...sharedQueries, ...documentQueries, ...settlementReviewQueries, ...costQueries, ...warehouseQueries, "purchaseOrders.supplyTracking"],

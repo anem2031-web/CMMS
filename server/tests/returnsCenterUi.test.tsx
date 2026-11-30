@@ -6,6 +6,7 @@ import vm from "node:vm";
 import ts from "typescript";
 import { APP_ROLE, canRoleAccessPath } from "../../shared/roles";
 import { isObserver } from "../../shared/observer-policy";
+import { YOUR_WORK_PATH } from "../../shared/your-work";
 import { canAccessReturnsCenter, getReturnsCenterPanels, RETURNS_CENTER_PATH, RETURNS_CENTER_SUPPLIER_ROLES, returnsCenterLink } from "../../shared/returns-center";
 import { returnsCenterLabels } from "../../client/src/i18n/returnsCenter";
 
@@ -60,7 +61,7 @@ describe("Returns center: actual active identity and selected-source composition
   it.each(Object.values(APP_ROLE))("shows only existing permitted panels for %s and mounts one source", role => {
     state.actor.role = role;
     const { tree, html } = render();
-    const expected = [...(supplierRoles.includes(role) ? ["suppliers"] : []), ...(["warehouse", "admin", "owner"].includes(role) ? ["materials", "specifications"] : []), ...(["warehouse", "admin", "owner", "senior_management"].includes(role) ? ["documents"] : [])];
+    const expected = [...(supplierRoles.includes(role) ? ["suppliers"] : []), ...(["warehouse", "admin", "owner", "senior_management"].includes(role) ? ["materials", "specifications"] : []), ...(["warehouse", "admin", "owner", "senior_management"].includes(role) ? ["documents"] : [])];
     expect(elements(tree, node => node.props?.role === "tab").map(node => node.props.id)).toEqual(expected.map(panel => `returns-tab-${panel}`));
     expect(state.calls).toHaveLength(expected.length ? 1 : 0);
     expect(html.includes("Existing supplier actions")).toBe(expected.includes("suppliers"));
@@ -77,11 +78,11 @@ describe("Returns center: actual active identity and selected-source composition
     expect(state.calls).toEqual([]);
   });
   it.each([
-    ["tab=suppliers", "suppliers", { centerMode: true, search: "" }],
-    ["tab=specifications", "specifications", { centerMode: true, search: "" }],
+    ["tab=suppliers", "suppliers", { centerMode: true, search: "", readOnly: false }],
+    ["tab=specifications", "specifications", { centerMode: true, search: "", readOnly: false }],
     ["tab=documents", "documents", { category: "all", search: "" }],
     ["tab=materials&source=tickets", "tickets", { section: "returns", embedded: true, search: "" }],
-    ["tab=materials&source=pmv2", "pmv2", { section: "returns", embedded: true, search: "" }],
+    ["tab=materials&source=pmv2", "pmv2", { section: "returns", embedded: true, search: "", readOnly: false }],
     ["tab=materials&source=operational", "operational", { returnsOnly: true, embedded: true, search: "" }],
   ])("mounts only the existing return screen for %s with presentation-only props", (search, component, props) => {
     state.search = search as string; render();
@@ -91,11 +92,34 @@ describe("Returns center: actual active identity and selected-source composition
   it("sanitizes unavailable tabs and unrelated deep-link context before mounting a source", () => {
     state.actor.role = "accountant"; state.search = "tab=materials&source=operational&ticketId=999&itemId=456";
     expect(render().html).toContain("Existing supplier actions");
-    expect(state.calls).toEqual([{ component: "suppliers", props: { centerMode: true, search: "" } }]);
+    expect(state.calls).toEqual([{ component: "suppliers", props: { centerMode: true, search: "", readOnly: false } }]);
     state.actor.role = "warehouse"; state.search = "tab=materials&source=unknown&ticketId=999"; render();
     expect(state.calls).toEqual([{ component: "tickets", props: { section: "returns", embedded: true, search: "" } }]);
     expect(returnsCenterSelection("tab=javascript:bad&source=pmv2", getReturnsCenterPanels("warehouse"))).toEqual({ panel: "suppliers", source: "pmv2" });
     expect(returnsCenterSelection("tab=documents", [])).toEqual({ panel: undefined, source: "tickets" });
+  });
+  it.each([
+    ["tab=suppliers", "suppliers"],
+    ["tab=specifications", "specifications"],
+    ["tab=materials&source=pmv2", "pmv2"],
+  ])("uses the actual senior identity to mount %s in read-only mode", (search, component) => {
+    state.actor.role = "senior_management"; state.search = search;
+    const { tree, content } = render();
+    expect(elements(tree, node => node.props?.role === "tab")).toHaveLength(4);
+    expect(content.props.readOnly).toBe(true);
+    expect(state.calls).toHaveLength(1);
+    expect(state.calls[0]).toMatchObject({ component, props: { readOnly: true } });
+    expect(state.buttons.some(button => Array.isArray(button.children) && button.children.includes(returnsCenterLabels("ar").newReturn))).toBe(false);
+  });
+  it.each([
+    ["tab=materials&source=tickets", "tickets"],
+    ["tab=materials&source=operational", "operational"],
+    ["tab=documents", "documents"],
+  ])("keeps senior access to the role-aware detail and document panel %s", (search, component) => {
+    state.actor.role = "senior_management"; state.search = search; render();
+    expect(state.calls).toHaveLength(1);
+    expect(state.calls[0].component).toBe(component);
+    expect(state.navigation).toEqual([]);
   });
   it("sends search immediately without a minimum length and resets it when section, source or identity changes", () => {
     render();
@@ -200,7 +224,7 @@ describe("Actual sidebar and direct layout expressions keep the new center outsi
     return vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText,
       { ...icons, user: { id: 7, role: projectedRole }, authenticatedUser: { id: 7, role: actualRole }, location,
         authLoading: false, t: {}, useMemo: (work: any) => work(), approvedDocumentsAccess: false,
-        approvedPricingDocumentPageAllowed: () => false, isObserver, canRoleAccessPath, canAccessReturnsCenter, RETURNS_CENTER_PATH, RETURNS_CENTER_SUPPLIER_ROLES });
+        approvedPricingDocumentPageAllowed: () => false, isObserver, canRoleAccessPath, canAccessReturnsCenter, RETURNS_CENTER_PATH, RETURNS_CENTER_SUPPLIER_ROLES, YOUR_WORK_PATH });
   }
   it("hides only the new center for an actual observer projected as admin, without removing legacy navigation or archive access", () => {
     const observer = sidebar("observer", "admin"), admin = sidebar("admin", "admin");

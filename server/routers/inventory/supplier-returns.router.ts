@@ -17,6 +17,10 @@ const commandScope = protectedProcedure.use(({ ctx, next }) => {
   if (!isDelegateRole(ctx.user.role)&&!["warehouse", "admin", "owner"].includes(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN" });
   return next({ ctx });
 });
+const creatorScope = scope.use(({ ctx, next }) => {
+  if (ctx.user.role === "senior_management") throw new TRPCError({ code: "FORBIDDEN", message: "صلاحية الإدارة العليا في المرتجعات للعرض فقط" });
+  return next({ ctx });
+});
 async function errors<T>(work: () => Promise<T>): Promise<T> {
   try { return await work(); }
   catch (error) {
@@ -34,11 +38,11 @@ export const supplierReturnsRouter = router({
     return readRows(db, sql`SELECT id,name,username FROM users WHERE role IN ('delegate','delegate_manager') AND isActive=1 ORDER BY id`);
   }),
   command: commandScope.input(followupCommand).mutation(async ({ ctx, input }) => errors(async () => runTrialCommand(ctx.user, input, await trialPort()))),
-  chooseReplacement: scope.input(creatorReplacementChoice).mutation(async ({ ctx, input }) => errors(async () => {
+  chooseReplacement: creatorScope.input(creatorReplacementChoice).mutation(async ({ ctx, input }) => errors(async () => {
     const connection = await trialPort();
     return runTrialCreatorReplacement(ctx.user, input, { transaction: work => connection.transaction(work) });
   })),
-  cancelAfterRefund: scope.input(creatorCancellation).mutation(async ({ ctx, input }) => errors(async () => {
+  cancelAfterRefund: creatorScope.input(creatorCancellation).mutation(async ({ ctx, input }) => errors(async () => {
     const connection = await trialPort();
     return runTrialCreatorCancellation(ctx.user, input, { transaction: work => connection.transaction(work) });
   })),

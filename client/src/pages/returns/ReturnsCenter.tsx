@@ -13,7 +13,7 @@ import TicketWarehouseRequests from "@/pages/maintenance-teams/TicketWarehouseRe
 import OperationalWarehouseRequests from "@/pages/operational-issues/OperationalWarehouseRequests";
 import { returnsCenterLabels } from "@/i18n/returnsCenter";
 import {
-  canAccessReturnsCenter, canCreateReturn, getReturnsCenterPanels,
+  canAccessReturnsCenter, canCreateReturn, getReturnsCenterPanels, isReturnsCenterReadOnly,
   RETURNS_MATERIAL_SOURCES, returnsCenterLink,
   type ReturnsCenterPanel, type ReturnsMaterialSource,
 } from "@shared/returns-center";
@@ -31,7 +31,9 @@ export function returnsCenterSelection(search: string, panels: readonly ReturnsC
 }
 
 /** Only the selected, permitted source is mounted, including its existing queries. */
-export function ReturnsCenterContent({ panel, source, language }: { panel: ReturnsCenterPanel; source: ReturnsMaterialSource; language: string }) {
+export function ReturnsCenterContent({ panel, source, language, readOnly = false }: {
+  panel: ReturnsCenterPanel; source: ReturnsMaterialSource; language: string; readOnly?: boolean;
+}) {
   const [search, setSearch] = useState("");
   const [documentCategory, setDocumentCategory] = useState<"all" | "supplier" | "recipient">("all");
   const labels = returnsCenterLabels(language);
@@ -56,11 +58,11 @@ export function ReturnsCenterContent({ panel, source, language }: { panel: Retur
       <p id="returns-center-search-hint" className="mt-2 text-xs leading-5 text-muted-foreground">{labels.searchHint}</p>
     </div>
     <div className="min-w-0" data-returns-center-source={`${panel}:${panel === "materials" ? source : ""}`}>
-      {panel === "suppliers" && <SupplierReturns centerMode search={search} />}
-      {panel === "specifications" && <RejectedSpecificationReturns centerMode search={search} />}
+      {panel === "suppliers" && <SupplierReturns centerMode search={search} readOnly={readOnly} />}
+      {panel === "specifications" && <RejectedSpecificationReturns centerMode search={search} readOnly={readOnly} />}
       {panel === "documents" && <WarehouseReturnDocuments category={documentCategory} search={search} />}
       {panel === "materials" && source === "tickets" && <TicketWarehouseRequests section="returns" embedded search={search} />}
-      {panel === "materials" && source === "pmv2" && <Pmv2WarehouseQueue section="returns" embedded search={search} />}
+      {panel === "materials" && source === "pmv2" && <Pmv2WarehouseQueue section="returns" embedded search={search} readOnly={readOnly} />}
       {panel === "materials" && source === "operational" && <OperationalWarehouseRequests returnsOnly embedded search={search} />}
     </div>
   </div>;
@@ -111,7 +113,7 @@ export default function ReturnsCenter() {
         {RETURNS_MATERIAL_SOURCES.map(value => <Button key={value} type="button" variant={source === value ? "default" : "ghost"}
           aria-pressed={source === value} className="h-auto min-h-10 whitespace-normal" onClick={() => navigate(returnsCenterLink("materials", value))}>{labels.sources[value]}</Button>)}
       </nav>}
-      <ReturnsCenterContent key={`${authenticatedUser.id}:${authenticatedUser.role}:${panel}:${panel === "materials" ? source : ""}`} panel={panel} source={source} language={language} />
+      <ReturnsCenterContent key={`${authenticatedUser.id}:${authenticatedUser.role}:${panel}:${panel === "materials" ? source : ""}`} panel={panel} source={source} language={language} readOnly={isReturnsCenterReadOnly(authenticatedUser.role)} />
     </section>
   </main>;
 }

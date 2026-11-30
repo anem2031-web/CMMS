@@ -79,6 +79,17 @@ export async function loadSpecificationParentScopes(
   return Object.assign(authorize, { hasParent: (row: any) => byId.has(Number(row.purchaseOrderId)) });
 }
 
+/** Senior oversight covers this verified receipt projection only; the PO itself
+ * still uses its unchanged read guard. Missing parents and infrastructure errors
+ * never become ordinary permission denials. */
+function authorizeSpecificationProjection(authorize: Awaited<ReturnType<typeof loadSpecificationParentScopes>>, actor: SpecificationActor, row: any): boolean {
+  try { authorize(row); return true; }
+  catch (error) {
+    if (actor.role === "senior_management" && authorize.hasParent(row) && error instanceof TRPCError && error.code === "FORBIDDEN") return false;
+    throw error;
+  }
+}
+
 // Each pending/rejected lot still belongs to the exact original receipt Inventory.
 // An older lot in the same catalog book is not a member of this inspection.
 const sourceFrom = sql`FROM inventory_lots l
@@ -125,7 +136,7 @@ export async function assertCanReadSpecificationRejectionPhoto(ports: PurchaseSp
     AND l.specificationStatus IN ('rejected','partial')`);
   if (!source) throw new TRPCError({ code: "FORBIDDEN", message: "دليل رفض المطابقة غير متاح" });
   const authorize = await loadSpecificationParentScopes(db, live, [source], ports.readGuard);
-  authorize(source);
+  authorizeSpecificationProjection(authorize, live, source);
   const [image] = await rows(db, sql`SELECT id FROM attachments WHERE entityType=${SPECIFICATION_REJECTION_ATTACHMENT} AND entityId=${lotId} AND fileKey=${key} LIMIT 1`);
   if (!image) throw new TRPCError({ code: "FORBIDDEN", message: "الصورة لا تخص قرار رفض المطابقة" });
 }
@@ -203,9 +214,9 @@ export class PurchaseSpecificationsService {
       AND lb.quantity>0 AND l.remainingQuantity>0`);
     if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "الصنف المرفوض غير متاح للإرجاع أو اكتمل إرجاع كميته" });
     const authorize = await loadSpecificationParentScopes(db, live, [row], this.ports.readGuard);
-    authorize(row);
+    const canOpenOrder = authorizeSpecificationProjection(authorize, live, row);
     const photos = await loadSpecificationRejectionPhotos(db, [Number(row.id)]);
-    return { ...dto(row), rejectionPhotos: photos.get(Number(row.id)) || [] };
+    return { ...dto(row), ...(live.role === "senior_management" ? { canOpenOrder } : {}), rejectionPhotos: photos.get(Number(row.id)) || [] };
   }
   async decide(actor: SpecificationActor, rawInput: unknown) {
     capability(actor, "review");

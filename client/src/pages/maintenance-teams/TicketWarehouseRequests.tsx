@@ -186,6 +186,20 @@ export default function TicketWarehouseRequests({
                     {ticket.description && <p className="text-sm text-muted-foreground">{ticket.description}</p>}
                     <p>{l("المطلوب", "Requested", "درخواست")}: {need.requestedQuantity} {need.unit} · {l("المصروف", "Issued", "جاری")}: {need.issuedQuantity} {need.unit}</p>
                     <p>{l("المستخدم", "Used", "استعمال")}: {need.usedQuantity ?? "—"} · {l("المرتجع", "Returned", "واپسی")}: {need.returnedQuantity} · {l("المتاح", "Available", "دستیاب")}: {need.availableQuantity} {need.unit}</p>
+                    {returnsOnly && <details className="rounded-lg border">
+                      <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-primary">{l("عرض تفاصيل مرتجع التذكرة", "Show ticket return details", "ٹکٹ کی واپسی کی تفصیلات دیکھیں")}</summary>
+                      <div className="space-y-3 border-t p-3 text-sm">
+                        {(need.returnDeliveries ?? []).map(delivery => <div key={delivery.id} className="space-y-1 rounded-md border p-3">
+                          <p className="font-medium" dir="auto">{delivery.deliveryNumber} — {delivery.itemName}</p>
+                          <p dir="auto">{l("اللوت", "Lot", "لاٹ")}: {delivery.lotCode || `#${delivery.lotId}`}</p>
+                          <p>{l("المصروف / المستلم", "Issued / received", "جاری / وصول شدہ")}: {delivery.quantity} {delivery.unit}</p>
+                          <p>{l("المستلم", "Recipient", "وصول کنندہ")}: {delivery.recipientName || `#${delivery.recipientId}`}</p>
+                          <p>{l("المستخدم من السند", "Used from this delivery", "اس رسید سے استعمال شدہ")}: {delivery.usedQuantity == null ? "—" : `${delivery.usedQuantity} ${delivery.unit}`} · {l("المرتجع المؤكد", "Confirmed return", "تصدیق شدہ واپسی")}: {delivery.returnedQuantity} {delivery.unit}</p>
+                          {delivery.usedQuantity == null && <p className="text-xs text-muted-foreground">{l("لم يُوزّع الاستخدام على هذا السند بعد؛ كمية الاستخدام الإجمالية موضحة أعلى البطاقة.", "Usage has not been allocated to this delivery yet; the total used quantity appears above.", "استعمال ابھی اس رسید پر تقسیم نہیں ہوا؛ مجموعی استعمال اوپر دکھایا گیا ہے۔")}</p>}
+                        </div>)}
+                        {!need.returnDeliveries?.length && <p className="text-muted-foreground">{l("لا تتوفر تفاصيل سندات الصرف لهذا المرتجع.", "No delivery details are available for this return.", "اس واپسی کے لیے اجرا کی رسیدوں کی تفصیل دستیاب نہیں۔")}</p>}
+                      </div>
+                    </details>}
                   </div> : <ExecutionPanel
                     assignmentId={ticket.assignmentId}
                     warehouseNeedId={need.needId}

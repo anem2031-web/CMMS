@@ -10,6 +10,7 @@ import { resolveReturnLineage } from "./lineage";
 
 type Actor = { id: number; role: string };
 const allowed = ["warehouse", "delegate", "delegate_manager", "admin", "owner", "maintenance_manager", "general_maintenance_manager", "construction_procurement_manager", "it_manager", "purchase_manager", "accountant", "senior_management", "executive_director", "user", "operator", "technician", "it_member", "supervisor", "purchase_requester", "food_warehouse_manager", "food_warehouse_assistant"];
+const allCaseReaderRoles = new Set(["warehouse", "admin", "owner", "senior_management"]);
 export async function readRows(tx: FollowupTx, query: Parameters<FollowupTx["execute"]>[0]): Promise<any[]> {
   const result = await tx.execute(query);
   if (!Array.isArray(result?.[0])) throw Error("Invalid supplier return response");
@@ -60,7 +61,7 @@ export async function listSupplierReturns(actor: Actor, raw: z.input<typeof list
     AND r.purchaseOrderId <=> c.purchaseOrderId AND r.purchaseOrderItemId <=> c.purchaseOrderItemId
     AND (c.purchaseOrderId IS NULL OR p.id IS NOT NULL)
     AND (c.purchaseOrderItemId IS NULL OR (i.id IS NOT NULL AND i.purchaseOrderId=p.id))
-    ${isDelegateRole(actor.role) ? sql`AND c.delegateId=${actor.id}` : ["warehouse", "admin", "owner"].includes(actor.role) ? sql`` : sql`AND ${creatorId}=${actor.id}`}
+    ${isDelegateRole(actor.role) ? sql`AND c.delegateId=${actor.id}` : allCaseReaderRoles.has(actor.role) ? sql`` : sql`AND ${creatorId}=${actor.id}`}
     ${input.status === "active" ? sql`AND c.closedAt IS NULL` : input.status === "completed" ? sql`AND c.closedAt IS NOT NULL` : sql``}`;
   const joins = sql`FROM supplier_return_cases c INNER JOIN warehouse_returns r ON r.id=c.returnId
     INNER JOIN inventory v ON v.id=c.inventoryId
@@ -94,7 +95,7 @@ export async function listSupplierReturns(actor: Actor, raw: z.input<typeof list
     r.returnNumber,p.poNumber,originalReceipt.receiptNumber AS originalReceiptNumber,COALESCE(i.itemName,v.itemName) AS itemName,i.photoUrl AS originalPhotoUrl
     ${joins} WHERE ${scope} ORDER BY c.createdAt DESC,c.id DESC LIMIT ${input.pageSize} OFFSET ${(input.page-1)*input.pageSize}`);
   if (items.some(row => isDelegateRole(actor.role) ? Number(row.delegateId) !== actor.id
-    : !["warehouse", "admin", "owner"].includes(actor.role) && Number(row.creatorId) !== actor.id)) throw new TRPCError({ code: "FORBIDDEN" });
+    : !allCaseReaderRoles.has(actor.role) && Number(row.creatorId) !== actor.id)) throw new TRPCError({ code: "FORBIDDEN" });
   return { items, total: Number(count?.total ?? 0), page: input.page, pageSize: input.pageSize };
 }
 export async function runTrialCommand(actor: Actor, input: FollowupCommand, port: FollowupPort) {

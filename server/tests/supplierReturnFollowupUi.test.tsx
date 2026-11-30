@@ -6,12 +6,13 @@ import vm from "node:vm";
 import ts from "typescript";
 import { APP_ROLE, canRoleAccessPath } from "../../shared/roles";
 
-const data = vi.hoisted(() => ({ role: "delegate", loading: false, enabled: true, tab: "active", queryCalls: [] as any[], listOptions: [] as any[], rows: [] as any[], total: undefined as number | undefined, mutations: [] as any[] }));
+const data = vi.hoisted(() => ({ role: "delegate", actualRole: undefined as string | undefined, loading: false, enabled: true, tab: "active", queryCalls: [] as any[], listOptions: [] as any[], rows: [] as any[], total: undefined as number | undefined, mutations: [] as any[] }));
 vi.mock("react", async load => {
   const actual = await load<typeof import("react")>();
   return { ...actual, useState: (initial: any) => initial === "active" ? [data.tab, vi.fn()] : actual.useState(initial) };
 });
-vi.mock("../../client/src/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: 10, role: data.role, isActive: 1 }, loading: data.loading }) }));
+vi.mock("../../client/src/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: 10, role: data.role, isActive: 1 },
+  authenticatedUser: data.actualRole ? { id: 10, role: data.actualRole, isActive: 1 } : undefined, loading: data.loading }) }));
 vi.mock("../../client/src/lib/trpc", () => ({ trpc: { supplierReturns: {
   status: { useQuery: () => ({ data: { enabled: data.enabled } }) },
   list: { useQuery: (input: any, options: any) => { data.listOptions.push(options); if (options.enabled) data.queryCalls.push(input); return { data: options.enabled ? { total: data.total ?? data.rows.length, items: data.rows } : undefined, refetch: vi.fn() }; } },
@@ -25,7 +26,7 @@ import { SupplierReturns } from "../../client/src/components/purchase/SupplierRe
 import WarehouseReturnFollowup from "../../client/src/pages/purchase/WarehouseReturnFollowup";
 
 beforeEach(() => {
-  data.role = "delegate"; data.loading = false; data.enabled = true; data.tab = "active"; data.queryCalls = []; data.listOptions = []; data.total = undefined; data.mutations = [];
+  data.role = "delegate"; data.actualRole = undefined; data.loading = false; data.enabled = true; data.tab = "active"; data.queryCalls = []; data.listOptions = []; data.total = undefined; data.mutations = [];
   data.rows = [{ id: 1, delegateId: 10, itemName: "Material", returnNumber: "RTN-1", returnedQuantity: 2, returnedUnit: "piece", handoverStatus: "awaiting_delegate" }];
 });
 describe("Dedicated assigned warehouse-return followup", () => {
@@ -51,6 +52,36 @@ describe("Dedicated assigned warehouse-return followup", () => {
     expect(html).toContain("بانتظار تأكيد استلام المندوب");
     expect(html).toContain("استلمت المرتجع"); expect(html).toContain("سبب عدم الاستلام");
     expect(html).not.toContain("استبدال بنفس الصنف");
+  });
+  it.each([false, true])("keeps a senior creator read-only inside or outside the center (%s)", centerMode => {
+    data.role = "senior_management";
+    data.rows = [
+      { ...data.rows[0], creatorId: 10, resolution: "change_item", creatorDecision: "pending" },
+      { ...data.rows[0], id: 2, creatorId: 10, resolution: "refund", confirmedRefundId: 5, creatorDecision: "pending", confirmedRefundAmount: 20, refundReference: "REF-5" },
+      { ...data.rows[0], id: 3, creatorId: 10, replacementPlanId: 9, replacementPlanStatus: "pending_review", replacementItemName: "البديل المحفوظ", replacementQuantity: 2, replacementUnit: "قطعة" },
+    ];
+    const html = renderToStaticMarkup(<SupplierReturns centerMode={centerMode} />);
+    for (const retained of ["Material", "RTN-1", "البديل المحفوظ", "REF-5", "قيد المتابعة", "مكتملة", "تحديث", "التالي"]) expect(html).toContain(retained);
+    for (const action of ["اختيار من الكتالوج", "حفظ اختيار البديل", "إلغاء الصنف غير المرتبط بعد الاسترداد", "إنشاء طلب شراء البديل", "إعادة التسليم للمندوب", "استلمت المرتجع", "تأكيد استلام مبلغ المرتجع"]) expect(html).not.toContain(action);
+    expect(data.queryCalls).toHaveLength(1); expect(data.mutations).toEqual([]);
+  });
+  it("uses the actual senior identity even if the displayed identity is projected as owner", () => {
+    data.role = "owner"; data.actualRole = "senior_management";
+    data.rows[0] = { ...data.rows[0], creatorId: 10, handoverStatus: "rejected", replacementPlanId: 9, replacementPlanStatus: "pending_review" };
+    const html = renderToStaticMarkup(<SupplierReturns />);
+    expect(html).toContain("RTN-1");
+    expect(html).not.toContain("إعادة التسليم للمندوب"); expect(html).not.toContain("إنشاء طلب شراء البديل");
+  });
+  it.each(["warehouse", "owner", "admin"])("preserves %s resend and creator replacement actions", role => {
+    data.role = role;
+    data.rows[0] = { ...data.rows[0], creatorId: 10, handoverStatus: "rejected", resolution: "change_item", creatorDecision: "pending", replacementPlanId: 9, replacementPlanStatus: "pending_review" };
+    const html = renderToStaticMarkup(<SupplierReturns />);
+    expect(html).toContain("إعادة التسليم للمندوب"); expect(html).toContain("اختيار من الكتالوج"); expect(html).toContain("إنشاء طلب شراء البديل");
+  });
+  it("honors explicit read-only mode for a return actor without hiding the saved state", () => {
+    const html = renderToStaticMarkup(<SupplierReturns readOnly />);
+    expect(html).toContain("بانتظار تأكيد استلام المندوب"); expect(html).not.toContain("استلمت المرتجع");
+    expect(html).not.toContain("سبب عدم استلام المرتجع"); expect(data.mutations).toEqual([]);
   });
   it("loads completed cases from the server and retains source/replacement references without action buttons", () => {
     data.tab = "completed";

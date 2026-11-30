@@ -25,6 +25,7 @@ export async function prepareReplacementPurchase(tx: FollowupTx, actor: Actor, p
   if (!await trialEnabled(tx)) throw new ReturnFollowupError("FORBIDDEN", "متابعة مرتجع المورد غير مفعّلة لهذه القاعدة");
   const [user] = await readRows(tx, sql`SELECT id,role,isActive FROM users WHERE id=${actor.id} FOR UPDATE`);
   if (!user || user.role !== actor.role || Number(user.isActive) !== 1) throw new ReturnFollowupError("FORBIDDEN", "الحساب غير متاح");
+  if (user.role === "senior_management") throw new ReturnFollowupError("FORBIDDEN", "صلاحية الإدارة العليا في المرتجعات للعرض فقط");
   const [plan] = await readRows(tx, sql`SELECT p.*,c.handoverStatus,c.resolution,c.creatorDecision,c.creatorId,c.createdById,
       c.returnId,c.receiptId,c.receiptItemId,c.lotId,c.inventoryId,c.returnedUnit,c.parentReplacementPlanId,c.purchaseOrderId AS originalOrderId,
       c.purchaseOrderItemId AS originalItemId,c.returnedQuantity,c.originalPurchaseValue,c.currency,c.valuationBasis,

@@ -37,12 +37,12 @@ const port = {
 const read = (actor: typeof people.construction = people.construction, requested = key) => assertMediaAccess(actor, requested, port);
 
 describe("Saved specification rejection evidence has its own fresh media scope", () => {
-  it.each([people.construction, people.warehouse])("allows the currently authorized $role to read the exact saved image", async actor => {
+  it.each([people.construction, people.warehouse, people.senior])("allows the currently authorized $role to read the exact saved image", async actor => {
     await expect(read(actor)).resolves.toBe(key);
     expect(f.readGuard).toHaveBeenCalled();
   });
 
-  it.each(["senior_management", "technician", "accountant", "purchase_requester", "delegate", "gate_security"])("does not grant rejection archive access to %s", async role => {
+  it.each(["technician", "accountant", "purchase_requester", "delegate", "gate_security"])("does not grant rejection archive access to %s", async role => {
     const actor = { id: 60, role, isActive: 1, name: "Fixture role" };
     f.insert("users", actor);
     await expect(read(actor)).rejects.toThrow();
@@ -72,8 +72,13 @@ describe("Saved specification rejection evidence has its own fresh media scope",
     await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
-  it("does not let a readable catalog graft grant the rejection image to a senior viewer", async () => {
-    grafts = [{ kind: "reference", id: 9000, parentId: 9000 }];
+  it("lets senior oversight read this verified rejection image without granting its parent PO", async () => {
+    f.scope.set(35, new Set());
+    await expect(read(people.senior)).resolves.toBe(key);
+    const order = f.get("purchase_orders", 10);
+    const ordinaryOrderGuard = await f.ports.readGuard(people.senior, [order]);
+    expect(() => ordinaryOrderGuard(order)).toThrow();
+    f.memory.exec("UPDATE warehouse_receipts SET status='draft' WHERE id=3001");
     await expect(read(people.senior)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 

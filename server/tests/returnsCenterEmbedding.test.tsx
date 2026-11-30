@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({
-  mode: "" as string, search: "", selectedOrder: null as number | null, reason: "", quantity: 1,
+  mode: "" as string, role: "warehouse", search: "", selectedOrder: null as number | null, reason: "", quantity: 1,
   pmv2Rows: [] as any[], tickets: [] as any[], orders: [] as any[], docs: [] as any[], detail: null as any,
   queries: [] as any[], buttons: [] as any[], panels: [] as any[], prints: [] as any[],
   returnInput: null as any, pmv2Input: null as any, increments: [] as any[], stockRenders: 0,
@@ -23,7 +23,7 @@ vi.mock("react", async load => {
 vi.mock("../../client/src/components/ui/button", () => ({ Button: ({ children, onClick, disabled, ...props }: any) => {
   fixture.buttons.push({ children, onClick, disabled }); return <button disabled={disabled} {...props}>{children}</button>;
 } }));
-vi.mock("../../client/src/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: 7, role: "warehouse", isActive: 1 }, loading: false }) }));
+vi.mock("../../client/src/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: { id: 7, role: fixture.role, isActive: 1 }, loading: false }) }));
 vi.mock("../../client/src/contexts/LanguageContext", () => ({ useTranslation: () => ({ language: "ar", dir: "rtl", t: {
   common: { refresh: "تحديث", loading: "جارٍ التحميل" }, workflow: { pmv2: new Proxy({}, { get: (_target, key) => String(key) }) },
 } }) }));
@@ -75,7 +75,7 @@ import { WarehouseReturnDocuments } from "../../client/src/components/inventory/
 const buttonText = (value: any): string => Array.isArray(value) ? value.map(buttonText).join("") : typeof value === "string" ? value : value?.props?.children ? buttonText(value.props.children) : "";
 const button = (text: string) => fixture.buttons.find(item => buttonText(item.children).includes(text));
 beforeEach(() => {
-  Object.assign(fixture, { mode: "", selectedOrder: null, reason: "", quantity: 1, pmv2Rows: [], tickets: [], orders: [], docs: [], detail: null,
+  Object.assign(fixture, { mode: "", role: "warehouse", selectedOrder: null, reason: "", quantity: 1, pmv2Rows: [], tickets: [], orders: [], docs: [], detail: null,
     queries: [], buttons: [], panels: [], prints: [], returnInput: null, pmv2Input: null, increments: [], stockRenders: 0, refetches: [], lotQuantities: {}, errors: {} });
 });
 
@@ -101,6 +101,14 @@ describe("returns-only embeds reuse their original source panels", () => {
     expect(html).toContain("warehouseQueueTitle"); expect(html).toContain("needsProcessing"); expect(html).toContain("readyForIssue");
     expect(fixture.queries.find(row => row.name === "waiting").options.enabled).toBe(true);
     expect(fixture.queries.find(row => row.name === "ready").options.enabled).toBe(true);
+  });
+  it("keeps PMV2 return details visible without quantity inputs or receipt actions in read-only mode", () => {
+    fixture.mode = "pmv2"; fixture.role = "senior_management";
+    fixture.pmv2Rows = [{ declarationActionId: 9, itemName: "مادة مرتجعة", taskNumber: "PM-101", taskItemTitle: "Task", issuedQuantity: 3, usedQuantity: 1, remainingReturnQuantity: 2, unit: "قطعة", singleLot: false, lots: [{ lotId: 3, lotCode: "LOT-001", returnableQuantity: 2 }] }];
+    const html = renderToStaticMarkup(<Pmv2WarehouseQueue section="returns" embedded readOnly />);
+    for (const text of ["PM-101", "مادة مرتجعة", "LOT-001"]) expect(html).toContain(text);
+    expect(html).not.toContain('type="number"'); expect(button("confirmReturnReceipt")).toBeUndefined();
+    expect(fixture.pmv2Input).toBeNull();
   });
   it("reports a PMV2 return read error without claiming an empty queue or issuing any return", () => {
     fixture.errors.pmv2Returns = { message: "PMV2 return source unavailable" };
@@ -129,6 +137,15 @@ describe("returns-only embeds reuse their original source panels", () => {
     expect(html).toContain('role="alert"'); expect(html).toContain("Ticket return source unavailable"); expect(html).not.toContain("لا توجد طلبات مواد");
     expect(fixture.panels).toEqual([]); expect(fixture.refetches).toEqual([]);
   });
+  it("shows senior ticket return details without mounting the warehouse execution writer", () => {
+    fixture.role = "senior_management";
+    fixture.tickets = [{ assignmentId: 31, ticketId: 40, ticketNumber: "MT-040", title: "تكييف", teamName: "فريق التكييف", warehouseName: "مخزن الفريق", materialNeeds: [
+      { needId: 3, name: "مرتجع سلك", unit: "لفة", section: "returns", requestedQuantity: 5, issuedQuantity: 5, usedQuantity: 3, returnedQuantity: 0, availableQuantity: 2 },
+    ] }];
+    const html = renderToStaticMarkup(<TicketWarehouseRequests section="returns" embedded />);
+    for (const text of ["MT-040", "مرتجع سلك", "فريق التكييف", "مخزن الفريق", "المصروف", "المرتجع"]) expect(html).toContain(text);
+    expect(fixture.panels).toEqual([]);
+  });
 });
 
 describe("operational embed keeps actual issue-document return actions", () => {
@@ -152,6 +169,14 @@ describe("operational embed keeps actual issue-document return actions", () => {
     expect(html).toContain("DISPATCH"); expect(fixture.stockRenders).toBe(1);
     expect(fixture.queries.find(row => row.name === "availability").options.enabled).toBe(true);
   });
+  it("shows senior operational issue and lot details without a return form or approval action", () => {
+    fixture.role = "senior_management";
+    const html = renderToStaticMarkup(<OperationalWarehouseRequests returnsOnly embedded />);
+    for (const text of ["OP-010", "DLV-088", "LOT-001", "Original request"]) expect(html).toContain(text);
+    expect(html).not.toContain('type="number"'); expect(html).not.toContain('value="مواد غير مستخدمة"');
+    expect(fixture.stockRenders).toBe(0); expect(fixture.returnInput).toBeNull();
+    expect(fixture.queries.find(row => row.name === "availability").options.enabled).toBe(false);
+  });
   it("shows no invented pending-return count and requires selecting an actual request first", () => {
     fixture.selectedOrder = null; fixture.detail = null;
     const html = renderToStaticMarkup(<OperationalWarehouseRequests returnsOnly embedded />);
@@ -172,6 +197,13 @@ describe("existing return documents stay printable and source-searchable", () =>
   it("keeps the original WarehouseReturnsList sections and both document types by default", () => {
     const html = renderToStaticMarkup(<WarehouseReturnsList />);
     for (const text of ["REJECTED-SPECIFICATIONS", "SUPPLIER-FOLLOWUP", "RTN-001", "RTN-002", "مرتجع جديد"]) expect(html).toContain(text);
+  });
+  it("keeps existing document printing available for senior read-only viewers", () => {
+    fixture.role = "senior_management";
+    const html = renderToStaticMarkup(<WarehouseReturnDocuments category="recipient" />);
+    expect(html).toContain("RTN-002");
+    button("طباعة الوثيقة").onClick();
+    expect(fixture.prints).toEqual([fixture.docs[1]]); expect(fixture.increments).toEqual([{ id: 2 }]);
   });
   it("reports document read failure without claiming no returns or printing anything", () => {
     fixture.docs = []; fixture.errors.documents = { message: "Return documents unavailable" };

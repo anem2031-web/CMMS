@@ -3,17 +3,18 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { APP_ROLE, canRoleAccessPath } from "../../shared/roles";
 import { businessPageAllowed, businessRpcAllowed, isBusinessGuardedRole } from "../../shared/business-role-policy";
-import { canAccessReturnsCenter, canCreateReturn, getReturnsCenterPanels, RETURNS_CENTER_PATH, RETURNS_CENTER_SUPPLIER_ROLES, returnsCenterLink, warehouseReturnBackLink } from "../../shared/returns-center";
+import { canAccessReturnsCenter, canCreateReturn, getReturnsCenterPanels, isReturnsCenterReadOnly, RETURNS_CENTER_PATH, RETURNS_CENTER_SUPPLIER_ROLES, returnsCenterLink, warehouseReturnBackLink } from "../../shared/returns-center";
 
 describe("Returns center navigation reuses existing source capabilities", () => {
   it.each(Object.values(APP_ROLE))("keeps %s in its existing return sources", role => {
     const panels = getReturnsCenterPanels(role);
     expect(canRoleAccessPath(role, `${RETURNS_CENTER_PATH}?tab=materials`)).toBe(canAccessReturnsCenter(role));
     expect(panels.includes("suppliers")).toBe((RETURNS_CENTER_SUPPLIER_ROLES as readonly string[]).includes(role));
-    expect(panels.includes("materials")).toBe(["owner", "admin", "warehouse"].includes(role));
-    expect(panels.includes("specifications")).toBe(["owner", "admin", "warehouse"].includes(role));
+    expect(panels.includes("materials")).toBe(["owner", "admin", "warehouse", "senior_management"].includes(role));
+    expect(panels.includes("specifications")).toBe(["owner", "admin", "warehouse", "senior_management"].includes(role));
     expect(panels.includes("documents")).toBe(["owner", "admin", "warehouse", "senior_management"].includes(role));
     expect(canCreateReturn(role)).toBe(["owner", "admin", "warehouse"].includes(role));
+    expect(isReturnsCenterReadOnly(role)).toBe(role === "senior_management");
     if (isBusinessGuardedRole(role)) {
       expect(businessPageAllowed(role, RETURNS_CENTER_PATH)).toBe(canAccessReturnsCenter(role));
       // A new page must not grant an API or a new return writer.

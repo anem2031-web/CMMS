@@ -55,6 +55,7 @@ export async function runTrialCreatorReplacement(actor: {id:number;role:string},
     if (!await trialEnabled(tx)) deny("متابعة مرتجع المورد غير مفعّلة لهذه القاعدة");
     const [user] = await readRows(tx, sql`SELECT id,role,isActive FROM users WHERE id=${actor.id} FOR UPDATE`);
     if (!user || user.role !== actor.role || Number(user.isActive) !== 1) deny("الحساب غير متاح");
+    if (user.role === "senior_management") deny("صلاحية الإدارة العليا في المرتجعات للعرض فقط");
     const [record] = await readRows(tx, sql`SELECT * FROM supplier_return_cases WHERE id=${input.caseId} FOR UPDATE`);
     const standalone = record && record.purchaseOrderId == null && record.purchaseOrderItemId == null;
     const creatorId = Number(record?.creatorId ?? (standalone ? record.createdById : null));
@@ -116,6 +117,7 @@ export async function runTrialCreatorCancellation(actor: {id:number;role:string}
     if (!await trialEnabled(tx)) deny("متابعة مرتجع المورد غير مفعّلة لهذه القاعدة");
     const [user] = await readRows(tx, sql`SELECT id,role,isActive FROM users WHERE id=${actor.id} FOR UPDATE`);
     if (!user || user.role !== actor.role || Number(user.isActive) !== 1) deny("الحساب غير متاح");
+    if (user.role === "senior_management") deny("صلاحية الإدارة العليا في المرتجعات للعرض فقط");
     const [record] = await readRows(tx, sql`SELECT * FROM supplier_return_cases WHERE id=${input.caseId} FOR UPDATE`);
     const standalone = record && record.purchaseOrderId == null && record.purchaseOrderItemId == null;
     const creatorId = Number(record?.creatorId ?? (standalone ? record.createdById : null));

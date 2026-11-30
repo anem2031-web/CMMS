@@ -11,7 +11,7 @@ import { runTrialCreatorCancellation, runTrialCreatorReplacement } from "../supp
 const actor = { id: 12, role: "operator" };
 const choice = { caseId: 1, expectedRevision: 3, catalogItemId: 44, quantity: 2, operationKey: "creator-choice-001" };
 
-function fixture() {
+function fixture(currentUser = { ...actor, isActive: 1 }) {
   let state: any = {
     record: { id: 1, returnId: 2, inventoryId: 3, purchaseOrderId: 4, purchaseOrderItemId: 5,
       creatorId: 12, delegateId: 10, returnedQuantity: "1.000", revision: 3,
@@ -28,7 +28,7 @@ function fixture() {
       const next = structuredClone(state);
       const result = await work({ async execute(query: any) {
         const { sql: text, params } = new MySqlDialect().sqlToQuery(query);
-        if (text.startsWith("SELECT id,role,isActive FROM users")) return [[{ id: params[0], role: "operator", isActive: 1 }]];
+        if (text.startsWith("SELECT id,role,isActive FROM users")) return [[currentUser]];
         if (text.startsWith("SELECT * FROM supplier_return_cases")) return [[next.record]];
         if (text.startsWith("SELECT r.id,r.inventoryId")) return [[{ id: 2, inventoryId: 3, purchaseOrderId: 4,
           purchaseOrderItemId: 5, requestedById: 12, originalCatalogItemId: 33, sourceDeliveryDocumentId: null }]];
@@ -61,6 +61,23 @@ function fixture() {
 }
 
 describe("supplier return creator replacement (isolated transaction)", () => {
+  it("keeps senior oversight read-only even when the senior is the original creator", async () => {
+    const senior = { ...actor, role: "senior_management", isActive: 1 };
+    const f = fixture(senior);
+    await expect(runTrialCreatorReplacement(senior, choice, f.port)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(f.writes).toEqual([]);
+    expect(f.state().plans).toEqual([]);
+  });
+  it.each(["warehouse", "operator"])("preserves %s replacement selection for its own creator record", async role => {
+    const user = { ...actor, role, isActive: 1 };
+    const f = fixture(user);
+    await expect(runTrialCreatorReplacement(user, choice, f.port)).resolves.toMatchObject({ planId: 100 });
+  });
+  it.each(["role", "inactive"])("rechecks a %s change before creator selection writes", async change => {
+    const f = fixture({ ...actor, role: change === "role" ? "senior_management" : actor.role, isActive: change === "inactive" ? 0 : 1 });
+    await expect(runTrialCreatorReplacement(actor, choice, f.port)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(f.writes).toEqual([]);
+  });
   it("creates one plan for the original creator and replays the same command", async () => {
     const f = fixture();
     const first = await runTrialCreatorReplacement(actor, choice, f.port);
@@ -99,11 +116,11 @@ describe("supplier return creator replacement (isolated transaction)", () => {
 });
 
 describe("refunded unlinked item cancellation", () => {
-  function cancellationFixture(link: "none" | "ticket" | "pmv2" | "operational" = "none") {
+  function cancellationFixture(link: "none" | "ticket" | "pmv2" | "operational" = "none", currentUser = { ...actor, isActive: 1 }) {
     const writes: string[] = [];
     const tx: any = { async execute(query: any) {
       const { sql: text } = new MySqlDialect().sqlToQuery(query);
-      if (text.startsWith("SELECT id,role,isActive FROM users")) return [[{ id: 12, role: "operator", isActive: 1 }]];
+      if (text.startsWith("SELECT id,role,isActive FROM users")) return [[currentUser]];
       if (text.startsWith("SELECT * FROM supplier_return_cases")) return [[{ id:1,returnId:2,inventoryId:3,purchaseOrderId:4,purchaseOrderItemId:5,
         creatorId:12,delegateId:10,returnedQuantity:1,revision:3,handoverStatus:"accepted",resolution:"refund",creatorDecision:"pending",closedAt:null }]];
       if (text.startsWith("SELECT p.id,p.requestedById")) return [[{ id:4,itemId:5,requestedById:12,ticketId:link === "ticket" ? 6 : null,ticketItemId:null }]];
@@ -119,6 +136,17 @@ describe("refunded unlinked item cancellation", () => {
     return { port: { transaction: (work: any) => work(tx) }, writes };
   }
   const cancel = { caseId:1,expectedRevision:3,operationKey:"creator-cancel-001" };
+  it("denies the senior creator's cancellation before changing its refunded case", async () => {
+    const senior = { ...actor, role: "senior_management", isActive: 1 };
+    const f = cancellationFixture("none", senior);
+    await expect(runTrialCreatorCancellation(senior, cancel, f.port)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(f.writes).toEqual([]);
+  });
+  it("preserves cancellation for the warehouse when it owns the unlinked creator record", async () => {
+    const user = { ...actor, role: "warehouse", isActive: 1 };
+    const f = cancellationFixture("none", user);
+    await expect(runTrialCreatorCancellation(user, cancel, f.port)).resolves.toMatchObject({ decision: "cancel" });
+  });
   it("closes only follow-up when the refund is confirmed and no need is linked", async () => {
     const f = cancellationFixture();
     expect(await runTrialCreatorCancellation(actor,cancel,f.port)).toEqual({caseId:1,revision:4,decision:"cancel"});

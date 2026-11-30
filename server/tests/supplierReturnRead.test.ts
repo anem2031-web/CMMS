@@ -4,16 +4,16 @@ import { listInput, listSupplierReturns, supplierReturnStatus, runTrialCommand }
 import { businessRpcAllowed } from "../../shared/business-role-policy";
 
 function fixture(role = "delegate") {
-  let active = true; let databaseName = "copycmms2"; let data: any[] = [{ id: 1, delegateId: 10 }];
+  let active = true; let liveRole = role; let databaseName = "copycmms2"; let data: any[] = [{ id: 1, delegateId: 10 }];
   const queries: { sql: string; params: any[] }[] = [];
   const tx = { async execute(query: any) {
     const q = new MySqlDialect().sqlToQuery(query); queries.push(q);
-    if (q.sql.startsWith("SELECT id,role,isActive")) return [[{ id: 10, role, isActive: active ? 1 : 0 }]];
+    if (q.sql.startsWith("SELECT id,role,isActive")) return [[{ id: 10, role: liveRole, isActive: active ? 1 : 0 }]];
     if (q.sql.startsWith("SELECT DATABASE")) return [[{ databaseName }]];
     if (q.sql.startsWith("SELECT COUNT")) return [[{ total: 1000 }]];
     return [data];
   } };
-  return { tx, queries, inactive: () => { active = false; }, database: (name: string) => { databaseName = name; }, data: (rows: any[]) => { data = rows; } };
+  return { tx, queries, inactive: () => { active = false; }, role: (value: string) => { liveRole = value; }, database: (name: string) => { databaseName = name; }, data: (rows: any[]) => { data = rows; } };
 }
 const actor = { id: 10, role: "delegate" };
 it("rechecks the production switch and identity on independent requests", async () => {
@@ -41,12 +41,28 @@ it.each(["observer", "gate_security"])("does not grant %s return management", as
   await expect(listSupplierReturns({ ...actor, role }, {}, f.tx)).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(f.queries).toHaveLength(0);
 });
-it.each(["accountant", "senior_management", "maintenance_manager", "technician", "operator", "purchase_requester"])("limits %s return reads to the original creator", async role => {
+it.each(["accountant", "maintenance_manager", "technician", "operator", "purchase_requester"])("limits %s return reads to the original creator", async role => {
   const f = fixture(role); f.data([{ id: 1, creatorId: 10 }]);
   await listSupplierReturns({ ...actor, role }, {}, f.tx);
   expect(f.queries.some(q => q.sql.includes("COALESCE(c.creatorId,CASE") && q.sql.includes("THEN c.createdById ELSE NULL END)=?"))).toBe(true);
   f.data([{ id: 2, creatorId: 11 }]);
   await expect(listSupplierReturns({ ...actor, role }, {}, f.tx)).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+it.each(["warehouse", "senior_management"])("allows %s to oversee mixed creators while retaining source checks before pagination", async role => {
+  const f = fixture(role); f.data([{ id: 1, creatorId: 10 }, { id: 2, creatorId: 11 }]);
+  expect((await listSupplierReturns({ ...actor, role }, {}, f.tx)).items).toHaveLength(2);
+  expect(f.queries).toHaveLength(4);
+  for (const query of f.queries.filter(q => q.sql.includes("FROM supplier_return_cases"))) {
+    expect(query.sql).toContain("r.purchaseOrderId <=> c.purchaseOrderId");
+    expect(query.sql).toContain("i.purchaseOrderId=p.id");
+    expect(query.sql).not.toContain("THEN c.createdById ELSE NULL END)=?");
+  }
+});
+it.each(["inactive", "changed_role"])("revokes senior oversight after a fresh identity becomes %s", async change => {
+  const f = fixture("senior_management");
+  await listSupplierReturns({ ...actor, role: "senior_management" }, {}, f.tx);
+  if (change === "inactive") f.inactive(); else f.role("operator");
+  await expect(listSupplierReturns({ ...actor, role: "senior_management" }, {}, f.tx)).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 it("uses four queries per page, never one authorization load per row", async () => {
   const f = fixture(); f.data(Array.from({ length: 50 }, (_, i) => ({ id: i+1, delegateId: 10 })));

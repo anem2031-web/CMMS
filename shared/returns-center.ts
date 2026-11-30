@@ -16,11 +16,15 @@ export const RETURNS_CENTER_SUPPLIER_ROLES = [
 const warehouseRoles = new Set(["owner", "admin", "warehouse"]);
 const documentRoles = new Set(["owner", "admin", "warehouse", "senior_management"]);
 
+export function isReturnsCenterReadOnly(role: string | null | undefined): boolean {
+  return role === "senior_management";
+}
+
 export function getReturnsCenterPanels(role: string | null | undefined): ReturnsCenterPanel[] {
   if (!role) return [];
   const result: ReturnsCenterPanel[] = [];
   if ((RETURNS_CENTER_SUPPLIER_ROLES as readonly string[]).includes(role)) result.push("suppliers");
-  if (warehouseRoles.has(role)) result.push("materials", "specifications");
+  if (warehouseRoles.has(role) || isReturnsCenterReadOnly(role)) result.push("materials", "specifications");
   if (documentRoles.has(role)) result.push("documents");
   return result;
 }
