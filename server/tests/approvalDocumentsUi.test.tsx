@@ -46,8 +46,9 @@ describe("Approval document UI boundaries", () => {
 
   it("groups the accountant's permitted document types while hiding all PDF actions before approval", () => {
     const html = renderToStaticMarkup(<DocumentsCenter />);
-    for (const text of ["الشراء والتسعير", "الوثائق المالية المعتمدة", "اعتمادات طلبات وحزم الشراء", "FINANCIAL.pdf", "بيانات المعاملة"]) expect(html).toContain(text);
+    for (const text of ["الوثائق المالية المعتمدة", "اعتمادات طلبات وحزم الشراء", "FINANCIAL.pdf", "بيانات المعاملة"]) expect(html).toContain(text);
     expect(html).not.toContain("مستندات المستودع");expect(html).not.toContain("المستندات الحالية");
+    expect(html).not.toContain("الشراء والتسعير");expect(html).not.toContain("وثائق التسعير الصادرة من المندوبين");
     expect(html).not.toContain("PRICING.pdf"); expect(html).not.toContain("DPB-SENT-003");
     expect(html).toContain('href="/purchase-orders/101"');
     expect(html).not.toContain('title="عرض PDF"');
@@ -91,8 +92,10 @@ describe("Approval document UI boundaries", () => {
   it("keeps senior-management inventory documents usable while financial PDFs await its approval", () => {
     state.role = "senior_management";
     const html = renderToStaticMarkup(<DocumentsCenter />);
-    expect(html).toContain("PR-101");
+    expect(html).toContain("الوثائق المالية المعتمدة");expect(html).toContain("مستندات المستودع");
+    expect(html).toContain("DPB-SENT-003");expect(html).not.toContain("الشراء والتسعير");
     expect(html).not.toContain("CNT-TEST-23");
+    expect(state.calls.filter(call => call.enabled).map(call => call.path)).toEqual(["delegatePricingBundles.status", "delegatePricingBundles.listPage"]);
     expect((html.match(/title="عرض PDF"/g) || [])).toHaveLength(0);
     expect((html.match(/title="تنزيل PDF"/g) || [])).toHaveLength(0);
     expect(html).toContain("PDF متاح بعد اعتمادك");
@@ -101,7 +104,8 @@ describe("Approval document UI boundaries", () => {
   it("keeps observer data review without export controls", () => {
     state.role = "observer"; state.approved = true;
     const html = renderToStaticMarkup(<DocumentsCenter />);
-    expect(html).toContain("PR-101");
+    expect(html).toContain("مستندات المستودع");expect(html).not.toContain("الشراء والتسعير");
+    expect(state.calls.filter(call => call.enabled).map(call => call.path)).toEqual(["warehouseReceipts.list"]);
     expect(html).not.toContain('title="عرض PDF"');
     expect(html).not.toContain('title="تنزيل PDF"');
     expect(html).not.toContain(">طباعة<");

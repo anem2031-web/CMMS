@@ -7,7 +7,7 @@ export type DocumentKind = ExistingDocumentKind | "approved_pricing_bundle";
 export type DocumentSection = { id: "financial" | "purchasing" | "warehouse"; label: string; types: {key:DocumentKind;label:string}[] };
 
 /** Display organization only. Every type keeps its existing RPC and server scope. */
-export function documentCenterSections(user: ApprovedPricingDocumentActor | null | undefined): DocumentSection[] {
+export function documentCenterSections(user: ApprovedPricingDocumentActor | null | undefined, authenticatedUser: ApprovedPricingDocumentActor | null | undefined = user): DocumentSection[] {
   if (!user || user.isActive !== 1) return [];
   if (isDelegateRole(user.role)) return [];
   const oldCenter = EXISTING_DOCUMENT_CENTER_ROLES.includes(user.role);
@@ -18,8 +18,11 @@ export function documentCenterSections(user: ApprovedPricingDocumentActor | null
   else if (oldCenter && !["delegate", "delegate_manager","observer"].includes(user.role) && canReadPricingBundles({...user,isActive:1})) financial.types.push({key:"delegate_pricing_bundle",label:"حزم التسعير المعتمدة — DPB"});
   if (["accountant","senior_management","owner","admin"].includes(user.role)) financial.types.push({key:"po_financial_batch",label:"اعتمادات طلبات وحزم الشراء"});
   const purchasing: DocumentSection = {id:"purchasing",label:"الشراء والتسعير",types:[]};
-  if(general)purchasing.types.push({key:"purchase_order",label:"طلبات الشراء"});
-  if(["delegate", "delegate_manager","accountant","senior_management","owner","admin"].includes(user.role))purchasing.types.push({key:"delegate_pricing_documents",label:"وثائق التسعير الصادرة من المندوبين"});
+  // Visibility only: shared PDF generation, archives and server permissions stay unchanged.
+  if (authenticatedUser?.isActive === 1 && ["admin", "owner"].includes(authenticatedUser.role)) purchasing.types.push(
+    {key:"purchase_order",label:"طلبات الشراء"},
+    {key:"delegate_pricing_documents",label:"وثائق التسعير الصادرة من المندوبين"},
+  );
   const warehouse: DocumentSection = {id:"warehouse",label:"مستندات المستودع",types:general?[
     {key:"receipt",label:"سندات الاستلام"},{key:"delivery",label:"سندات التسليم"},{key:"warehouse_issue",label:"سندات الصرف المخزني"},
     {key:"return",label:"سندات المرتجع"},{key:"count",label:"الجرد"},{key:"settlement",label:"تسويات الجرد"},{key:"disposal",label:"الاستبعاد"},

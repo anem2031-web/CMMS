@@ -1,12 +1,13 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const state=vi.hoisted(()=>({user:{id:1,role:'user',isActive:1,username:'ANIS'},calls:[] as any[],buttons:[] as any[],inputs:[] as any[],selects:[] as any[],approved:true,detailApproved:undefined as boolean|undefined,values:[] as any[],cursor:0,pdf:vi.fn(async()=>({name:'DPB-1.pdf',content:'JVBERg=='}))}));
+import { APP_ROLE } from "../../shared/roles";
+const state=vi.hoisted(()=>({user:{id:1,role:'user',isActive:1,username:'ANIS'},authenticatedRole:undefined as string|undefined,calls:[] as any[],buttons:[] as any[],inputs:[] as any[],selects:[] as any[],approved:true,detailApproved:undefined as boolean|undefined,values:[] as any[],cursor:0,pdf:vi.fn(async()=>({name:'DPB-1.pdf',content:'JVBERg=='}))}));
 vi.mock('react',async()=>({...await vi.importActual<typeof import('react')>('react'),useEffect:()=>{},useState:(initial:any)=>{
   const index=state.cursor++;if(!(index in state.values))state.values[index]=typeof initial==='function'?initial():initial;
   return [state.values[index],(value:any)=>state.values[index]=typeof value==='function'?value(state.values[index]):value];
 }}));
-vi.mock('../../client/src/_core/hooks/useAuth',()=>({useAuth:()=>({user:state.user})}));
+vi.mock('../../client/src/_core/hooks/useAuth',()=>({useAuth:()=>({user:state.user,authenticatedUser:state.authenticatedRole?{...state.user,role:state.authenticatedRole}:state.user})}));
 vi.mock('../../client/src/components/ui/button',()=>({Button:({children,...props}:any)=>{state.buttons.push({children,...props});return <button {...props}>{children}</button>;}}));
 vi.mock('../../client/src/components/ui/input',()=>({Input:(props:any)=>{state.inputs.push(props);return <input {...props}/>;}}));
 vi.mock('../../client/src/components/ui/dialog',()=>({Dialog:({open,children}:any)=>open?<div>{children}</div>:null,DialogContent:({children}:any)=><div>{children}</div>,DialogHeader:({children}:any)=><div>{children}</div>,DialogTitle:({children}:any)=><h2>{children}</h2>}));
@@ -31,7 +32,7 @@ vi.mock('../../client/src/lib/trpc',()=>{
 import DocumentsCenter from '../../client/src/pages/DocumentsCenter';
 const render=()=>{state.cursor=0;state.buttons=[];state.inputs=[];state.selects=[];return renderToStaticMarkup(<DocumentsCenter/>);};
 describe('Account-scoped approved pricing document tab',()=>{
-  beforeEach(()=>{state.user={id:1,role:'user',isActive:1,username:'ANIS'};state.calls=[];state.buttons=[];state.values=[];state.cursor=0;state.approved=true;state.detailApproved=undefined;state.pdf.mockClear();});
+  beforeEach(()=>{state.user={id:1,role:'user',isActive:1,username:'ANIS'};state.authenticatedRole=undefined;state.calls=[];state.buttons=[];state.values=[];state.cursor=0;state.approved=true;state.detailApproved=undefined;state.pdf.mockClear();});
   it.each(['ANIS','ahmed1'])('shows %s only the final document reader with view and print',username=>{
     state.user.username=username;const html=render();
     for(const value of ['حزم التسعير المعتمدة','DPB-APPROVED-1','المندوب التجريبي','400.00','استعراض','طباعة','تنزيل PDF'])expect(html).toContain(value);
@@ -49,9 +50,26 @@ describe('Account-scoped approved pricing document tab',()=>{
     state.buttons.find(button=>button.children==='الوثائق المالية المعتمدة').onClick();state.values=state.values.slice(0,1);state.calls=[];const selected=render();
     expect(selected).toContain('DPB-APPROVED-1');expect(state.calls.filter(call=>call.enabled).map(call=>call.path)).toEqual(['approvedPricingDocuments.listPage']);expect(selected).toContain('تنزيل PDF');
   });
-  it.each(['accountant','senior_management','delegate','warehouse','observer'])('preserves existing %s tabs without the new account grant',role=>{
+  it.each(Object.values(APP_ROLE).filter(role=>!['admin','owner'].includes(role)))('hides purchasing for %s while preserving its other document scopes',role=>{
     state.user={id:7,role,isActive:1,username:'OTHER'};const html=render();
     expect(html).not.toContain('DPB-APPROVED-1');expect(state.calls.some(call=>call.path==='approvedPricingDocuments.listPage')).toBe(false);
+    expect(html).not.toContain('الشراء والتسعير');expect(html).not.toContain('وثائق التسعير الصادرة من المندوبين');
+    expect(state.calls.some(call=>call.enabled&&(call.path==='purchaseOrders.list'||call.path==='attachments.listByType'&&call.input.entityType==='delegate_pricing_documents'))).toBe(false);
+  });
+  it.each(['purchase_order','delegate_pricing_documents'])('discards a stale %s selection when switching from admin to warehouse',selection=>{
+    state.user={id:3,role:'admin',isActive:1,username:'ADMIN'};render();
+    state.values=[selection];render();
+    state.user={id:7,role:'warehouse',isActive:1,username:'OTHER'};state.calls=[];
+    const html=render();expect(html).not.toContain('الشراء والتسعير');expect(html).toContain('سندات الاستلام');
+    expect(state.calls.filter(call=>call.enabled).map(call=>call.path)).toEqual(['warehouseReceipts.list']);
+  });
+  it.each(['purchase_order','delegate_pricing_documents'])('does not show or fetch %s for an observer projected as admin',selection=>{
+    state.user={id:7,role:'admin',isActive:1,username:'OTHER'};state.authenticatedRole='observer';
+    let html=render();expect(html).not.toContain('الشراء والتسعير');
+    expect(html).toContain('الوثائق المالية المعتمدة');expect(html).toContain('مستندات المستودع');
+    state.selects[0].onValueChange(selection);state.values=state.values.slice(0,1);state.calls=[];html=render();
+    expect(html).not.toContain('الشراء والتسعير');
+    expect(state.calls.some(call=>call.enabled&&(call.path==='purchaseOrders.list'||call.path==='attachments.listByType'&&call.input.entityType==='delegate_pricing_documents'))).toBe(false);
   });
   it('keeps one search, collapses advanced filters and forwards date/sort filters to the current reader',()=>{
     let html=render();expect(state.inputs.filter(input=>input['aria-label']==='البحث في المستندات')).toHaveLength(1);

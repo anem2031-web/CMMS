@@ -69,8 +69,8 @@ function formatFinancialGrandTotal(value: string | number | null | undefined) {
 const listRows = (data: any): any[] => Array.isArray(data) ? data : data?.rows || [];
 
 export default function DocumentsCenter() {
-  const { user } = useAuth();
-  const sections = documentCenterSections(user);
+  const { user, authenticatedUser } = useAuth();
+  const sections = documentCenterSections(user, authenticatedUser ?? user);
   const [selection, setSelection] = useState<DocumentKind | undefined>(()=>defaultDocumentKind(user,sections));
   const selected = sections.some(section=>section.types.some(type=>type.key===selection))?selection:defaultDocumentKind(user,sections);
   const section = sections.find(section=>section.types.some(type=>type.key===selected));
