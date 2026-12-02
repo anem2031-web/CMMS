@@ -1,3 +1,4 @@
+import { useYourWorkReturn } from "@/hooks/useYourWorkReturn";
 import { trpc } from "@/lib/trpc";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
@@ -1177,6 +1178,7 @@ function WorkIdeaDialog({ id, action, onClose }: { id: number; action: string; o
 }
 
 export default function ImprovementIdeas() {
+  const { backToYourWork } = useYourWorkReturn();
   const { t } = useTranslation();
   const { user } = useAuth();
   const [createOpen, setCreateOpen] = useState(false);
@@ -1187,7 +1189,7 @@ export default function ImprovementIdeas() {
   const workIdeaId = Number(new URLSearchParams(search).get("workIdea"));
   const workAction = new URLSearchParams(search).get("workAction") || "";
   const workDetails = Number.isSafeInteger(workIdeaId) && workIdeaId > 0 && ["idea_classify", "idea_study", "idea_decide"].includes(workAction)
-    ? <WorkIdeaDialog id={workIdeaId} action={workAction} onClose={() => setLocation("/improvement-ideas")} /> : null;
+    ? <WorkIdeaDialog id={workIdeaId} action={workAction} onClose={() => { if (!backToYourWork()) setLocation("/improvement-ideas"); }} /> : null;
 
   const isTriageRole = !!user && ["maintenance_manager", "general_maintenance_manager", "construction_procurement_manager", "owner", "admin"].includes(user.role);
   const isSeniorMgmt = !!user && ["senior_management", "executive_director"].includes(user.role);

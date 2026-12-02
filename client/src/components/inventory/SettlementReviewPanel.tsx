@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useTranslation } from "@/contexts/LanguageContext";
+import { useYourWorkReturn } from "@/hooks/useYourWorkReturn";
 import { trpc } from "@/lib/trpc";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -207,6 +208,7 @@ export default function SettlementReviewPanel({
         "گنتی کی تصحیح محفوظ"
       ),
     })[action] || tx("تحديث موثّق", "Recorded update", "ریکارڈ شدہ تبدیلی");
+  const { isFromYourWork, backToYourWork, backLabel } = useYourWorkReturn();
   const utils = trpc.useUtils();
   const [selectedId, setSelectedId] = useState<number | null>(() => {
     const id = typeof window === "undefined" ? NaN : Number(new URLSearchParams(window.location?.search || "").get("draftId"));
@@ -412,6 +414,17 @@ export default function SettlementReviewPanel({
     draft?.status === "pending_review" &&
     !pendingCorrection;
   const drafts = (listQuery.data || []) as ReviewDraft[];
+
+  const isFocusedYourWorkDraft = () => {
+    const id = typeof window === "undefined" ? NaN : Number(new URLSearchParams(window.location?.search || "").get("draftId"));
+    return isFromYourWork && Number.isSafeInteger(id) && id > 0 && id === selectedId;
+  };
+  const closeSelectedDraft = () => {
+    if (busy) return;
+    if (isFocusedYourWorkDraft() && backToYourWork()) return;
+    setSelectedId(null);
+    setDecision(null);
+  };
 
   return (
     <section
@@ -742,12 +755,7 @@ export default function SettlementReviewPanel({
 
       <Dialog
         open={selectedId !== null}
-        onOpenChange={open => {
-          if (!open && !busy) {
-            setSelectedId(null);
-            setDecision(null);
-          }
-        }}
+        onOpenChange={open => { if (!open) closeSelectedDraft(); }}
       >
         <DialogContent className="max-w-6xl max-h-[92vh] overflow-y-auto">
           <DialogHeader>
@@ -1405,12 +1413,9 @@ export default function SettlementReviewPanel({
             <Button
               variant="outline"
               disabled={busy}
-              onClick={() => {
-                setSelectedId(null);
-                setDecision(null);
-              }}
+              onClick={closeSelectedDraft}
             >
-              {tx("إغلاق", "Close", "بند کریں")}
+              {isFocusedYourWorkDraft() ? backLabel : tx("إغلاق", "Close", "بند کریں")}
             </Button>
             {busy && (
               <span role="status" className="flex items-center text-sm gap-2">

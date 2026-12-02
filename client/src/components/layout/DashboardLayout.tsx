@@ -1,5 +1,6 @@
 import { isDelegateRole } from "@shared/roles";
 import { YOUR_WORK_PATH } from "@shared/your-work";
+import { canAccessSystemUsage, SYSTEM_USAGE_PATH } from "@shared/system-usage";
 import { YourWorkSidebarLink } from "@/pages/your-work/YourWork";
 import { canAccessReturnsCenter, RETURNS_CENTER_PATH, RETURNS_CENTER_SUPPLIER_ROLES } from "@shared/returns-center";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -239,6 +240,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { icon: Users,     labelKey: "nav.users",              path: "/users" },
       { icon: Shield,    labelKey: "nav.auditLog",           path: "/audit-log", roles: ["owner","admin"] },
+      { icon: BarChart3, labelKey: "nav.systemUsage",        path: SYSTEM_USAGE_PATH, roles: ["owner","admin"] },
       { icon: Database,  labelKey: "backup.title",           path: "/backup", roles: ["owner","admin"] },
       { icon: Languages, labelKey: "nav.translationMonitor", path: "/translation-monitor", roles: ["owner","admin"] },
       { icon: Building2,    labelKey: "nav.construction.dashboard", path: "/construction", roles: ["owner", "admin"] },
@@ -589,10 +591,13 @@ function DashboardLayoutContent({ children, setSidebarWidth }: { children: React
 
   const role = user?.role || "user";
   const returnsCenterAccess = canAccessReturnsCenter(authenticatedUser?.role ?? role);
+  const systemUsageAccess = canAccessSystemUsage(authenticatedUser);
 
   // Prevent direct-URL access to modules explicitly removed from the derived roles.
   const approvedDocumentsAccess = canReadApprovedPricingDocuments(user);
-  const canAccessCurrentPath = !authLoading && (location.split(/[?#]/, 1)[0] === RETURNS_CENTER_PATH
+  const canAccessCurrentPath = !authLoading && (location.split(/[?#]/, 1)[0] === SYSTEM_USAGE_PATH
+    ? systemUsageAccess
+    : location.split(/[?#]/, 1)[0] === RETURNS_CENTER_PATH
     ? returnsCenterAccess
     : location.split(/[?#]/, 1)[0] === YOUR_WORK_PATH
       ? canRoleAccessPath(authenticatedUser?.role ?? role, location)
@@ -618,12 +623,12 @@ function DashboardLayoutContent({ children, setSidebarWidth }: { children: React
         ...s,
         label: getNestedValue(t, s.labelKey),
         items: s.items
-          .filter(item => canSeeItem(item, role) && canRoleAccessPath(role, item.path) && (item.path !== RETURNS_CENTER_PATH || returnsCenterAccess)
+          .filter(item => canSeeItem(item, role) && canRoleAccessPath(role, item.path) && (item.path !== RETURNS_CENTER_PATH || returnsCenterAccess) && (item.path !== SYSTEM_USAGE_PATH || systemUsageAccess)
             || approvedDocumentsAccess && item.path === "/documents")
           .map(item => ({ ...item, label: getNestedValue(t, item.labelKey) })),
       }))
       .filter(s => s.items.length > 0);
-  }, [t, role, approvedDocumentsAccess, returnsCenterAccess]);
+  }, [t, role, approvedDocumentsAccess, returnsCenterAccess, systemUsageAccess]);
 
   const permittedItemsByPath = useMemo(() => new Map(
     permittedSections.flatMap(section => section.items).map(item => [item.path, item]),

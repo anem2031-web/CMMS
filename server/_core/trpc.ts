@@ -22,6 +22,7 @@ import { isDelegateRole, delegateManagerAssignmentRpcAllowed, delegateDocumentCe
 import { externalFollowupRpcAllowed } from "../../shared/external-maintenance-followup";
 import { yourWorkRpcAllowed } from "../../shared/your-work";
 import { supplyWaitRpcAllowed } from "../../shared/purchase-supply-wait";
+import { systemUsageRpcAllowed } from "../../shared/system-usage";
 
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
@@ -49,6 +50,9 @@ const roleScopeGuard = t.middleware(async opts => {
 });
 const restrictedModuleGuard = t.middleware(async opts => {
   const user = opts.ctx.authenticatedUser ?? opts.ctx.user;
+  if ((opts.path === "systemUsage" || opts.path.startsWith("systemUsage.")) && !systemUsageRpcAllowed(user, opts.type, opts.path)) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "متابعة استخدام النظام متاحة للمالك ومدير النظام فقط" });
+  }
   if (isOwnerAdminOnlyRpc(opts.path) && !isOwnerOrAdminRole(user?.role)) {
     throw new TRPCError({
       code: "FORBIDDEN",
@@ -114,7 +118,27 @@ const technicianGuard = t.middleware(async opts => {
   }
   return opts.next();
 });
-const baseProcedure = t.procedure.use(responseGuard).use(restrictedModuleGuard).use(roleScopeGuard).use(businessGuard).use(technicianGuard).use(observerGuard).use(mediaInputGuard);
+// Observe only an RPC name and its outcome, never business inputs, response contents or errors.
+// Existing authorization runs unchanged before this hook; recording cannot change an RPC result.
+const systemUsageOperation = t.middleware(async opts => {
+  const result = await opts.next();
+  const actor = opts.ctx.authenticatedUser ?? opts.ctx.user;
+  const usageHeaders = opts.ctx.req?.headers;
+  if (process.env.SYSTEM_USAGE_TRACKING_ENABLED === "true" && actor && opts.type === "mutation"
+      && usageHeaders?.["x-system-usage-intent"] === "1"
+      && !/^(?:auth|systemUsage|notifications|translation|push|ai|image|llm)\./.test(opts.path)) {
+    const data = result.ok ? result.data as { success?: boolean; confirmationRequired?: boolean } : undefined;
+    const outcome = !result.ok ? "failure" : data?.success === false || data?.confirmationRequired === true ? "not_completed" : "success";
+    void import("../services/system-usage/recorder").then(({ recordSystemUsageOperation }) =>
+      recordSystemUsageOperation({ id: actor.id, role: actor.role, isActive: actor.isActive }, {
+        rpcPath: opts.path, outcome,
+        pagePath: typeof usageHeaders?.["x-system-usage-page"] === "string" ? usageHeaders["x-system-usage-page"] : undefined,
+      })
+    ).catch(() => console.warn("[SystemUsage] Activity could not be queued"));
+  }
+  return result;
+});
+const baseProcedure = t.procedure.use(responseGuard).use(restrictedModuleGuard).use(roleScopeGuard).use(businessGuard).use(technicianGuard).use(observerGuard).use(mediaInputGuard).use(systemUsageOperation);
 export const publicProcedure = baseProcedure;
 
 const requireUser = t.middleware(async opts => {
@@ -139,6 +163,15 @@ const requireUser = t.middleware(async opts => {
 });
 
 export const protectedProcedure = baseProcedure.use(requireUser);
+
+/** Closed exception: active accounts record their own bounded interface metadata only. */
+export const systemUsageRecordProcedure = t.procedure.use(responseGuard).use(requireUser).use(t.middleware(opts => {
+  const actor = opts.ctx.authenticatedUser ?? opts.ctx.user;
+  if (opts.path !== "systemUsage.record" || !systemUsageRpcAllowed(actor, opts.type, opts.path)) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "غير مصرح بتسجيل هذا النشاط" });
+  }
+  return opts.next({ ctx: { ...opts.ctx, user: actor! } });
+}));
 
 /** Separate closed capability for the two named accounts and owner/admin.
  * It grants only the final-document reader, never a purchasing role/projection.

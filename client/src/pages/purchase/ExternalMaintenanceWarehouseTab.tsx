@@ -19,6 +19,7 @@ import { useTranslation } from "@/contexts/LanguageContext";
 import { localizeApiError } from "@/i18n/apiError";
 import { useBatchTranslation } from "@/hooks/useContentTranslation";
 import { canWarehouseReprepareExternalAsset } from "@shared/externalMaintenanceWorkflow";
+import { useYourWorkReturn } from "@/hooks/useYourWorkReturn";
 
 // ترتيب مراحل سجل الصيانة الخارجية كما هي مُعرَّفة في shared/externalMaintenanceWorkflow.ts،
 // كل مرحلة مرتبطة (عند توفره) بالحقل الذي يسجّل وقت اكتمالها فعليًا — يُستخدم لرسم الخط الزمني.
@@ -35,6 +36,16 @@ const EXTERNAL_MAINTENANCE_STAGES: { key: string; labelKey: keyof any; tsField?:
   { key: "ready_for_closure", labelKey: "stageReadyClosure" },
   { key: "closed", labelKey: "stageClosed" },
 ];
+
+/** Only the main form selected by the original Your Work deep link may return to its source. */
+export function externalWorkFocusMatches(row: any, search: string): boolean {
+  if (!row) return false;
+  const params = new URLSearchParams(search);
+  const jobId = Number(params.get("workJob"));
+  if (Number.isSafeInteger(jobId) && jobId > 0) return Number(row.job?.id) === jobId;
+  const itemId = Number(params.get("workItem"));
+  return Number.isSafeInteger(itemId) && itemId > 0 && Number(row.ticketItemId ?? row.job?.ticketItemId) === itemId;
+}
 
 const PAGE_SIZE = 15;
 
@@ -273,6 +284,15 @@ export function filterSortExternalWarehouseRows(rows: any[], query: string, sort
 
 export default function ExternalMaintenanceWarehouseTab() {
   const { t, language, dir } = useTranslation();
+  const { isFromYourWork, backToYourWork, backLabel } = useYourWorkReturn();
+  const isFocusedExternalRow = (row: any) => typeof window !== "undefined" && externalWorkFocusMatches(row, window.location?.search || "");
+  const closeFocusedExternal = (row: any, clear: () => void, pending = false) => {
+    if (isFromYourWork && isFocusedExternalRow(row)) {
+      if (pending) return;
+      if (backToYourWork()) return;
+    }
+    clear();
+  };
   const utils = trpc.useUtils();
   const { user } = useAuth();
   const { data, isLoading } = trpc.externalMaintenance.listForWarehouse.useQuery();
@@ -685,7 +705,7 @@ export default function ExternalMaintenanceWarehouseTab() {
         </TabsContent>
       </Tabs>
 
-      <Dialog open={readOnly && !!detailsRow} onOpenChange={open => !open && setDetailsRow(null)}>
+      <Dialog open={readOnly && !!detailsRow} onOpenChange={open => !open && closeFocusedExternal(detailsRow, () => setDetailsRow(null))}>
         <DialogContent dir={dir} className="max-w-3xl max-h-[85vh] overflow-y-auto">
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{routeText("تفاصيل الصيانة الخارجية", "External maintenance details", "بیرونی مینٹیننس کی تفصیلات")}</DialogTitle></DialogHeader>
           {detailRow && <>
@@ -708,7 +728,7 @@ export default function ExternalMaintenanceWarehouseTab() {
             </div>
             {detailJob.workshopReportUrl && <a href={mediaUrl(detailJob.workshopReportUrl)} target="_blank" rel="noopener noreferrer" className="text-primary underline">{t.workflow.purchase.workshopInvoiceReport}</a>}
           </>}
-          <DialogFooter><Button variant="outline" onClick={() => setDetailsRow(null)}>{routeText("إغلاق", "Close", "بند کریں")}</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => closeFocusedExternal(detailsRow, () => setDetailsRow(null))}>{isFromYourWork && isFocusedExternalRow(detailsRow) ? backLabel : routeText("إغلاق", "Close", "بند کریں")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -721,7 +741,7 @@ export default function ExternalMaintenanceWarehouseTab() {
           <DialogFooter><Button disabled={!returnReason.trim() || returnRoute.isPending} onClick={() => returnRoute.mutate({ ticketId: returnTicket.ticketId, ticketItemId: returnTicket.ticketItemId, reason: returnReason })}>{routeText("تأكيد الإعادة", "Confirm return", "واپسی کی تصدیق")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog open={!readOnly && !!prepareTicket} onOpenChange={open => !open && setPrepareTicket(null)}>
+      <Dialog open={!readOnly && !!prepareTicket} onOpenChange={open => !open && closeFocusedExternal(prepareTicket, () => setPrepareTicket(null), prepareMut.isPending)}>
         <DialogContent className="max-w-lg">
           <DialogHeader><DialogTitle>{t.workflow.purchase.prepareExternalTitle}</DialogTitle></DialogHeader>
           <div className="space-y-3">
@@ -744,11 +764,11 @@ export default function ExternalMaintenanceWarehouseTab() {
             <div><Label>{t.workflow.purchase.assetBeforePhotoRequired}</Label>{prepareForm.assetBeforePhotoUrl ? <img src={mediaUrl(prepareForm.assetBeforePhotoUrl)} className="max-h-44 rounded border mt-2"/> : null}<Input type="file" accept="image/*" disabled={uploading === "before"} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) handleUpload(file, "before"); }}/></div>
             <div><Label>{t.workflow.purchase.warehouseNotes}</Label><Textarea value={prepareForm.warehouseNotes} onChange={e => setPrepareForm(f => ({ ...f, warehouseNotes: e.target.value }))}/></div>
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setPrepareTicket(null)}>{t.workflow.purchase.cancel}</Button><Button disabled={prepareMut.isPending || !prepareForm.purchaseTitle.trim() || prepareForm.purchaseTitle.trim().length > 300 || !prepareForm.assetName.trim() || !prepareForm.assetBeforeCondition.trim() || !prepareForm.assetBeforePhotoUrl || !prepareForm.delegateId} onClick={() => prepareMut.mutate({ ticketId: prepareTicket.ticketId, ticketItemId: prepareTicket.ticketItemId, ...(prepareTicket.job ? { jobId: prepareTicket.job.id, expectedRevision: prepareTicket.job.preparationRevision } : {}), purchaseTitle: prepareForm.purchaseTitle.trim(), assetName: prepareForm.assetName.trim(), assetBeforePhotoUrl: prepareForm.assetBeforePhotoUrl, assetBeforeCondition: prepareForm.assetBeforeCondition.trim(), delegateId: Number(prepareForm.delegateId), warehouseNotes: prepareForm.warehouseNotes.trim() || undefined })}>{prepareMut.isPending ? <Loader2 className="w-4 h-4 animate-spin"/> : <CheckCircle2 className="w-4 h-4 me-1"/>} {t.workflow.purchase.saveIssueDocument}</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" disabled={isFromYourWork && isFocusedExternalRow(prepareTicket) && prepareMut.isPending} onClick={() => closeFocusedExternal(prepareTicket, () => setPrepareTicket(null), prepareMut.isPending)}>{isFromYourWork && isFocusedExternalRow(prepareTicket) ? backLabel : t.workflow.purchase.cancel}</Button><Button disabled={prepareMut.isPending || !prepareForm.purchaseTitle.trim() || prepareForm.purchaseTitle.trim().length > 300 || !prepareForm.assetName.trim() || !prepareForm.assetBeforeCondition.trim() || !prepareForm.assetBeforePhotoUrl || !prepareForm.delegateId} onClick={() => prepareMut.mutate({ ticketId: prepareTicket.ticketId, ticketItemId: prepareTicket.ticketItemId, ...(prepareTicket.job ? { jobId: prepareTicket.job.id, expectedRevision: prepareTicket.job.preparationRevision } : {}), purchaseTitle: prepareForm.purchaseTitle.trim(), assetName: prepareForm.assetName.trim(), assetBeforePhotoUrl: prepareForm.assetBeforePhotoUrl, assetBeforeCondition: prepareForm.assetBeforeCondition.trim(), delegateId: Number(prepareForm.delegateId), warehouseNotes: prepareForm.warehouseNotes.trim() || undefined })}>{prepareMut.isPending ? <Loader2 className="w-4 h-4 animate-spin"/> : <CheckCircle2 className="w-4 h-4 me-1"/>} {t.workflow.purchase.saveIssueDocument}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={!readOnly && !!receiveRow} onOpenChange={open => !open && setReceiveRow(null)}>
+      <Dialog open={!readOnly && !!receiveRow} onOpenChange={open => !open && closeFocusedExternal(receiveRow, () => setReceiveRow(null), receiveMut.isPending)}>
         <DialogContent className="max-w-lg">
           <DialogHeader><DialogTitle>{t.workflow.purchase.receiveExternalTitle}</DialogTitle></DialogHeader>
           <div className="space-y-3">
@@ -757,12 +777,12 @@ export default function ExternalMaintenanceWarehouseTab() {
             <div><Label>{t.workflow.purchase.workshopInvoiceReport}</Label><Input type="file" disabled={uploading === "report"} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) handleUpload(file, "report"); }}/></div>
             <div><Label>{t.workflow.purchase.warehouseNotes}</Label><Textarea value={receiveForm.notes} onChange={e => setReceiveForm(f => ({ ...f, notes: e.target.value }))}/></div>
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setReceiveRow(null)}>{t.workflow.purchase.cancel}</Button><Button disabled={receiveMut.isPending || !receiveForm.assetAfterReturnPhotoUrl || !receiveForm.returnCondition.trim()} onClick={() => receiveMut.mutate({ jobId: receiveRow.job.id, assetAfterReturnPhotoUrl: receiveForm.assetAfterReturnPhotoUrl, returnCondition: receiveForm.returnCondition.trim(), workshopReportUrl: receiveForm.workshopReportUrl || undefined, notes: receiveForm.notes.trim() || undefined })}>{receiveMut.isPending ? <Loader2 className="w-4 h-4 animate-spin"/> : <PackageCheck className="w-4 h-4 me-1"/>} {t.workflow.purchase.confirmReceipt}</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" disabled={isFromYourWork && isFocusedExternalRow(receiveRow) && receiveMut.isPending} onClick={() => closeFocusedExternal(receiveRow, () => setReceiveRow(null), receiveMut.isPending)}>{isFromYourWork && isFocusedExternalRow(receiveRow) ? backLabel : t.workflow.purchase.cancel}</Button><Button disabled={receiveMut.isPending || !receiveForm.assetAfterReturnPhotoUrl || !receiveForm.returnCondition.trim()} onClick={() => receiveMut.mutate({ jobId: receiveRow.job.id, assetAfterReturnPhotoUrl: receiveForm.assetAfterReturnPhotoUrl, returnCondition: receiveForm.returnCondition.trim(), workshopReportUrl: receiveForm.workshopReportUrl || undefined, notes: receiveForm.notes.trim() || undefined })}>{receiveMut.isPending ? <Loader2 className="w-4 h-4 animate-spin"/> : <PackageCheck className="w-4 h-4 me-1"/>} {t.workflow.purchase.confirmReceipt}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
       <Dialog open={!readOnly && !!handoverRow} onOpenChange={open => {
-        if (!open && !handoverMut.isPending) { setHandoverRow(null); setHandoverConfirmation(null); }
+        if (!open && !handoverMut.isPending) closeFocusedExternal(handoverRow, () => { setHandoverRow(null); setHandoverConfirmation(null); });
       }}>
         <DialogContent className="max-w-lg" dir={dir}>
           <DialogHeader><DialogTitle>{t.workflow.purchase.handoverReinstallTitle}</DialogTitle></DialogHeader>
@@ -781,7 +801,7 @@ export default function ExternalMaintenanceWarehouseTab() {
               <div><Label>{t.workflow.purchase.actualRecipientRequired}</Label><select disabled={handoverMut.isPending} className="w-full border rounded-md h-10 px-3 bg-background" value={handoverForm.actualRecipientId} onChange={e => { setHandoverConfirmation(null); setHandoverForm(f => ({ ...f, actualRecipientId: e.target.value })); }}><option value="">{t.workflow.purchase.chooseRecipient}</option>{recipients.map((u: any) => <option key={u.id} value={u.id}>{u.name} — {u.role}</option>)}</select></div>
               <div><Label>{t.workflow.purchase.handoverNotes}</Label><Textarea disabled={handoverMut.isPending} value={handoverForm.notes} onChange={e => setHandoverForm(f => ({ ...f, notes: e.target.value }))}/></div>
             </div>
-            <DialogFooter><Button variant="outline" disabled={handoverMut.isPending} onClick={() => { setHandoverRow(null); setHandoverConfirmation(null); }}>{t.workflow.purchase.cancel}</Button><Button disabled={handoverMut.isPending || !handoverForm.actualRecipientId} onClick={() => handoverMut.mutate({ jobId: handoverRow.job.id, actualRecipientId: Number(handoverForm.actualRecipientId), notes: handoverForm.notes.trim() || undefined })}>{handoverMut.isPending ? <Loader2 className="w-4 h-4 animate-spin"/> : <Send className="w-4 h-4 me-1"/>} {t.workflow.purchase.confirmHandover}</Button></DialogFooter>
+            <DialogFooter><Button variant="outline" disabled={handoverMut.isPending} onClick={() => closeFocusedExternal(handoverRow, () => { setHandoverRow(null); setHandoverConfirmation(null); })}>{isFromYourWork && isFocusedExternalRow(handoverRow) ? backLabel : t.workflow.purchase.cancel}</Button><Button disabled={handoverMut.isPending || !handoverForm.actualRecipientId} onClick={() => handoverMut.mutate({ jobId: handoverRow.job.id, actualRecipientId: Number(handoverForm.actualRecipientId), notes: handoverForm.notes.trim() || undefined })}>{handoverMut.isPending ? <Loader2 className="w-4 h-4 animate-spin"/> : <Send className="w-4 h-4 me-1"/>} {t.workflow.purchase.confirmHandover}</Button></DialogFooter>
           </>}
         </DialogContent>
       </Dialog>

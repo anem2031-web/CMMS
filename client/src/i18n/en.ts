@@ -54,6 +54,7 @@ const en: TranslationKeys = {
     preventive: "Periodic Maintenance",
     predictiveMaint: "Predictive Maintenance (Coming Soon)",
     auditLog: "Audit Log",
+    systemUsage: "System usage monitoring",
     notifications: "Notifications",
     translationMonitor: "Translation Monitor",
     delegatePricingBundles: "Pricing Bundles",

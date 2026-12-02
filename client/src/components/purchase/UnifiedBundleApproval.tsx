@@ -1,3 +1,4 @@
+import { useYourWorkReturn } from "@/hooks/useYourWorkReturn";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { trpc } from "@/lib/trpc";
@@ -67,6 +68,7 @@ export function UnifiedBundleApproval({
   const { t, language } = useTranslation();
   const text = pricingBundleText[language];
   const [, setLocation] = useLocation();
+  const { isFromYourWork, backToYourWork, backLabel } = useYourWorkReturn();
   const allowed =
     !!user &&
     ["owner", "admin", "accountant", "senior_management"].includes(user.role);
@@ -290,9 +292,9 @@ export function UnifiedBundleApproval({
         <Button
           variant="outline"
           disabled={busy}
-          onClick={() => setLocation(returnTo)}
+          onClick={() => { if (!backToYourWork()) setLocation(returnTo); }}
         >
-          رجوع إلى بانتظار إجرائي
+          {isFromYourWork ? backLabel : "رجوع إلى بانتظار إجرائي"}
         </Button>
       )}
       {!selectedOnly && (

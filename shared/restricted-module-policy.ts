@@ -11,7 +11,8 @@ export function isOwnerOrAdminRole(role?: string | null): boolean {
 
 export function isOwnerAdminOnlyPage(rawPath: string): boolean {
   const path = rawPath.split(/[?#]/, 1)[0] || "/";
-  return path === "/achievement" || path.startsWith("/achievement/")
+  return path === "/system-usage" || path.startsWith("/system-usage/")
+    || path === "/achievement" || path.startsWith("/achievement/")
     || path === "/construction" || path.startsWith("/construction/")
     || path === "/preventive" || path.startsWith("/preventive/")
     || path === "/predictive" || path.startsWith("/predictive/")
@@ -20,7 +21,8 @@ export function isOwnerAdminOnlyPage(rawPath: string): boolean {
 }
 
 export function isOwnerAdminOnlyRpc(path: string): boolean {
-  return path === "achievement" || path.startsWith("achievement.")
+  return path === "systemUsage.summary" || path === "systemUsage.timeline"
+    || path === "achievement" || path.startsWith("achievement.")
     || path === "warehouseReceiptsV2.receiveStandaloneV2"
     || path === "pmv2.simplified.deletePlan"
     || path === "catalogIntegrationTokens" || path.startsWith("catalogIntegrationTokens.")

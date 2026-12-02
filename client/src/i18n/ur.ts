@@ -52,6 +52,7 @@ const ur: TranslationKeys = {
     preventive: "معیادی دیکھ بھال",
     predictiveMaint: "قیاسی دیکھ بھال (زیر ترقی)",
     auditLog: "آڈٹ لاگ",
+    systemUsage: "سسٹم کے استعمال کی نگرانی",
     costReport: "لاگت رپورٹ",
     inspectionDashboard: "معائنہ ڈیش بورڈ",
     notifications: "اطلاعات",

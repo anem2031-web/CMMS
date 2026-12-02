@@ -15,6 +15,7 @@ const fixture = vi.hoisted(() => ({
   cells: [] as any[], cursor: 0, buttons: [] as any[], cards: [] as any[], inputs: [] as any[], areas: [] as any[], calls: [] as any[], queries: [] as string[], directoryQueries: [] as any[],
   pending: false, callbacks: {} as Record<string, any>, invalidations: [] as string[],
 }));
+vi.mock("../../client/src/hooks/useYourWorkReturn", () => ({ useYourWorkReturn: () => ({ isFromYourWork: false, backToYourWork: () => false, backLabel: "Back to your work", returnHref: "/your-work" }) }));
 vi.mock("react", async original => ({ ...await original<typeof import("react")>(), useState: (initial: any) => {
   const index = fixture.cursor++;
   if (!(index in fixture.cells)) fixture.cells[index] = typeof initial === "function" ? initial() : initial;

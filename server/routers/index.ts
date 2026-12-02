@@ -1,6 +1,7 @@
 import { delegatePricingBundlesRouter, approvedPricingDocumentsRouter } from "./delegate-pricing-bundles";
 import { router } from "./_shared/procedures";
 import { yourWorkRouter } from "./your-work.router";
+import { systemUsageRouter } from "./system-usage.router";
 import { achievementRouter } from "./achievement.router";
 import { operationalIssuesRouter } from "./operational-issues";
 import { maintenanceTeamsRouter, ticketTeamAssignmentsRouter, ticketTeamExecutionRouter } from "./maintenance-teams";
@@ -89,6 +90,7 @@ import { pmv2Router } from "./pmv2";
 import { pscmFulfillmentRouter } from "./purchase/pscm-fulfillment.router";
 
 export const appRouter = router({
+  systemUsage: systemUsageRouter,
   yourWork: yourWorkRouter,
   achievement: achievementRouter,
   system: systemRouter,

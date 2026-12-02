@@ -1,3 +1,5 @@
+// This suite exercises the original non-Your-Work entry; scoped return behavior has its own handler tests.
+vi.mock("../../client/src/hooks/useYourWorkReturn", () => ({ useYourWorkReturn: () => ({ isFromYourWork: false, backToYourWork: () => false, backLabel: "", returnHref: "/your-work" }) }));
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";

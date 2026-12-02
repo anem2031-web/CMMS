@@ -1,3 +1,4 @@
+import { useYourWorkReturn } from "@/hooks/useYourWorkReturn";
 import { isDelegateRole } from "@shared/roles";
 import { ExternalWorkshopPricingFields, externalWorkshopForm, externalWorkshopIssue, externalWorkshopPayload, type ExternalWorkshopForm } from "@/components/purchase/ExternalWorkshopPricingFields";
 import { externalMaintenanceLabels } from "@/i18n/externalMaintenanceFollowup";
@@ -86,6 +87,7 @@ function currentWorkflowIndex(status: string) {
 }
 
 export default function PurchaseBatchDetail() {
+  const { isFromYourWork, backToYourWork, backLabel } = useYourWorkReturn();
   const [, params] = useRoute("/purchase-packages/:id");
   const [, setLocation] = useLocation();
   const { language, t, dir } = useTranslation();
@@ -298,8 +300,8 @@ export default function PurchaseBatchDetail() {
                     variant="ghost"
                     size="icon"
                     className="shrink-0"
-                    onClick={() => setLocation("/purchase-orders")}
-                    aria-label={t.workflow.purchase.back}
+                    onClick={() => { if (!backToYourWork()) setLocation("/purchase-orders"); }}
+                    aria-label={isFromYourWork ? backLabel : t.workflow.purchase.back}
                   >
                     <ArrowRight className={`w-5 h-5 ${dir === "ltr" ? "rotate-180" : ""}`} />
                   </Button>

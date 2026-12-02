@@ -1,3 +1,4 @@
+import { useYourWorkReturn } from "@/hooks/useYourWorkReturn";
 import { printInventoryLabels } from "@/lib/printInventoryLabels";
 import { ReceiptConversionFields } from "@/components/inventory/ReceiptConversionFields";
 import { INVALID_CONVERSION_MESSAGE } from "@shared/receipt-conversion";
@@ -183,6 +184,7 @@ export default function WarehouseReceiveV2() {
 }
 
 function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { poId: number | null; invoiceNumberParam: string | null; purchaseOrderIds?: number[] }) {
+  const { isFromYourWork, backToYourWork, backLabel } = useYourWorkReturn();
   const [, navigate] = useLocation();
   // ── State ──────────────────────────────────────────────────
   const [step, setStep] = useState<Step>("upload");
@@ -840,7 +842,7 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
       <p className="font-medium">تعذر تحميل أصناف الاستلام</p>
       <p className="text-sm text-muted-foreground">{poError?.message || "تعذر الاتصال بالسيرفر"}</p>
       <Button variant="outline" onClick={() => void refetchPo()}>إعادة المحاولة</Button>
-      <Button variant="ghost" onClick={() => navigate("/purchase-cycle")}>العودة لدورة الشراء</Button>
+      <Button variant="ghost" onClick={() => { if (!backToYourWork()) navigate("/purchase-cycle"); }}>{isFromYourWork ? backLabel : "العودة لدورة الشراء"}</Button>
     </div>
   );
 
@@ -860,8 +862,8 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
           ? `رقم الفاتورة: ${invoiceNumberParam} — تحقق من التوريد، أو ربما اكتمل إدخال الأصناف للمخزون مسبقاً`
           : "تأكد من تأكيد التوريد للمستودع أولاً من تبويب \"توريد للمستودع\""}
       </p>
-      <Button variant="outline" size="sm" onClick={() => navigate("/purchase-cycle")}>
-        العودة لدورة الشراء
+      <Button variant="outline" size="sm" onClick={() => { if (!backToYourWork()) navigate("/purchase-cycle"); }}>
+        {isFromYourWork ? backLabel : "العودة لدورة الشراء"}
       </Button>
     </div>
   );
@@ -885,7 +887,7 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
 
       {/* ── Header ── */}
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={() => navigate("/inventory")}>
+        <Button variant="ghost" size="icon" aria-label={isFromYourWork ? backLabel : undefined} onClick={() => { if (!backToYourWork()) navigate("/inventory"); }}>
           <ArrowRight className="w-5 h-5" />
         </Button>
         <div className="flex-1">

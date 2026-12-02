@@ -1,4 +1,4 @@
-import { mysqlTable, mysqlSchema, AnyMySqlColumn, int, varchar, char, timestamp, datetime, decimal, text, mysqlEnum, index, uniqueIndex, json, foreignKey, date, smallint, tinyint } from "drizzle-orm/mysql-core"
+import { mysqlTable, mysqlSchema, AnyMySqlColumn, bigint, int, varchar, char, timestamp, datetime, decimal, text, mysqlEnum, index, uniqueIndex, json, foreignKey, date, smallint, tinyint } from "drizzle-orm/mysql-core"
 import { sql } from "drizzle-orm"
 
 export const assetCategories = mysqlTable("asset_categories", {
@@ -3629,3 +3629,25 @@ export const purchaseItemSupplyWait = mysqlTable("purchase_item_supply_wait", {
   updatedAt: datetime({ mode: "string", fsp: 3 }).notNull(),
   revision: int().notNull().default(0),
 }, table => [index("idx_supply_wait_order").on(table.purchaseOrderId, table.itemId)]);
+
+
+// Metadata-only usage history; explicit UTC written by the server, never raw business payloads.
+export const systemUsageEvents = mysqlTable("system_usage_events", {
+  id: bigint({ mode: "number", unsigned: true }).autoincrement().primaryKey(),
+  eventId: char({ length: 36 }).notNull(),
+  userId: int().references(() => users.id, { onDelete: "set null" }),
+  roleSnapshot: varchar({ length: 40 }).notNull(),
+  kind: mysqlEnum(["login", "page", "dialog", "interaction", "operation"]).notNull(),
+  source: mysqlEnum(["client", "server"]).notNull(),
+  path: varchar({ length: 220 }),
+  title: varchar({ length: 120 }),
+  reference: varchar({ length: 120 }),
+  rpcPath: varchar({ length: 140 }),
+  outcome: mysqlEnum(["success", "failure", "not_completed"]),
+  occurredAt: datetime({ mode: "string", fsp: 3 }).notNull(),
+}, table => [
+  uniqueIndex("usage_user_event_unique").on(table.userId, table.eventId),
+  index("usage_user_time_idx").on(table.userId, table.occurredAt, table.id),
+  index("usage_time_idx").on(table.occurredAt, table.id),
+  index("usage_kind_time_idx").on(table.kind, table.occurredAt),
+]);

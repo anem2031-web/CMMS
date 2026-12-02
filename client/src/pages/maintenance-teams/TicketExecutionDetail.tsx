@@ -1,3 +1,4 @@
+import { useYourWorkReturn } from "@/hooks/useYourWorkReturn";
 import type { ReactNode } from "react";
 import { useLocation, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -40,9 +41,11 @@ export function TicketExecutionDetail({
 }
 
 export function useReturnToTicketTasks() {
+  const { backToYourWork } = useYourWorkReturn();
   const [path, navigate] = useLocation();
   const search = useSearch();
   return () => {
+    if (backToYourWork()) return;
     if (window.history.state?.fromTeamTicketList) window.history.back();
     else {
       const params = new URLSearchParams(search);
@@ -60,6 +63,7 @@ export function TicketExecutionBackButton({
   language: string;
   disabled?: boolean;
 }) {
+  const { isFromYourWork, backLabel } = useYourWorkReturn();
   const canLeave = useExecutionCanLeave(),
     back = useReturnToTicketTasks();
   return (
@@ -70,7 +74,7 @@ export function TicketExecutionBackButton({
         if (canLeave()) back();
       }}
     >
-      {language === "ar"
+      {isFromYourWork ? backLabel : language === "ar"
         ? "العودة إلى مهام الفريق"
         : language === "ur"
           ? "ٹیم کے کاموں پر واپس"

@@ -1,3 +1,4 @@
+import { dailySessionLifetimeMs } from "../../../shared/daily-session";
 import { AUTH_TEMPORARILY_UNAVAILABLE_ERR_MSG, COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "../../_core/cookies";
 import { TRPCError } from "@trpc/server";
@@ -43,12 +44,17 @@ export const authRouter = router({
     if (!valid) {
       throw new TRPCError({ code: "UNAUTHORIZED", message: "اسم المستخدم أو كلمة المرور غير صحيحة" });
     }
-    const sessionToken = await sdk.createSessionToken(user.openId, { name: user.name || user.username || "", expiresInMs: 1000 * 60 * 60 * 24 * 365 });
+    const sessionToken = await sdk.createSessionToken(user.openId, { name: user.name || user.username || "", expiresInMs: dailySessionLifetimeMs() });
     const cookieOptions = getSessionCookieOptions(ctx.req);
-    ctx.res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: 1000 * 60 * 60 * 24 * 365 });
+    ctx.res.cookie(COOKIE_NAME, sessionToken, { ...cookieOptions, maxAge: dailySessionLifetimeMs() });
     await db.updateLastSignedIn(user.openId);
     const twoFactorSecret = await db.getTwoFactorSecret(user.id);
     const twoFactorEnforcementStatus = getTwoFactorEnforcementStatus(user, twoFactorSecret?.isEnabled || false);
+    if (process.env.SYSTEM_USAGE_TRACKING_ENABLED === "true") {
+      void import("../../services/system-usage/recorder")
+        .then(recorder => recorder.recordSystemUsageLogin(user))
+        .catch(() => console.warn("[System usage] Sign-in tracking unavailable"));
+    }
 
     return {
       success: true,

@@ -55,6 +55,7 @@ const ar = {
     preventive: "الصيانة الدورية",
     predictiveMaint: "الصيانة التنبؤية قيد التطوير",
     auditLog: "سجل التدقيق",
+    systemUsage: "متابعة استخدام النظام",
     notifications: "الإشعارات",
     translationMonitor: "مراقبة الترجمات",
     delegatePricingBundles: "حزم التسعير",

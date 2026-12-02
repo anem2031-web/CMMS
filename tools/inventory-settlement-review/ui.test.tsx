@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
   loading: false,
   detail: undefined as unknown,
 }));
+vi.mock("../../client/src/hooks/useYourWorkReturn", () => ({ useYourWorkReturn: () => ({ isFromYourWork: false, backToYourWork: () => false, backLabel: "Back to your work", returnHref: "/your-work" }) }));
 vi.mock("../../client/src/_core/hooks/useAuth", () => ({
   useAuth: () => ({
     authenticatedUser: { role: state.role, id: state.userId },

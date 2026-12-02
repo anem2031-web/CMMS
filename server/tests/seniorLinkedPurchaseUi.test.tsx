@@ -89,6 +89,8 @@ const context = {
   React,
   trpc,
   useTranslation: language,
+  // Existing entry-source tests retain their original purchase-list return behavior.
+  useYourWorkReturn: () => ({ isFromYourWork: false, backToYourWork: () => false, backLabel: "", returnHref: "/your-work" }),
   useStaticLabels,
   getLocalizedItemField,
   mediaUrl,

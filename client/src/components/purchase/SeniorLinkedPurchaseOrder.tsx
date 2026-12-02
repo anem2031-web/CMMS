@@ -1,3 +1,4 @@
+import { useYourWorkReturn } from "@/hooks/useYourWorkReturn";
 import { useEffect } from "react";
 import { Link, useSearch } from "wouter";
 import type { SeniorLinkedPurchaseOrder as LinkedOrder } from "@shared/senior-linked-purchase";
@@ -19,6 +20,7 @@ export default function SeniorLinkedPurchaseOrder({
   orderId: number;
 }) {
   const { t, language, dir } = useTranslation();
+  const { isFromYourWork, backToYourWork, backLabel } = useYourWorkReturn();
   const { getPOStatusLabel, getPOItemStatusLabel } = useStaticLabels();
   const query = trpc.purchaseOrders.linkedReadOnly.useQuery(
     { id: orderId },
@@ -94,8 +96,9 @@ export default function SeniorLinkedPurchaseOrder({
         <Link
           href="/purchase-orders"
           className="text-sm text-primary underline"
+          onClick={event => { if (isFromYourWork && backToYourWork()) event.preventDefault(); }}
         >
-          {t.common.back}
+          {isFromYourWork ? backLabel : t.common.back}
         </Link>
       </div>
       {query.isLoading ? (

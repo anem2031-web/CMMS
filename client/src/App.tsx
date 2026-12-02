@@ -20,6 +20,10 @@ import CreateTicket from "@/pages/tickets/CreateTicket";
 import PurchaseOrders from "@/pages/purchase/PurchaseOrders";
 import Achievement from "@/pages/achievement/Achievement";
 import YourWork from "@/pages/your-work/YourWork";
+import YourWorkReturnBar from "@/pages/your-work/YourWorkReturnBar";
+import SystemUsage from "@/pages/system-usage/SystemUsage";
+import DailySessionBoundary from "@/components/system/DailySessionBoundary";
+import SystemUsageTracker from "@/components/system/SystemUsageTracker";
 import PurchaseOrderDetail from "@/pages/purchase/PurchaseOrderDetail";
 import PurchaseBatchDetail from "@/pages/purchase/PurchaseBatchDetail";
 import CreatePurchaseOrder from "@/pages/purchase/CreatePurchaseOrder";
@@ -98,6 +102,7 @@ function Router() {
       {/* All other routes inside DashboardLayout */}
       <Route>
         <DashboardLayout>
+          <YourWorkReturnBar />
           <Switch>
             <Route path="/" component={Home} />
             <Route path="/maintenance-teams" component={MaintenanceTeams} />
@@ -112,6 +117,7 @@ function Router() {
             <Route path="/tickets/:id" component={TicketDetail} />
             <Route path="/achievement" component={Achievement} />
             <Route path="/your-work" component={YourWork} />
+            <Route path="/system-usage" component={SystemUsage} />
             <Route path="/purchase-orders" component={PurchaseOrders} />
             <Route path="/purchase-orders/new" component={CreatePurchaseOrder} />
             <Route path="/purchase-orders/edit-draft/:id" component={CreatePurchaseOrder} />
@@ -210,6 +216,8 @@ function App() {
           <TooltipProvider>
             <Toaster position="top-center" richColors />
             <AppUpdateBanner />
+            <DailySessionBoundary />
+            <SystemUsageTracker />
             <Router />
           </TooltipProvider>
         </LanguageProvider>

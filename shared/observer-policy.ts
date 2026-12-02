@@ -12,7 +12,8 @@ export function observerRpcAllowed(
   return (
     (type === "query" &&
       (OBSERVER_READ_RPC_PATHS as readonly string[]).includes(path)) ||
-    (type === "mutation" && (path === "auth.logout" || path === "nfc.scanTag"))
+    // A closed telemetry RPC records only this account's own interface usage.
+    (type === "mutation" && (path === "auth.logout" || path === "nfc.scanTag" || path === "systemUsage.record"))
   );
 }
 /** File generation/upload REST endpoints remain denied to the observer. */

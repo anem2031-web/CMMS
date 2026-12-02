@@ -1,6 +1,8 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { ClipboardList } from "lucide-react";
 import { useLocation } from "wouter";
+import { useHistoryState } from "wouter/use-browser-location";
+import { openYourWorkTransaction, persistYourWorkTab, readYourWorkTab, type YourWorkTab } from "@/lib/your-work-navigation";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { trpc } from "@/lib/trpc";
@@ -32,7 +34,8 @@ export default function YourWork() {
   const actor = authenticatedUser ?? user;
   const allowed = !authLoading && canReadYourWork(actor);
   const [, navigate] = useLocation();
-  const [tab, setTab] = useState<"overdue" | "required">("overdue");
+  const historyState = useHistoryState();
+  const [tab, setTab] = useState<YourWorkTab>(() => readYourWorkTab(historyState, actor));
   const [now, setNow] = useState(() => Date.now());
   const result = trpc.yourWork.list.useQuery({ viewerId: actor?.id ?? 0, viewerRole: actor?.role ?? "", language }, {
     enabled: allowed, refetchInterval: 30_000, refetchIntervalInBackground: false, refetchOnWindowFocus: true, refetchOnMount: "always",
@@ -43,6 +46,10 @@ export default function YourWork() {
     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, [allowed]);
+  useEffect(() => {
+    if (!authLoading) setTab(readYourWorkTab(historyState, actor));
+  }, [historyState, actor?.id, actor?.role, actor?.isActive, authLoading]);
+  const selectTab = (value: YourWorkTab) => { persistYourWorkTab(actor, value); setTab(value); };
   if (authLoading) return <main dir={dir} className="p-4"><p role="status">{copy.loading}</p></main>;
   if (!allowed) return <main dir={dir} className="p-4"><p role="alert">{copy.denied}</p></main>;
   const referenceNow = Math.max(now, result.data?.generatedAt ?? now);
@@ -51,7 +58,7 @@ export default function YourWork() {
   const counts = data?.counts || { overdue: 0, required: 0 };
   const name = (actor as { name?: string | null; username?: string | null })?.name?.trim()
     || (actor as { username?: string | null })?.username || "";
-  const openRow = (row: YourWorkItem) => navigate(row.href);
+  const openRow = (row: YourWorkItem) => openYourWorkTransaction(actor, tab, row.href, navigate);
   const keyOpenRow = (event: KeyboardEvent<HTMLTableRowElement>, row: YourWorkItem) => {
     if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
       event.preventDefault(); openRow(row);
@@ -68,7 +75,7 @@ export default function YourWork() {
     <div role="tablist" aria-label={copy.title} className="flex flex-wrap gap-2 border-b pb-3">
       {(["overdue", "required"] as const).map(value => <button key={value} type="button" role="tab"
         id={`your-work-tab-${value}`} aria-controls="your-work-panel" aria-selected={tab === value}
-        onClick={() => setTab(value)} className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${tab === value ? value === "overdue" ? "bg-red-600 text-white" : "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70"}`}>
+        onClick={() => selectTab(value)} className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${tab === value ? value === "overdue" ? "bg-red-600 text-white" : "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70"}`}>
         {copy[value]} <span dir="ltr">({data && !result.error ? counts[value] : "—"})</span>
       </button>)}
     </div>

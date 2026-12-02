@@ -12,6 +12,7 @@ const f = vi.hoisted(() => ({
   language: "ar", actual: { id: 21, name: "ماجد", role: "warehouse", isActive: 1 } as any,
   user: null as any, loading: false, cells: [] as any[], cursor: 0,
   buttons: [] as any[], rows: [] as any[], links: [] as any[], queries: [] as any[], navigation: [] as string[],
+  navigationOptions: [] as any[], historyState: null as any, browserNavigate: null as null | ((path: string, options?: any) => void),
   result: { isLoading: false, error: null, data: null } as any, effects: [] as any[], keyedResults: null as Record<string, any> | null,
 }));
 vi.mock("react", async original => ({ ...await original<typeof import("react")>(), useEffect: (effect: any) => { f.effects.push(effect); }, useState: (initial: any) => {
@@ -40,7 +41,10 @@ vi.mock("react/jsx-dev-runtime", async original => {
 });
 vi.mock("../../client/src/_core/hooks/useAuth", () => ({ useAuth: () => ({ user: f.user ?? f.actual, authenticatedUser: f.actual, loading: f.loading }) }));
 vi.mock("../../client/src/contexts/LanguageContext", () => ({ useLanguage: () => ({ language: f.language, dir: f.language === "en" ? "ltr" : "rtl" }) }));
-vi.mock("wouter", () => ({ useLocation: () => [YOUR_WORK_PATH, (path: string) => f.navigation.push(path)] }));
+vi.mock("wouter", () => ({ useLocation: () => [YOUR_WORK_PATH, (path: string, options?: any) => {
+  f.navigation.push(path); f.navigationOptions.push(options); f.browserNavigate?.(path, options);
+}] }));
+vi.mock("wouter/use-browser-location", () => ({ useHistoryState: () => f.historyState }));
 vi.mock("../../client/src/lib/trpc", () => ({ trpc: { yourWork: { list: { useQuery: (input: any, options: any) => {
   f.queries.push({ input, options });
   return options.enabled ? f.keyedResults ? f.keyedResults[JSON.stringify(input)] || { isLoading: true, data: undefined, error: null } : f.result : { isLoading: false, data: undefined, error: null };
@@ -67,6 +71,7 @@ beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(now);
   f.language = "ar"; f.keyedResults = null; f.actual = { id: 21, name: "ماجد", role: "warehouse", isActive: 1 }; f.user = null; f.loading = false;
   f.cells = []; f.cursor = 0; f.queries = []; f.navigation = [];
+  f.navigationOptions = []; f.historyState = null; f.browserNavigate = null;
   f.result = { isLoading: false, error: null, data: data() };
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -239,7 +244,7 @@ describe("Your work navigation and stable formatting", () => {
     const visit = (node: ts.Node) => { if (ts.isVariableDeclaration(node) && node.name.getText(source) === "canAccessCurrentPath") expression = node.initializer!.getText(source); ts.forEachChild(node, visit); };
     visit(source); expect(expression).not.toBe("");
     for (const role of Object.values(APP_ROLE)) {
-      const value = vm.runInNewContext(expression, { authLoading: false, location: YOUR_WORK_PATH, YOUR_WORK_PATH, RETURNS_CENTER_PATH: "/returns-center", returnsCenterAccess: false,
+      const value = vm.runInNewContext(expression, { authLoading: false, location: YOUR_WORK_PATH, YOUR_WORK_PATH, SYSTEM_USAGE_PATH: "/system-usage", systemUsageAccess: false, RETURNS_CENTER_PATH: "/returns-center", returnsCenterAccess: false,
         role: "admin", user: { role: "admin" }, authenticatedUser: { role }, canRoleAccessPath, approvedPricingDocumentPageAllowed: () => false });
       expect(value).toBe(canRoleAccessPath(role, YOUR_WORK_PATH));
     }
@@ -252,5 +257,58 @@ describe("Your work navigation and stable formatting", () => {
     expect(yourWorkDuration(26 * 3600000, "ur", "missing")).toBe("1 دن اور 2 گھنٹے");
     expect(yourWorkDuration(null, "ar", "missing")).toBe("missing");
     expect(yourWorkOverdueAt(Date.parse("2026-11-28T00:01:00Z"))).toBe(Date.parse("2026-11-29T21:00:00Z"));
+  });
+});
+
+
+describe("Your work page keeps its source tab in each browser entry", () => {
+  function historyPage() {
+    const entries: Array<{ href: string; state: any }> = [{ href: YOUR_WORK_PATH, state: { unrelated: "preserve" } }];
+    let index = 0;
+    const win: any = { setInterval, clearInterval, location: new URL(YOUR_WORK_PATH, "https://fixture.test") };
+    const sync = () => { win.location = new URL(entries[index].href, "https://fixture.test"); f.historyState = entries[index].state; };
+    const history = { get state() { return entries[index].state; }, get length() { return entries.length; },
+      replaceState(state: any, _title: string, href: string) { entries[index] = { href: new URL(href, win.location).pathname + new URL(href, win.location).search + new URL(href, win.location).hash, state: structuredClone(state) }; sync(); },
+      pushState(state: any, _title: string, href: string) { entries.splice(index + 1); entries.push({ href, state: structuredClone(state) }); index++; sync(); },
+      back() { if (index > 0) { index--; sync(); } }, forward() { if (index + 1 < entries.length) { index++; sync(); } },
+    };
+    win.history = history; sync(); vi.stubGlobal("window", win);
+    f.browserNavigate = (path, options) => options?.replace ? history.replaceState(options.state ?? null, "", path) : history.pushState(options?.state ?? null, "", path);
+    return { history, entries, win };
+  }
+  it.each(["overdue", "required"] as const)("restores %s after opening by row, real anchor or keyboard then browser Back", sourceTab => {
+    for (const method of ["row", "link", "keyboard"] as const) {
+      f.cells = []; f.navigation = []; f.navigationOptions = []; const b = historyPage();
+      render(); tab(sourceTab).onClick(); render();
+      const reference = f.rows[0]["data-work-key"];
+      if (method === "row") f.rows[0].onClick();
+      if (method === "link") f.links[0].onClick({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+      if (method === "keyboard") { const target = {}; f.rows[0].onKeyDown({ key: "Enter", target, currentTarget: target, preventDefault: vi.fn() }); }
+      expect(f.navigation).toHaveLength(1); expect(f.navigationOptions[0]?.state).toBeTruthy();
+      expect(b.entries[0].state.unrelated).toBe("preserve");
+      b.history.back(); f.cells = []; const html = render();
+      expect(tab(sourceTab)["aria-selected"]).toBe(true); expect(f.rows.some(row => row["data-work-key"] === reference)).toBe(true);
+      expect(html).toContain(yourWorkCopy("ar")[sourceTab]);
+      b.history.forward(); expect(b.win.location.pathname).not.toBe(YOUR_WORK_PATH);
+      b.history.back(); f.cells = []; render(); expect(tab(sourceTab)["aria-selected"]).toBe(true);
+    }
+  });
+  it("restores the saved tab when actual authentication finishes after the initial render", () => {
+    const b = historyPage(); render(); tab("required").onClick(); render();
+    const actual = f.actual;
+    f.cells = []; f.actual = null; f.user = null; f.loading = true; render();
+    f.actual = actual; f.loading = false; render();
+    f.effects[1](); render();
+    expect(tab("required")["aria-selected"]).toBe(true); expect(b.history.state).toEqual(f.historyState);
+  });
+  it("does not restore another user's tab when the authenticated account changes", () => {
+    historyPage(); render(); tab("required").onClick(); render();
+    f.actual = { ...f.actual, id: 22, name: "New account" }; render(); f.effects[1](); render();
+    expect(tab("overdue")["aria-selected"]).toBe(true);
+  });
+  it("keeps a fresh sidebar navigation at the existing default tab", () => {
+    const b = historyPage(); render(); tab("required").onClick(); render();
+    b.history.pushState(null, "", "/inventory"); b.history.pushState(null, "", YOUR_WORK_PATH);
+    f.cells = []; render(); expect(tab("overdue")["aria-selected"]).toBe(true);
   });
 });

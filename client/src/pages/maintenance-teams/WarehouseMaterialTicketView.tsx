@@ -1,3 +1,4 @@
+import { useYourWorkReturn } from "@/hooks/useYourWorkReturn";
 import { trpc } from "@/lib/trpc";
 import { useTranslation } from "@/contexts/LanguageContext";
 import { useStaticLabels } from "@/hooks/useContentTranslation";
@@ -13,6 +14,7 @@ export function WarehouseMaterialTicketView({
   onBack?: () => void;
 }) {
   const { language, dir } = useTranslation();
+  const { isFromYourWork, backToYourWork, backLabel } = useYourWorkReturn();
   const { getStatusLabel, getPriorityLabel } = useStaticLabels();
   const l = (ar: string, en: string, ur: string) =>
     language === "ar" ? ar : language === "ur" ? ur : en;
@@ -23,14 +25,13 @@ export function WarehouseMaterialTicketView({
   const back = (
     <Button
       variant="outline"
-      onClick={
-        onBack ||
-        (() => {
-          window.location.href = `/scheduled-maintenance/warehouse-requests?source=tickets&ticketId=${ticketId}`;
-        })
-      }
+      onClick={() => {
+        if (backToYourWork()) return;
+        if (onBack) onBack();
+        else window.location.href = `/scheduled-maintenance/warehouse-requests?source=tickets&ticketId=${ticketId}`;
+      }}
     >
-      {l(
+      {isFromYourWork ? backLabel : l(
         "العودة إلى طلبات المواد",
         "Back to material requests",
         "مواد کی درخواستوں پر واپس جائیں"

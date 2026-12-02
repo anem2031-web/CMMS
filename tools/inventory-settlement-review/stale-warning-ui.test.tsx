@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const fixture = vi.hoisted(() => ({ status: "pending_review", sourceChanged: true, hookIndex: 0 }));
+vi.mock("../../client/src/hooks/useYourWorkReturn", () => ({ useYourWorkReturn: () => ({ isFromYourWork: false, backToYourWork: () => false, backLabel: "Back to your work", returnHref: "/your-work" }) }));
 vi.mock("react", async original => {
   const actual = await original<typeof import("react")>();
   return {

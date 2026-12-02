@@ -4,6 +4,7 @@ import axios, { type AxiosInstance } from "axios";
 import { parse as parseCookieHeader } from "cookie";
 import type { Request } from "express";
 import { SignJWT, jwtVerify } from "jose";
+import { dailySessionLifetimeMs, isCurrentDailySession } from "../../shared/daily-session";
 import type { User } from "../../drizzle/schema";
 import * as db from "./db";
 import { ENV } from "./env";
@@ -199,7 +200,7 @@ class SDKServer {
     options: { expiresInMs?: number } = {}
   ): Promise<string> {
     const issuedAt = Date.now();
-    const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
+    const expiresInMs = dailySessionLifetimeMs(issuedAt, options.expiresInMs ?? ONE_YEAR_MS);
     const expirationSeconds = Math.floor((issuedAt + expiresInMs) / 1000);
     const secretKey = this.getSessionSecret();
 
@@ -209,6 +210,7 @@ class SDKServer {
       name: payload.name,
     })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setIssuedAt(Math.floor(issuedAt / 1000))
       .setExpirationTime(expirationSeconds)
       .sign(secretKey);
   }
@@ -227,6 +229,7 @@ class SDKServer {
         algorithms: ["HS256"],
       });
       const { openId, appId, name } = payload as Record<string, unknown>;
+      if (!isCurrentDailySession(payload.iat, payload.exp)) return null;
 
       if (
         !isNonEmptyString(openId) ||
