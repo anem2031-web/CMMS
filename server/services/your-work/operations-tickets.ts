@@ -1,3 +1,4 @@
+import { TICKET_CLOSED_STATUSES } from "../../../shared/ticketUiRules";
 import { sql } from "drizzle-orm";
 import { APP_ROLE, MAINTENANCE_RESPONSIBLE_DEPARTMENT as DEPT, isItTeamRole } from "../../../shared/roles";
 import { canClaimItDepartment } from "../../../shared/itTeamWorkflow";
@@ -49,7 +50,7 @@ export function classifyLegacyTicketOperations(actor: OperationsActor, candidate
       && (actor.role !== "construction_procurement_manager" || Number(row.reportedById) === actor.id)
       && operationCapability(actor, "tickets.triageMulti")) { add("ticket_triage", row.enteredAt ?? row.createdAtMs); continue; }
     if (row.workflowModel === "department_tasks") {
-      if (closureRoles.includes(actor.role) && operationCapability(actor, "tickets.closeParentTicket") && canManageTicketWorkflow(actor, ticket)
+      if (!TICKET_CLOSED_STATUSES.has(row.status) && closureRoles.includes(actor.role) && operationCapability(actor, "tickets.closeParentTicket") && canManageTicketWorkflow(actor, ticket)
         && personallyResponsible(actor, row.maintenanceResponsibleManagerId) && Number(row.childCount) > 0 && Number(row.childOpenCount) === 0 && Number(row.pendingTaskCount) === 0)
         add("ticket_close", Number(row.cancelledPendingTasks) ? null : row.lastChildClosedAt);
       continue;

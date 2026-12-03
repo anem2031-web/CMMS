@@ -60,6 +60,41 @@ describe("Personal operation work uses current action and actor scope", () => {
     expect(classifyLegacyTicketOperations(actor(), [{ ...row, childCount: 0 }])).toEqual([]);
     expect(classifyLegacyTicketOperations(actor(), [{ ...row, cancelledPendingTasks: 1 }])[0].arrivedAt).toBeNull();
   });
+  it.each(["owner", "admin", "maintenance_manager", "general_maintenance_manager", "construction_procurement_manager", "supervisor", "it_manager", "it_member"])("never requests a second parent closure from %s after the recorded parent is finished", role => {
+    const department = role === "construction_procurement_manager" ? DEPT.CONSTRUCTION : role.startsWith("it_") ? DEPT.IT : DEPT.GENERAL;
+    for (const status of ["closed", "requester_confirmed"]) {
+      const row = ticket({ workflowModel: "department_tasks", status, reportedById: 8, assignedToId: 7, maintenanceResponsibleDepartment: department,
+        childCount: 2, childOpenCount: 0, pendingTaskCount: 0, lastChildClosedAt: 7000, closedAtMs: 7500 });
+      expect(classifyLegacyTicketOperations(actor(role), [row])).toEqual([]);
+    }
+  });
+  it.each(["owner", "admin", "maintenance_manager", "general_maintenance_manager", "construction_procurement_manager", "supervisor"])("retains the existing open-parent closure for its authorized %s", role => {
+    const row = ticket({ workflowModel: "department_tasks", status: "department_planning", reportedById: 8,
+      maintenanceResponsibleDepartment: role === "construction_procurement_manager" ? DEPT.CONSTRUCTION : DEPT.GENERAL,
+      childCount: 2, childOpenCount: 0, pendingTaskCount: 0, lastChildClosedAt: 7000 });
+    expect(classifyLegacyTicketOperations(actor(role), [row])).toMatchObject([{ action: "ticket_close", arrivedAt: 7000 }]);
+  });
+  it("keeps exact manager scope and family-completion requirements for an open parent", () => {
+    const row = ticket({ workflowModel: "department_tasks", status: "department_planning", reportedById: 8,
+      childCount: 2, childOpenCount: 0, pendingTaskCount: 0, lastChildClosedAt: 7000 });
+    expect(classifyLegacyTicketOperations(actor("general_maintenance_manager", 8), [row])).toEqual([]);
+    const construction = { ...row, maintenanceResponsibleDepartment: DEPT.CONSTRUCTION };
+    expect(classifyLegacyTicketOperations(actor("construction_procurement_manager", 8), [construction])).toEqual([]);
+    expect(classifyLegacyTicketOperations(actor("general_maintenance_manager"), [{ ...row, childOpenCount: 1 }])).toEqual([]);
+    expect(classifyLegacyTicketOperations(actor("general_maintenance_manager"), [{ ...row, pendingTaskCount: 1 }])).toEqual([]);
+    expect(classifyLegacyTicketOperations(actor("general_maintenance_manager"), [{ ...row, childCount: 0 }])).toEqual([]);
+  });
+  it.each(["owner", "admin", "user", "operator", "purchase_requester"])("keeps only personal confirmation on a closed parent for its reporter %s", role => {
+    const row = ticket({ workflowModel: "department_tasks", status: "closed", childCount: 2, childOpenCount: 0, pendingTaskCount: 0, lastChildClosedAt: 7000, closedAtMs: 7500 });
+    expect(classifyLegacyTicketOperations(actor(role), [row])).toMatchObject([{ action: "ticket_confirm", arrivedAt: 7500 }]);
+    expect(classifyLegacyTicketOperations(actor(role, 8), [row])).toEqual([]);
+    expect(classifyLegacyTicketOperations(actor(role), [{ ...row, status: "requester_confirmed" }])).toEqual([]);
+  });
+  it("does not grant construction a new personal confirmation action while fixing its closed-parent queue", () => {
+    const row = ticket({ workflowModel: "department_tasks", status: "closed", maintenanceResponsibleDepartment: DEPT.CONSTRUCTION,
+      childCount: 2, childOpenCount: 0, pendingTaskCount: 0, lastChildClosedAt: 7000 });
+    expect(classifyLegacyTicketOperations(actor("construction_procurement_manager"), [row])).toEqual([]);
+  });
   it.each(["user", "operator", "purchase_requester"])("keeps %s completion confirmation personal", role => {
     expect(classifyLegacyTicketOperations(actor(role), [ticket({ status: "closed", closedAtMs: 7500 })])).toMatchObject([{ action: "ticket_confirm", arrivedAt: 7500 }]);
     expect(classifyLegacyTicketOperations(actor(role, 8), [ticket({ status: "closed", closedAtMs: 7500 })])).toEqual([]);

@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { TICKET_CLOSED_STATUSES } from "../../../shared/ticketUiRules";
 import { router, protectedProcedure, managerProcedure } from "../_shared/procedures";
 import * as db from "../../_core/db";
 import { eq, and, gte, lte } from "drizzle-orm";
@@ -33,7 +34,7 @@ export const analyticsRouter = router({
         const month = new Date(t.createdAt).toISOString().slice(0, 7);
         if (!monthly[month]) monthly[month] = { created: 0, closed: 0 };
         monthly[month].created++;
-        if (t.status === "closed") monthly[month].closed++;
+        if (TICKET_CLOSED_STATUSES.has(t.status)) monthly[month].closed++;
       });
       return Object.entries(monthly).map(([month, data]) => ({ month, ...data })).sort((a, b) => a.month.localeCompare(b.month));
     }),

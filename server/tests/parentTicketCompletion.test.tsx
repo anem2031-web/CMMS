@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
-import { countPendingSubTicketTasks, summarizeSubTicketFamily } from "../../shared/ticketUiRules";
+import { countPendingSubTicketTasks, summarizeSubTicketFamily, TICKET_CLOSED_STATUSES } from "../../shared/ticketUiRules";
 import { APP_ROLE, MAINTENANCE_RESPONSIBLE_DEPARTMENT as DEPT } from "../../shared/roles";
 import ar from "../../client/src/i18n/ar";
 import en from "../../client/src/i18n/en";
@@ -56,8 +56,12 @@ vi.mock("../pmv2/tickets/closure-sync-service", () => ({ pmv2TicketClosureSyncSe
 
 import { ticketsWorkflowRouter } from "../routers/tickets/tickets.workflow";
 import { ticketsClosureRouter } from "../routers/tickets/tickets.closure";
+import { router } from "../routers/_shared/procedures";
 import { getTicketsPaginated } from "../_core/db/tickets";
 import * as db from "../_core/db";
+// Use the actual namespace so central capability guards see tickets.departmentPlan/closeParentTicket.
+const workflowApi = router({ tickets: ticketsWorkflowRouter });
+const closureApi = router({ tickets: ticketsClosureRouter });
 
 function context(role: string = APP_ROLE.ADMIN) {
   return { user: { id: 101, role, name: "Isolated test", isActive: 1 }, req: {}, res: {} } as any;
@@ -121,7 +125,7 @@ describe("Parent completion includes work not yet promoted", () => {
 describe("Actual departmentPlan query and closure guard", () => {
   it.each([APP_ROLE.ADMIN, APP_ROLE.TECHNICIAN, APP_ROLE.IT_MANAGER, APP_ROLE.GENERAL_MAINTENANCE_MANAGER])(
     "includes all pending work while retaining task visibility for %s", async role => {
-      const plan = await ticketsWorkflowRouter.createCaller(context(role)).departmentPlan({ ticketId: 1 });
+      const plan = await workflowApi.createCaller(context(role)).tickets.departmentPlan({ ticketId: 1 });
       expect(plan.subTicketsSummary).toMatchObject({ total: 2, percent: 50, pendingTaskCount: 1, allFinished: false });
       if (role === APP_ROLE.TECHNICIAN || role === APP_ROLE.IT_MANAGER) {
         expect(plan.tasks.map((task: { id: number }) => task.id)).toEqual([10]);
@@ -133,11 +137,11 @@ describe("Actual departmentPlan query and closure guard", () => {
   );
   it("stops counting a cancelled task without changing the finished child", async () => {
     state.tasks[1].status = "cancelled";
-    const plan = await ticketsWorkflowRouter.createCaller(context()).departmentPlan({ ticketId: 1 });
+    const plan = await workflowApi.createCaller(context()).tickets.departmentPlan({ ticketId: 1 });
     expect(plan.subTicketsSummary).toMatchObject({ total: 1, percent: 100, allFinished: true, pendingTaskCount: 0 });
   });
   it("preserves the server rejection of premature closure and performs no writes", async () => {
-    await expect(ticketsClosureRouter.createCaller(context()).closeParentTicket({ id: 1 }))
+    await expect(closureApi.createCaller(context()).tickets.closeParentTicket({ id: 1 }))
       .rejects.toThrow("توجد مهام لم تتحول إلى بلاغات تنفيذ بعد");
     expect(db.withTransaction).not.toHaveBeenCalled();
     expect(db.updateTicket).not.toHaveBeenCalled();
@@ -145,12 +149,12 @@ describe("Actual departmentPlan query and closure guard", () => {
   it("still rejects closure while a promoted child is open", async () => {
     state.tasks[1].convertedTicketId = 3;
     state.children.push({ id: 3, ticketNumber: "MT-TEST-02", status: "in_progress" });
-    await expect(ticketsClosureRouter.createCaller(context()).closeParentTicket({ id: 1 })).rejects.toThrow("MT-TEST-02");
+    await expect(closureApi.createCaller(context()).tickets.closeParentTicket({ id: 1 })).rejects.toThrow("MT-TEST-02");
     expect(db.withTransaction).not.toHaveBeenCalled();
   });
   it("allows the existing authorized closure when remaining work is cancelled", async () => {
     state.tasks[1].status = "cancelled";
-    await ticketsClosureRouter.createCaller(context()).closeParentTicket({ id: 1 });
+    await closureApi.createCaller(context()).tickets.closeParentTicket({ id: 1 });
     expect(db.updateTicket).toHaveBeenCalledWith(1, expect.objectContaining({ status: "closed" }), expect.anything());
   });
 });
@@ -222,5 +226,58 @@ describe("Actual parent completion panel", () => {
     expect(html).toContain(translation.workflow.ticket.parentTaskCompletion);
     expect(html).toContain(translation.workflow.ticket.pendingTaskPromotion.replace("{count}", "1"));
     expect(html).not.toContain("<button");
+  });
+});
+
+
+// Render the real family badge expression, including its recorded-parent-status precedence.
+const listSource = readFileSync("client/src/pages/tickets/GeneralTicketsList.tsx", "utf8");
+const listAst = ts.createSourceFile("GeneralTicketsList.tsx", listSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+let familyBadgeExpression = "";
+function findFamilyBadge(node: ts.Node) {
+  if (ts.isCallExpression(node) && ts.isParenthesizedExpression(node.expression) && ts.isArrowFunction(node.expression.expression)
+    && node.expression.expression.body.getText(listAst).includes("const summary = summarizeSubTicketFamily(subTickets, ticket.pendingTaskCount)")) familyBadgeExpression = node.getText(listAst);
+  ts.forEachChild(node, findFamilyBadge);
+}
+findFamilyBadge(listAst);
+const familyBadgeJs = ts.transpileModule(`(${familyBadgeExpression})`, { compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 } }).outputText;
+function renderFamilyBadge(status: string, subTickets: { status: string }[], translation: any = ar, pendingTaskCount = 0) {
+  if (!familyBadgeExpression) throw Error("Actual family badge expression not found");
+  const badge = vm.runInNewContext(familyBadgeJs, { React, ticket: { status, pendingTaskCount }, subTickets,
+    TICKET_CLOSED_STATUSES, summarizeSubTicketFamily, wt: translation.workflow.ticket,
+    getStatusLabel: (value: string) => translation.ticketStatus[value],
+    Badge: ({ children, variant: _variant, ...props }: any) => React.createElement("span", props, children), GitBranch: () => null });
+  return renderToStaticMarkup(badge);
+}
+
+describe("Actual parent list badge respects recorded closure", () => {
+  it.each([ar, en, ur])("keeps an open complete family waiting for its actual parent closure in every language", translation => {
+    const html = renderFamilyBadge("department_planning", [{ status: "closed" }, { status: "requester_confirmed" }], translation);
+    expect(html).toContain(translation.workflow.ticket.familyAllFinished);
+    expect(html).toContain("border-emerald-300");
+  });
+  it.each([ar, en, ur])("shows the closed or requester-confirmed parent state instead of waiting for closure in every language", translation => {
+    for (const status of ["closed", "requester_confirmed"] as const) {
+      const html = renderFamilyBadge(status, [{ status: "closed" }, { status: "requester_confirmed" }], translation);
+      expect(html).toContain(translation.ticketStatus[status]);
+      expect(html).not.toContain(translation.workflow.ticket.familyAllFinished);
+      expect(html).toContain("border-emerald-300");
+    }
+  });
+  it.each([ar, en, ur])("does not replace the recorded closed state with incomplete visible-family progress in every language", translation => {
+    for (const status of ["closed", "requester_confirmed"] as const) {
+      const html = renderFamilyBadge(status, [{ status: "closed" }, { status: "in_progress" }], translation, 1);
+      expect(html).toContain(translation.ticketStatus[status]);
+      expect(html).not.toContain(translation.workflow.ticket.familyAllFinished);
+      expect(html).not.toContain("33%"); expect(html).not.toContain("border-purple-300");
+    }
+  });
+  it.each([ar, en, ur])("retains progress for an open family with unfinished or unpromoted work", translation => {
+    const children = [{ status: "closed" }, { status: "in_progress" }], pending = 1;
+    const summary = summarizeSubTicketFamily(children, pending);
+    const label = translation.workflow.ticket.familyProgress.replace("{percent}", String(summary.percent)).replace("{finished}", String(summary.finished)).replace("{total}", String(summary.total));
+    const html = renderFamilyBadge("department_planning", children, translation, pending);
+    expect(html).toContain(label); expect(html).not.toContain(translation.workflow.ticket.familyAllFinished);
+    expect(html).toContain("border-purple-300");
   });
 });

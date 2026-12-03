@@ -1,3 +1,5 @@
+import { TICKET_CLOSED_STATUSES } from "@shared/ticketUiRules";
+import { useTranslation } from "@/contexts/LanguageContext";
 import { useState, useMemo } from "react";
 import { useTranslatedField } from "@/hooks/useTranslatedField";
 import { trpc } from "@/lib/trpc";
@@ -23,6 +25,29 @@ function formatHours(h: number | null): string {
   const days = Math.floor(h / 24);
   const rem = Math.round(h % 24);
   return rem > 0 ? `${days} يوم ${rem} ساعة` : `${days} يوم`;
+}
+
+/** Closure and post-closure records are history events, never timed work. */
+function isMaintenanceTimelineEvent(phase: any, closedAt?: string | Date | null): boolean {
+  const closure = closedAt ? new Date(closedAt).getTime() : NaN;
+  const start = phase.startAt ? new Date(phase.startAt).getTime() : NaN;
+  return TICKET_CLOSED_STATUSES.has(phase.toStatus)
+    || Number.isFinite(closure) && Number.isFinite(start) && start >= closure;
+}
+function maintenanceTimedPhases(phases: any[], closedAt?: string | Date | null): any[] {
+  return phases.filter(phase => !isMaintenanceTimelineEvent(phase, closedAt)
+    && typeof phase.durationHours === "number" && Number.isFinite(phase.durationHours) && phase.durationHours > 0);
+}
+function maintenancePhaseOngoing(phase: any, ticket: any, index: number): boolean {
+  return phase.durationHours === null && !phase.endAt && !ticket.closedAt
+    && !ticket.isClosed && !TICKET_CLOSED_STATUSES.has(ticket.status)
+    && !isMaintenanceTimelineEvent(phase, ticket.closedAt)
+    && index === ticket.phases.length - 1 && phase.toStatus === ticket.status;
+}
+function maintenanceTicketHours(ticket: any): number | null {
+  const finished = ticket.isClosed || TICKET_CLOSED_STATUSES.has(ticket.status);
+  if (finished && (!ticket.closedAt || !Number.isFinite(new Date(ticket.closedAt).getTime()))) return null;
+  return typeof ticket.totalHours === "number" && Number.isFinite(ticket.totalHours) ? ticket.totalHours : null;
 }
 
 function getPriorityColor(p: string) {
@@ -58,7 +83,7 @@ function getStatusLabel(s: string) {
 }
 
 function getStatusColor(s: string) {
-  if (s === "closed") return "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300";
+  if (TICKET_CLOSED_STATUSES.has(s)) return "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300";
   if (s === "in_progress") return "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300";
   if (s === "pending_triage" || s === "under_inspection") return "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-300";
   return "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300";
@@ -81,8 +106,8 @@ const PHASE_COLORS = [
 ];
 
 // ─── Timeline Bar ─────────────────────────────────────────────────────────────
-function TimelineBar({ phases, totalHours }: { phases: any[]; totalHours: number }) {
-  const phasesWithDuration = phases.filter(p => p.durationHours !== null && p.durationHours > 0);
+function TimelineBar({ phases, totalHours, closedAt }: { phases: any[]; totalHours: number; closedAt?: string | Date | null }) {
+  const phasesWithDuration = maintenanceTimedPhases(phases, closedAt);
   if (phasesWithDuration.length === 0) return null;
   const total = phasesWithDuration.reduce((s, p) => s + (p.durationHours || 0), 0);
 
@@ -116,11 +141,14 @@ function TimelineBar({ phases, totalHours }: { phases: any[]; totalHours: number
 
 // ─── Ticket Card ──────────────────────────────────────────────────────────────
 function TicketCard({ ticket }: { ticket: any }) {
+  const { t } = useTranslation();
   const { getField } = useTranslatedField();
   const [expanded, setExpanded] = useState(false);
   const [, setLocation] = useLocation();
 
-  const phasesWithDuration = ticket.phases.filter((p: any) => p.durationHours !== null && p.durationHours > 0);
+  const phasesWithDuration = maintenanceTimedPhases(ticket.phases, ticket.closedAt);
+  const totalHours = maintenanceTicketHours(ticket);
+  const recordedStatus = (value: string) => (t.ticketStatus as Record<string, string>)[value] || getStatusLabel(value);
 
   return (
     <Card className={cn(
@@ -154,7 +182,7 @@ function TicketCard({ ticket }: { ticket: any }) {
               {getPriorityLabel(ticket.priority)}
             </span>
             <span className={cn("text-xs px-2 py-0.5 rounded-full font-medium", getStatusColor(ticket.status))}>
-              {getStatusLabel(ticket.status)}
+              {TICKET_CLOSED_STATUSES.has(ticket.status) ? recordedStatus(ticket.status) : getStatusLabel(ticket.status)}
             </span>
           </div>
 
@@ -206,7 +234,7 @@ function TicketCard({ ticket }: { ticket: any }) {
               : "bg-primary/10 text-primary"
           )}>
             <Timer className="w-4 h-4" />
-            {formatHours(ticket.totalHours)}
+            {formatHours(totalHours)}
           </div>
           {ticket.bottleneck && (
             <div className="flex items-center gap-1 text-xs text-orange-600 dark:text-orange-400">
@@ -227,7 +255,7 @@ function TicketCard({ ticket }: { ticket: any }) {
                 <BarChart3 className="w-4 h-4 text-primary" />
                 توزيع الوقت على المراحل
               </h4>
-              <TimelineBar phases={phasesWithDuration} totalHours={ticket.totalHours} />
+              <TimelineBar phases={phasesWithDuration} totalHours={ticket.totalHours} closedAt={ticket.closedAt} />
             </div>
           )}
 
@@ -247,7 +275,7 @@ function TicketCard({ ticket }: { ticket: any }) {
                     {/* Dot */}
                     <div className={cn(
                       "relative z-10 w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 border-2 border-background",
-                      p.durationHours !== null ? PHASE_COLORS[i % PHASE_COLORS.length] : "bg-muted"
+                      p.durationHours !== null && !isMaintenanceTimelineEvent(p, ticket.closedAt) ? PHASE_COLORS[i % PHASE_COLORS.length] : "bg-muted"
                     )}>
                       <span className="text-white text-xs font-bold">{i + 1}</span>
                     </div>
@@ -256,13 +284,13 @@ function TicketCard({ ticket }: { ticket: any }) {
                     <div className="flex-1 min-w-0 pt-1">
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div>
-                          <span className="font-semibold text-sm">{p.label}</span>
+                          <span className="font-semibold text-sm">{TICKET_CLOSED_STATUSES.has(p.toStatus) ? recordedStatus(p.toStatus) : p.label}</span>
                           {p.changedBy && (
                             <span className="text-xs text-muted-foreground mr-2">بواسطة: {p.changedBy}</span>
                           )}
                         </div>
                         <div className="flex items-center gap-2">
-                          {p.durationHours !== null ? (
+                          {p.durationHours !== null && !isMaintenanceTimelineEvent(p, ticket.closedAt) ? (
                             <span className={cn(
                               "text-sm font-bold px-2 py-0.5 rounded-full",
                               p.durationHours > 48 ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300"
@@ -271,12 +299,12 @@ function TicketCard({ ticket }: { ticket: any }) {
                             )}>
                               {formatHours(p.durationHours)}
                             </span>
-                          ) : (
+                          ) : maintenancePhaseOngoing(p, ticket, i) ? (
                             <span className="text-xs text-muted-foreground flex items-center gap-1">
                               <Hourglass className="w-3 h-3" />
-                              جارٍ
+                              {t.purchaseCycleReport.ongoing}
                             </span>
-                          )}
+                          ) : <span className="text-xs text-muted-foreground">—</span>}
                         </div>
                       </div>
                       <div className="flex items-center gap-3 mt-0.5 text-xs text-muted-foreground">
@@ -299,7 +327,7 @@ function TicketCard({ ticket }: { ticket: any }) {
                       <CheckCircle2 className="w-4 h-4 text-white" />
                     </div>
                     <div className="flex-1 pt-1">
-                      <span className="font-semibold text-sm text-green-600 dark:text-green-400">مغلق</span>
+                      <span className="font-semibold text-sm text-green-600 dark:text-green-400">{recordedStatus("closed")}</span>
                       {ticket.closedAt && (
                         <p className="text-xs text-muted-foreground mt-0.5">
                           {new Date(ticket.closedAt).toLocaleString("ar-SA")}
@@ -316,8 +344,8 @@ function TicketCard({ ticket }: { ticket: any }) {
               <div className="flex items-center gap-2 text-sm">
                 <Timer className="w-4 h-4 text-primary" />
                 <span className="text-muted-foreground">إجمالي الوقت:</span>
-                <span className="font-bold">{formatHours(ticket.totalHours)}</span>
-                <span className="text-muted-foreground">({ticket.totalDays} يوم)</span>
+                <span className="font-bold">{formatHours(totalHours)}</span>
+                {totalHours !== null && <span className="text-muted-foreground">({ticket.totalDays} يوم)</span>}
               </div>
               {ticket.bottleneck && (
                 <div className="flex items-center gap-2 text-sm text-orange-600 dark:text-orange-400">
@@ -366,7 +394,7 @@ export default function MaintenanceCycleReport() {
     if (!data?.tickets) return [];
     return [...data.tickets].sort((a, b) =>
       sortBy === "totalHours"
-        ? b.totalHours - a.totalHours
+        ? (maintenanceTicketHours(b) ?? -1) - (maintenanceTicketHours(a) ?? -1)
         : new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
   }, [data, sortBy]);

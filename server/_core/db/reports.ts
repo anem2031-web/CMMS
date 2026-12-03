@@ -48,6 +48,9 @@ import { ENV } from '../env';
 
 
 import { getDb } from "./client";
+import { TICKET_CLOSED_STATUSES } from "../../../shared/ticketUiRules";
+
+const closedTicketStatuses = Array.from(TICKET_CLOSED_STATUSES) as (typeof tickets.$inferSelect)["status"][];
 
 // ============================================================
 // TECHNICIAN PERFORMANCE REPORT
@@ -92,9 +95,9 @@ export async function getTechnicianPerformance(filters?: { dateFrom?: Date; date
     // Total assigned tickets (within date range)
     const [totalAssigned] = await db.select({ cnt: count() }).from(tickets).where(and(...dateFilteredCond));
 
-    // Completed tickets (repaired, verified, closed) within date range
+    // Preserve repair/verification completion; confirmation remains closed too.
     const [completed] = await db.select({ cnt: count() }).from(tickets).where(
-      and(...dateFilteredCond, or(eq(tickets.status, "repaired"), eq(tickets.status, "verified"), eq(tickets.status, "closed")))
+      and(...dateFilteredCond, or(eq(tickets.status, "repaired"), eq(tickets.status, "verified"), inArray(tickets.status, closedTicketStatuses)))
     );
 
     // In progress tickets within date range
@@ -103,7 +106,7 @@ export async function getTechnicianPerformance(filters?: { dateFrom?: Date; date
     );
 
     // Closed tickets with resolution time within date range
-    const closedCond = withDateFilter([eq(tickets.assignedToId, tech.id), eq(tickets.status, "closed"), ...siteSecCond()], tickets.closedAt);
+    const closedCond = withDateFilter([eq(tickets.assignedToId, tech.id), inArray(tickets.status, closedTicketStatuses), ...siteSecCond()], tickets.closedAt);
     const closedTickets = await db.select({
       id: tickets.id,
       createdAt: tickets.createdAt,
@@ -157,7 +160,7 @@ export async function getTechnicianPerformance(filters?: { dateFrom?: Date; date
         and(eq(tickets.assignedToId, tech.id), gte(tickets.createdAt, monthStart), lte(tickets.createdAt, monthEnd), ...siteSecCond())
       );
       const [comp] = await db.select({ cnt: count() }).from(tickets).where(
-        and(eq(tickets.assignedToId, tech.id), eq(tickets.status, "closed"), gte(tickets.closedAt, monthStart), lte(tickets.closedAt, monthEnd), ...siteSecCond())
+        and(eq(tickets.assignedToId, tech.id), inArray(tickets.status, closedTicketStatuses), gte(tickets.closedAt, monthStart), lte(tickets.closedAt, monthEnd), ...siteSecCond())
       );
       monthlyTrend.push({ month: monthStr, assigned: assigned?.cnt || 0, completed: comp?.cnt || 0 });
     }
@@ -217,12 +220,12 @@ export async function getExternalTechnicianPerformance(filters?: { dateFrom?: Da
     const dateFilteredCond = withDateFilter(baseCond, tickets.createdAt);
     const [totalAssigned] = await db.select({ cnt: count() }).from(tickets).where(and(...dateFilteredCond));
     const [completed] = await db.select({ cnt: count() }).from(tickets).where(
-      and(...dateFilteredCond, or(eq(tickets.status, "repaired"), eq(tickets.status, "verified"), eq(tickets.status, "closed")))
+      and(...dateFilteredCond, or(eq(tickets.status, "repaired"), eq(tickets.status, "verified"), inArray(tickets.status, closedTicketStatuses)))
     );
     const [inProgress] = await db.select({ cnt: count() }).from(tickets).where(
       and(...dateFilteredCond, eq(tickets.status, "in_progress"))
     );
-    const closedCond = withDateFilter([eq(tickets.assignedTechnicianId, tech.id), eq(tickets.status, "closed")], tickets.closedAt);
+    const closedCond = withDateFilter([eq(tickets.assignedTechnicianId, tech.id), inArray(tickets.status, closedTicketStatuses)], tickets.closedAt);
     const closedTickets = await db.select({
       id: tickets.id,
       assignedAt: tickets.assignedAt,
@@ -288,9 +291,9 @@ export async function getExternalTechnicianPerformance(filters?: { dateFrom?: Da
 export async function getDashboardStats() {
   const db = await getDb();
   if (!db) return null;
-  const [openTickets] = await db.select({ cnt: count() }).from(tickets).where(ne(tickets.status, "closed"));
-  const [closedToday] = await db.select({ cnt: count() }).from(tickets).where(and(eq(tickets.status, "closed"), gte(tickets.closedAt, sql`CURDATE()`)));
-  const [criticalTickets] = await db.select({ cnt: count() }).from(tickets).where(and(eq(tickets.priority, "critical"), ne(tickets.status, "closed")));
+  const [openTickets] = await db.select({ cnt: count() }).from(tickets).where(notInArray(tickets.status, closedTicketStatuses));
+  const [closedToday] = await db.select({ cnt: count() }).from(tickets).where(and(inArray(tickets.status, closedTicketStatuses), gte(tickets.closedAt, sql`CURDATE()`)));
+  const [criticalTickets] = await db.select({ cnt: count() }).from(tickets).where(and(eq(tickets.priority, "critical"), notInArray(tickets.status, closedTicketStatuses)));
   const [pendingPOs] = await db.select({ cnt: count() }).from(purchaseOrders).where(or(eq(purchaseOrders.status, "pending_accounting"), eq(purchaseOrders.status, "pending_management")));
   const [totalCostResult] = await db.select({ total: sum(purchaseOrderItems.actualTotalCost) }).from(purchaseOrderItems).where(or(eq(purchaseOrderItems.status, "delivered_to_warehouse"), eq(purchaseOrderItems.status, "delivered_to_requester")));
   const [pendingItems] = await db.select({ cnt: count() }).from(purchaseOrderItems).where(ne(purchaseOrderItems.status, "purchased"));
@@ -310,7 +313,7 @@ export async function getDashboardStats() {
   }
   // SLA breaches: tickets in non-closed status for > 48 hours
   const [slaBreaches] = await db.select({ cnt: count() }).from(tickets).where(
-    and(ne(tickets.status, "closed"), lt(tickets.createdAt, sql`DATE_SUB(NOW(), INTERVAL 48 HOUR)` as any))
+    and(notInArray(tickets.status, closedTicketStatuses), lt(tickets.createdAt, sql`DATE_SUB(NOW(), INTERVAL 48 HOUR)` as any))
   );
   return {
     openTickets: openTickets?.cnt || 0,

@@ -1,6 +1,6 @@
 import { trpc } from "@/lib/trpc";
 import { readHistoryEntryState, writeHistoryEntryState } from "@/lib/backStack";
-import { summarizeSubTicketFamily } from "@shared/ticketUiRules";
+import { summarizeSubTicketFamily, TICKET_CLOSED_STATUSES } from "@shared/ticketUiRules";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -362,6 +362,7 @@ export default function GeneralTicketsList() {
                           // تمييز بصري فوري: بطاقتا "عائلة انتهت" و"عائلة قيد العمل"
                           // كانتا متطابقتين تمامًا قبل هذا — نفس شارة الحالة البنفسجية.
                           const summary = summarizeSubTicketFamily(subTickets, ticket.pendingTaskCount);
+                          const parentClosed = TICKET_CLOSED_STATUSES.has(ticket.status);
                           return (
                             <>
                               <Badge variant="secondary" className="text-[10px] gap-1">
@@ -370,9 +371,9 @@ export default function GeneralTicketsList() {
                               </Badge>
                               <Badge
                                 variant="outline"
-                                className={`text-[10px] gap-1 ${summary.allFinished ? "border-emerald-300 text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-400" : "border-purple-300 text-purple-700 bg-purple-50 dark:bg-purple-950/40 dark:text-purple-300"}`}
+                                className={`text-[10px] gap-1 ${parentClosed || summary.allFinished ? "border-emerald-300 text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-400" : "border-purple-300 text-purple-700 bg-purple-50 dark:bg-purple-950/40 dark:text-purple-300"}`}
                               >
-                                {summary.allFinished
+                                {parentClosed ? getStatusLabel(ticket.status) : summary.allFinished
                                   ? wt.familyAllFinished
                                   : wt.familyProgress.replace("{percent}", String(summary.percent)).replace("{finished}", String(summary.finished)).replace("{total}", String(summary.total))}
                               </Badge>

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TICKET_CLOSED_STATUSES } from "../../../shared/ticketUiRules";
 import { router, protectedProcedure, managerProcedure } from "../_shared/procedures";
 import * as db from "../../_core/db";
 import { computePurchaseOrderPhases } from "../../services/reports/purchaseCyclePhases";
@@ -43,7 +44,7 @@ export const reportsRouter = router({
       const month = new Date(t.createdAt).toISOString().slice(0, 7);
       if (!monthly[month]) monthly[month] = { created: 0, closed: 0 };
       monthly[month].created++;
-      if (t.status === "closed") monthly[month].closed++;
+      if (TICKET_CLOSED_STATUSES.has(t.status)) monthly[month].closed++;
     });
     return Object.entries(monthly).map(([month, data]) => ({ month, ...data })).sort((a, b) => a.month.localeCompare(b.month));
   }),
@@ -302,6 +303,7 @@ export const reportsRouter = router({
       "purchase_approved": "شراء معتمد", "partial_purchase": "شراء جزئي", "purchased": "تم الشراء",
       "received_warehouse": "استلام مستودع", "repaired": "تم الإصلاح", "verified": "تم التحقق",
       "ready_for_closure": "جاهز للإغلاق", "out_for_repair": "خارج للإصلاح", "closed": "مغلق",
+      "requester_confirmed": "تأكيد مقدم البلاغ",
     };
 
     const ticketHistories = await Promise.all(tickets.map(t => db.getTicketHistory(t.id).then(h => ({ ticketId: t.id, history: h }))));
@@ -315,14 +317,21 @@ export const reportsRouter = router({
       const assignedTo = allUsers.find(u => u.id === ticket.assignedToId)?.name || "غير مسند";
       const site = allSites.find(s => s.id === ticket.siteId)?.name || "";
 
+      const closedAt = ticket.closedAt ? new Date(ticket.closedAt) : null;
       const phases: Array<{ fromStatus: string; toStatus: string; label: string; startAt: Date; endAt: Date | null; durationHours: number | null; changedBy: string }> = [];
 
       for (let i = 0; i < sortedHistory.length; i++) {
         const entry = sortedHistory[i];
         const nextEntry = sortedHistory[i + 1];
         const startAt = new Date(entry.createdAt);
-        const endAt = nextEntry ? new Date(nextEntry.createdAt) : (ticket.closedAt ? new Date(ticket.closedAt) : null);
-        const durationHours = endAt ? msToHours(endAt.getTime() - startAt.getTime()) : null;
+        // Closure/confirmation remain history events, not timed maintenance work.
+        const isClosureEvent = TICKET_CLOSED_STATUSES.has(entry.toStatus)
+          || (closedAt !== null && startAt >= closedAt);
+        const phaseEnd = nextEntry ? new Date(nextEntry.createdAt) : closedAt;
+        const endAt = isClosureEvent || !phaseEnd ? null
+          : closedAt && phaseEnd > closedAt ? closedAt : phaseEnd;
+        const durationHours = endAt && endAt >= startAt
+          ? msToHours(endAt.getTime() - startAt.getTime()) : null;
         phases.push({
           fromStatus: entry.fromStatus || "",
           toStatus: entry.toStatus,
@@ -349,19 +358,25 @@ export const reportsRouter = router({
         createdAt: new Date(ticket.createdAt), closedAt: ticket.closedAt ? new Date(ticket.closedAt) : null,
         totalHours, totalDays, phases,
         bottleneck: maxPhase ? { phase: maxPhase.label, hours: maxPhase.durationHours } : null,
-        isClosed: ticket.status === "closed",
+        isClosed: TICKET_CLOSED_STATUSES.has(ticket.status),
       };
     });
 
     const closedTickets = result.filter(r => r.isClosed);
-    const avgTotalHours = closedTickets.length > 0
-      ? Math.round(closedTickets.reduce((s, r) => s + r.totalHours, 0) / closedTickets.length * 10) / 10
+    // Final records without a trustworthy closure time still count as closed,
+    // but their legacy per-row age must not become a completion-time sample.
+    const hasClosureTime = (row: typeof result[number]) => row.closedAt !== null
+      && Number.isFinite(row.closedAt.getTime());
+    const timedClosedTickets = closedTickets.filter(hasClosureTime);
+    const avgTotalHours = timedClosedTickets.length > 0
+      ? Math.round(timedClosedTickets.reduce((s, r) => s + r.totalHours, 0) / timedClosedTickets.length * 10) / 10
       : null;
 
-    const allPhaseLabelsSet = new Set(result.flatMap(r => r.phases.map(p => p.label)));
+    const phaseSamples = result.filter(row => !row.isClosed || hasClosureTime(row));
+    const allPhaseLabelsSet = new Set(phaseSamples.flatMap(r => r.phases.map(p => p.label)));
     const allPhaseLabels = Array.from(allPhaseLabelsSet);
     const phaseAvgs = allPhaseLabels.map(label => {
-      const durations: number[] = result.flatMap(r => r.phases.filter(p => p.label === label && p.durationHours !== null).map(p => p.durationHours as number));
+      const durations: number[] = phaseSamples.flatMap(r => r.phases.filter(p => p.label === label && p.durationHours !== null).map(p => p.durationHours as number));
       return { phase: label, avgHours: durations.length > 0 ? Math.round(durations.reduce((s: number, d: number) => s + d, 0) / durations.length * 10) / 10 : null, count: durations.length };
     }).filter(p => p.avgHours !== null).sort((a, b) => (b.avgHours || 0) - (a.avgHours || 0));
 
@@ -403,14 +418,14 @@ export const reportsRouter = router({
       .map((section: any) => {
         const sectionTickets = filteredTickets.filter((t: any) => t.sectionId === section.id);
         const sectionAssets = allAssets.filter((a: any) => a.sectionId === section.id);
-        const openTickets = sectionTickets.filter((t: any) => t.status !== "closed").length;
-        const closedTickets = sectionTickets.filter((t: any) => t.status === "closed").length;
+        const openTickets = sectionTickets.filter((t: any) => !TICKET_CLOSED_STATUSES.has(t.status)).length;
+        const closedTickets = sectionTickets.filter((t: any) => TICKET_CLOSED_STATUSES.has(t.status)).length;
         const urgentTickets = sectionTickets.filter((t: any) => t.priority === "critical" || t.priority === "high").length;
         const maintenanceCost = sectionTickets.reduce((sum: number, t: any) => {
           return sum + (parseFloat(t.estimatedCost || "0") || 0);
         }, 0);
         const avgCloseTime = (() => {
-          const closed = sectionTickets.filter((t: any) => t.status === "closed" && t.closedAt && t.createdAt);
+          const closed = sectionTickets.filter((t: any) => TICKET_CLOSED_STATUSES.has(t.status) && t.closedAt && t.createdAt);
           if (!closed.length) return null;
           const totalHours = closed.reduce((sum: number, t: any) => {
             return sum + (new Date(t.closedAt).getTime() - new Date(t.createdAt).getTime()) / (1000 * 60 * 60);
