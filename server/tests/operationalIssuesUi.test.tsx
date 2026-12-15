@@ -53,10 +53,11 @@ describe("Independent operational issue pages and existing warehouse source tabs
     const html = renderToStaticMarkup(<OperationalIssues />);
     expect(html).toContain(operationalIssueText.ar.disabled); expect(html).not.toContain(operationalIssueText.ar.save);
   });
-  it("adds the third tab and keeps both existing source selections", () => {
+  it("keeps operational issues alongside PMV2, tickets and PSCM with two panels", () => {
     state.role = "warehouse"; state.enabled = true; state.search = "?source=operational";
     const html = renderToStaticMarkup(<WarehouseRequestsPage />);
-    expect((html.match(/role="tab"/g) || []).length).toBe(5);
+    expect((html.match(/role="tab"/g) || []).length).toBe(6);
+    expect(warehouseRequestsSelection("?source=pscm").source).toBe("pscm");
     expect(html).toContain("OPR-TEST-1");
     expect(warehouseRequestsSelection("?source=tickets&ticketId=12")).toEqual({ source: "tickets", ticketId: 12 });
     expect(warehouseRequestsSelection("").source).toBe("pmv2");

@@ -90,8 +90,7 @@ describe("returns-only embeds reuse their original source panels", () => {
     expect(html).toContain("PM-101"); expect(html).not.toContain("PM-102"); expect(html).not.toContain("warehouseQueueTitle"); expect(html).not.toContain("IDENTITY-DIALOG");
     expect(fixture.queries.find(row => row.name === "waiting").options.enabled).toBe(false);
     expect(fixture.queries.find(row => row.name === "ready").options.enabled).toBe(false);
-    expect(fixture.queries.find(row => row.name === "pscmReady").options.enabled).toBe(false);
-    expect(fixture.queries.find(row => row.name === "pscmRecipients").options.enabled).toBe(false);
+    expect(fixture.queries.some(row => row.name.startsWith("pscm"))).toBe(false);
     expect(fixture.queries.find(row => row.name === "pmv2Returns").options.enabled).not.toBe(false);
     await button("confirmReturnReceipt").onClick();
     expect(fixture.pmv2Input).toEqual({ declarationActionId: 9, lotAllocations: [{ lotId: 3, quantity: 2 }] });
@@ -102,6 +101,7 @@ describe("returns-only embeds reuse their original source panels", () => {
     expect(html).toContain("warehouseQueueTitle"); expect(html).toContain("needsProcessing"); expect(html).toContain("readyForIssue");
     expect(fixture.queries.find(row => row.name === "waiting").options.enabled).toBe(true);
     expect(fixture.queries.find(row => row.name === "ready").options.enabled).toBe(true);
+    expect(fixture.queries.some(row => row.name.startsWith("pscm"))).toBe(false);
   });
   it("keeps PMV2 return details visible without quantity inputs or receipt actions in read-only mode", () => {
     fixture.mode = "pmv2"; fixture.role = "senior_management";

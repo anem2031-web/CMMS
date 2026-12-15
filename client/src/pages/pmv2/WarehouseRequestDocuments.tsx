@@ -36,7 +36,8 @@ export default function WarehouseRequestDocuments({ source }: { source: Warehous
   const list = trpc.warehouseRequestDocuments.list.useQuery({ source, search, sort, page, pageSize: 20 }, { enabled: allowed, retry: false });
   const utils = trpc.useUtils();
   const recordPrint = trpc.warehouseRequestDocuments.recordPrint.useMutation();
-  const sourceLabel = source === "pmv2" ? "PMV2" : source === "tickets" ? l("تذاكر الصيانة", "Maintenance tickets", "مرمت کے ٹکٹ") : l("الصرف التشغيلي", "Operational issues", "آپریشنل اجرا");
+  const sourceLabel = source === "pscm" ? l("مشاريع PSCM", "PSCM Projects", "PSCM پروجیکٹس")
+    : source === "pmv2" ? "PMV2" : source === "tickets" ? l("تذاكر الصيانة", "Maintenance tickets", "مرمت کے ٹکٹ") : l("الصرف التشغيلي", "Operational issues", "آپریشنل اجرا");
   const kindLabel = (kind: string) => kind === "return" ? l("سند مرتجع", "Return", "واپسی") : kind === "warehouse_issue" ? l("سند صرف مجمع", "Combined issue", "اجتماعی اجرا") : l("سند صرف", "Issue receipt", "اجرا کی رسید");
   const date = (value: string) => new Date(value).toLocaleString(language === "ar" ? "ar-SA" : language === "ur" ? "ur-PK" : "en-GB", { timeZone: "Asia/Riyadh" });
   const action = async (row: WarehouseRequestDocumentRow, mode: "details" | "view" | "download" | "print") => {

@@ -12,14 +12,13 @@ export function warehouseRequestsLink(ticketId?: number | null): string {
 export function warehouseRequestsSelection(search: string) {
   const query = new URLSearchParams(search);
   const ticketId = Number(query.get("ticketId"));
+  const source = query.get("source");
   return {
-    source:
-      query.get("source") === "operational" ? ("operational" as const) : query.get("source") === "tickets"
-        ? ("tickets" as const)
-        : ("pmv2" as const),
+    source: source === "operational" || source === "tickets" || source === "pscm"
+      ? source : ("pmv2" as const),
     ticketId:
       Number.isSafeInteger(ticketId) && ticketId > 0 ? ticketId : undefined,
-  };
+  } as const;
 }
 
 export function ticketTeamNotificationPath(

@@ -14,6 +14,14 @@ const denied = () => new TRPCError({ code: "FORBIDDEN", message: "مستندات
  * UNION removes duplicate issue/usage/context links before document pagination.
  */
 export function warehouseDocumentLinks(source: WarehouseDocumentSource): SQL {
+  if (source === "pscm") return sql`
+    SELECT d.id AS deliveryId,CONCAT_WS(' · ',p.sourceReference,p.poNumber) AS referenceNumber,
+      CONCAT_WS(' · ',m.projectName,m.taskName) AS referenceTitle
+    FROM pscm_fulfillment_issues f
+    INNER JOIN delivery_documents d ON d.id=f.deliveryDocumentId AND d.poItemId=f.purchaseOrderItemId AND d.lotId=f.lotId
+    INNER JOIN pscm_purchase_items m ON m.purchaseOrderItemId=f.purchaseOrderItemId
+    INNER JOIN purchase_order_items i ON i.id=m.purchaseOrderItemId AND i.purchaseOrderId=m.purchaseOrderId
+    INNER JOIN purchase_orders p ON p.id=i.purchaseOrderId AND p.sourceSystem='PSCM'`;
   if (source === "operational") return sql`
     SELECT x.deliveryDocumentId AS deliveryId,o.orderNumber AS referenceNumber,o.reason AS referenceTitle
     FROM operational_issue_deliveries x
@@ -84,6 +92,7 @@ export function warehouseDocumentQuery(source: WarehouseDocumentSource): SQL {
         (SELECT COUNT(DISTINCT COALESCE(NULLIF(bi.referenceType,''),'unknown'))>1 FROM warehouse_issue_batch_items bi WHERE bi.batchId=b.id)
       FROM warehouse_issue_batches b
       WHERE EXISTS (SELECT 1 FROM warehouse_issue_batch_items bi INNER JOIN deliveries d ON d.id=bi.deliveryDocumentId WHERE bi.batchId=b.id)
+        ${source === "pscm" ? sql`AND NOT EXISTS (SELECT 1 FROM warehouse_issue_batch_items bi LEFT JOIN refs r ON r.deliveryId=bi.deliveryDocumentId WHERE bi.batchId=b.id AND r.deliveryId IS NULL)` : sql``}
         AND NOT EXISTS (SELECT 1 FROM warehouse_issue_batch_items bi LEFT JOIN delivery_documents d ON d.id=bi.deliveryDocumentId WHERE bi.batchId=b.id AND d.id IS NULL)
     )`;
 }

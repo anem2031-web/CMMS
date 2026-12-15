@@ -44,6 +44,7 @@ vi.mock("../../client/src/lib/trpc", () => {
 import { MaterialRequestMeta } from "../../client/src/components/inventory/MaterialRequestMeta";
 import TicketWarehouseRequests from "../../client/src/pages/maintenance-teams/TicketWarehouseRequests";
 import Pmv2WarehouseQueue from "../../client/src/pages/pmv2/Pmv2WarehouseQueue";
+import PscmWarehouseQueue from "../../client/src/pages/pmv2/PscmWarehouseQueue";
 import { OperationalIssueQueue } from "../../client/src/pages/operational-issues/OperationalIssueQueue";
 beforeEach(() => Object.assign(state, { language: "en", section: "waiting", role: "warehouse", creator: "Original creator", sentAt: "2026-11-05 09:15:00", pscmReady: false }));
 describe("live operation searches", () => {
@@ -89,11 +90,16 @@ describe("request identity and original sending time on warehouse cards", () => 
     expect(html).toContain("Original creator"); expect(html).toContain("12:15");
     expect(html.indexOf("Original creator")).toBeLessThan(html.indexOf("<details"));
   });
-  it.each([false, true])("shows the PSCM source in the ready tab with read-only = %s", readOnly => {
+  it.each([false, true])("separates PSCM and PMV2 ready counts and cards with read-only = %s", readOnly => {
     state.section = "ready";
     state.pscmReady = true;
-    const html = renderToStaticMarkup(<Pmv2WarehouseQueue readOnly={readOnly} />);
-    for (const text of ["Material", "Acrylic paint", "City Library", "Paint reception", "MR-51", "PR-2026-0051", "LOT-22"]) {
+    const pmv2 = renderToStaticMarkup(<Pmv2WarehouseQueue readOnly={readOnly} />);
+    expect(pmv2).toContain("Original creator");
+    expect(pmv2).not.toContain("Acrylic paint");
+    const html = renderToStaticMarkup(<PscmWarehouseQueue search="" readOnly={readOnly} />);
+    expect(html).not.toContain("Original creator");
+    for (const page of [pmv2, html]) expect(page).toContain(en.workflow.pmv2.materialCount.replace("{count}", "1"));
+    for (const text of ["Acrylic paint", "City Library", "Paint reception", "MR-51", "PR-2026-0051", "LOT-22"]) {
       expect(html).toContain(text);
     }
     expect(html.includes("Warehouse recipient")).toBe(!readOnly);

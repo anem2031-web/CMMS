@@ -16,6 +16,7 @@ vi.mock("../../client/src/components/ui/button", () => ({ Button: (p: any) => { 
 vi.mock("../../client/src/components/ui/input", () => ({ Input: (p: any) => { f.inputs.push(p); return <input {...p}/>; } }));
 vi.mock("../../client/src/components/ui/dialog", () => ({ Dialog: ({ open, children }: any) => open ? <section>{children}</section> : null, DialogContent: (p: any) => <div>{p.children}</div>, DialogHeader: (p: any) => <div>{p.children}</div>, DialogTitle: (p: any) => <h2>{p.children}</h2> }));
 vi.mock("../../client/src/pages/pmv2/Pmv2WarehouseQueue", () => ({ default: (p: any) => { f.mounted.push("pmv2"); f.operationTerms.push(p.search); return <p>PMV2 operations</p>; } }));
+vi.mock("../../client/src/pages/pmv2/PscmWarehouseQueue", () => ({ default: (p: any) => { f.mounted.push("pscm"); f.operationTerms.push(p.search); return <p>PSCM operations {p.readOnly ? "read-only" : "issue"}</p>; } }));
 vi.mock("../../client/src/pages/maintenance-teams/TicketWarehouseRequests", () => ({ default: (p: any) => { f.mounted.push("tickets"); f.operationTerms.push(p.search); return <p>Ticket operations {p.ticketId}</p>; } }));
 vi.mock("../../client/src/pages/operational-issues/OperationalWarehouseRequests", () => ({ default: (p: any) => { f.mounted.push("operational"); f.operationTerms.push(p.search); return <p>Operational operations</p>; } }));
 vi.mock("../../client/src/lib/exportHtmlToPdf", () => ({ downloadDocumentAsPdf: f.download }));
@@ -30,14 +31,14 @@ const render = (element = <WarehouseRequestsPage/>) => { f.cursor = 0; f.inputs 
 beforeEach(() => { f.search = ""; f.role = "warehouse"; f.language = "ar"; f.cells = []; f.query = []; f.mounted = []; f.operationTerms = []; vi.clearAllMocks(); f.rows = [{ id: 100, kind: "delivery", number: "DLV-100", createdAt: "2026-11-07", referenceNumber: "OPR-672", referenceTitle: "إنارة الموقع", itemName: "مصباح", quantity: 2, unit: "حبة", itemCount: 1, recipientName: "المستلم", issuerName: "المصدر", warehouseName: "المخزن", lotCode: "LOT-1", source: "operational" }]; f.detail.mockResolvedValue({ row: f.rows[0], document: { deliveryNumber: "DLV-100", itemName: "مصباح", quantity: 2, deliveredToName: "المستلم", deliveredByName: "المصدر", createdAt: "2026-11-07", poItemId: 0 } }); });
 afterEach(() => vi.unstubAllGlobals());
 describe("warehouse source operations and existing document panels", () => {
-  it.each(["pmv2", "tickets", "operational"])("defaults %s to the unchanged operations and mounts documents only when selected", source => {
+  it.each(["pmv2", "tickets", "operational", "pscm"])("defaults %s to operations and mounts documents only when selected", source => {
     f.search = `?source=${source}&ticketId=12`;
     const html = render(); expect(html).toContain("العمليات"); expect(html).toContain("المستندات");
     expect(f.mounted).toEqual([source]); expect(f.query).toHaveLength(0);
     f.search += "&panel=documents"; f.mounted = []; render();
     expect(f.mounted).toHaveLength(0); expect(f.query[0].input).toMatchObject({ source, sort: "newest", page: 1 });
   });
-  it.each(["pmv2", "tickets", "operational"])("passes live partial search into %s operations", source => {
+  it.each(["pmv2", "tickets", "operational", "pscm"])("passes live partial search into %s operations", source => {
     f.search = `?source=${source}`;
     expect(render()).toContain("البحث في العمليات");
     f.inputs.find(p => p.id === "warehouse-operations-search").onChange({target:{value:"MT-12"}});
@@ -46,6 +47,18 @@ describe("warehouse source operations and existing document panels", () => {
     f.search += "&panel=documents";
     render();
     expect(f.inputs.find(p => p.id === "warehouse-operations-search")).toBeUndefined();
+  });
+  it("routes to separate PSCM operations and documents, preserving senior read-only mode", () => {
+    expect(render()).toContain("مشاريع PSCM");
+    f.tabs[0].onValueChange("pscm");
+    expect(f.nav).toHaveBeenLastCalledWith("/scheduled-maintenance/warehouse-requests?source=pscm");
+    f.search = "?source=pscm"; f.role = "senior_management";
+    expect(render()).toContain("PSCM operations read-only");
+    f.tabs[1].onValueChange("documents");
+    expect(f.nav).toHaveBeenLastCalledWith("/scheduled-maintenance/warehouse-requests?source=pscm&panel=documents");
+    f.search += "&panel=documents";
+    expect(render()).toContain("مشاريع PSCM");
+    expect(f.query[0].input.source).toBe("pscm");
   });
   it("preserves a ticket deep link when opening documents and clears documents on a source change", () => {
     f.search = "?source=tickets&ticketId=12"; render();

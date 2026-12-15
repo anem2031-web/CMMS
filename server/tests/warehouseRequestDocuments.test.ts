@@ -11,13 +11,14 @@ let f: ReturnType<typeof purchaseSpecificationsDatabase>;
 let service: ReturnType<typeof createWarehouseRequestDocumentService>;
 const actor = { id: 1, role: "warehouse", isActive: 1 };
 const readDocument = vi.fn(), incrementPrint = vi.fn();
-const page = (source: "tickets" | "pmv2" | "operational", extra = {}) => service.page(actor, { source, search: "", sort: "newest", page: 1, pageSize: 20, ...extra });
+const page = (source: "tickets" | "pmv2" | "operational" | "pscm", extra = {}) => service.page(actor, { source, search: "", sort: "newest", page: 1, pageSize: 20, ...extra });
 beforeEach(() => {
   f = purchaseSpecificationsDatabase();
   for (const table of [schema.deliveryDocuments, schema.returnDocuments, schema.materialExecutionCostContexts,
     schema.pmv2Tasks, schema.pmv2TaskItems, schema.pmv2ItemActions, schema.pmv2MaterialUsages,
     schema.pmv2MaterialRequests, schema.pmv2MaterialRequestItems,
-    schema.warehouseIssueBatches, schema.warehouseIssueBatchItems, schema.tickets]) {
+    schema.warehouseIssueBatches, schema.warehouseIssueBatchItems, schema.tickets,
+    schema.pscmPurchaseItems, schema.pscmFulfillmentIssues]) {
     const name = getTableName(table), existing = f.memory.prepare(`PRAGMA table_info(${name})`).all() as any[];
     const columns = Object.values(getTableColumns(table)) as any[];
     const definition = (c: any) => `\`${c.name}\` ${c.name === "id" ? "INTEGER PRIMARY KEY" : c.dataType === "number" ? "NUMERIC" : "TEXT"}`;
@@ -26,6 +27,8 @@ beforeEach(() => {
   }
   f.memory.exec(`
     ALTER TABLE warehouse_returns ADD COLUMN sourceDeliveryDocumentId INTEGER;
+    ALTER TABLE purchase_orders ADD COLUMN sourceSystem TEXT;
+    ALTER TABLE purchase_orders ADD COLUMN sourceReference TEXT;
     CREATE TABLE operational_issue_orders(id INTEGER PRIMARY KEY,orderNumber TEXT,reason TEXT);
     CREATE TABLE operational_issue_items(id INTEGER PRIMARY KEY,orderId INTEGER);
     CREATE TABLE operational_issue_deliveries(id INTEGER PRIMARY KEY,orderItemId INTEGER,deliveryDocumentId INTEGER);
@@ -40,6 +43,11 @@ beforeEach(() => {
   f.insert("warehouses", { id: 1, nameAr: "المخزن الرئيسي" });
   f.insert("inventory", { id: 1, warehouseId: 1 });
   f.insert("inventory_lots", { id: 1, lotCode: "LOT-1" });
+  f.insert("purchase_orders", { id: 8, sourceSystem: "PSCM", sourceReference: "MR-008", poNumber: "PR-080", status: "closed" });
+  f.insert("purchase_order_items", { id: 81, purchaseOrderId: 8 });
+  f.insert("pscm_purchase_items", { purchaseOrderItemId: 81, purchaseOrderId: 8, projectId: 8, taskId: 12, projectName: "Project A", taskName: "Paint ceiling" });
+  f.insert("delivery_documents", { id: 800, poItemId: 81, lotId: 1, deliveryNumber: "DLV-800", itemName: "Paint", createdAt: "2026-11-08" });
+  f.insert("pscm_fulfillment_issues", { operationKey: "op-1", purchaseOrderItemId: 81, deliveryDocumentId: 800, lotId: 1 });
   for (const id of [100, 200, 300, 400, 500]) f.insert("delivery_documents", { id, deliveryNumber: `DLV-${id}`, inventoryId: 1, lotId: 1, inventoryTransactionId: id, itemName: "مصباح", quantity: 2, unit: "حبة", deliveredByName: "أمين", deliveredToName: "فني", createdAt: `2026-11-0${id / 100} 10:00:00` });
   f.insert("operational_issue_orders", { id: 1, orderNumber: "OPR-672", reason: "تشغيل الموقع" });
   f.insert("operational_issue_items", { id: 1, orderId: 1 });
@@ -68,6 +76,36 @@ beforeEach(() => {
 afterEach(() => f.close());
 
 describe("existing warehouse documents grouped by actual issue source", () => {
+  it("matches PSCM task issues and their returns through confirmed links, not names or unrelated batches", async () => {
+    f.insert("warehouse_returns", { id: 8, sourceDeliveryDocumentId: 800 });
+    f.insert("return_documents", { id: 8, returnId: 8, returnNumber: "RTN-8", createdAt: "2026-11-09" });
+    f.insert("warehouse_issue_batch_items", { id: 3, batchId: 7, deliveryDocumentId: 800, referenceType: "pscm" });
+    for (const search of ["MR-008", "PR-080", "Project A", "Paint ceiling"]) {
+      const result = await page("pscm", { search });
+      expect(result.rows.map(row => row.number)).toEqual(["RTN-8", "DLV-800"]);
+    }
+    const selection = { source: "pscm" as const, kind: "delivery" as const, id: 800 };
+    await expect(service.detail(actor, { ...selection, id: 300 })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(service.detail(actor, { ...selection, source: "pmv2" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    f.memory.exec("UPDATE delivery_documents SET poItemId=99 WHERE id=800");
+    expect((await page("pscm")).total).toBe(0);
+    f.memory.exec("UPDATE delivery_documents SET poItemId=81 WHERE id=800; UPDATE purchase_orders SET sourceSystem=NULL");
+    expect((await page("pscm")).total).toBe(0);
+    f.memory.exec("UPDATE purchase_orders SET sourceSystem='PSCM'; DELETE FROM pscm_purchase_items");
+    await expect(service.recordPrint(actor, selection)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(incrementPrint).not.toHaveBeenCalled();
+  });
+  it("keeps PSCM query count constant across many partial deliveries, then rechecks the parent", async () => {
+    for (let id = 1000; id < 1501; id++) {
+      f.insert("delivery_documents", { id, poItemId: 81, lotId: 1, deliveryNumber: "DLV-" + id, createdAt: "2026-11-09" });
+      f.insert("pscm_fulfillment_issues", { operationKey: String(id), purchaseOrderItemId: 81, deliveryDocumentId: id, lotId: 1 });
+    }
+    f.queries.length = 0;
+    expect(await page("pscm", { pageSize: 50 })).toMatchObject({ total: 502, rows: expect.any(Array) });
+    expect(f.queries).toHaveLength(3);
+    f.memory.exec("DELETE FROM purchase_order_items WHERE id=81");
+    expect((await page("pscm")).total).toBe(0);
+  });
   it("deduplicates modern, action and usage references and keeps source lists independent", async () => {
     expect((await page("operational")).rows.map(x => x.number)).toEqual(["RTN-6", "DLV-100"]);
     expect((await page("tickets")).rows.map(x => x.number)).toEqual(["WIS-7", "DLV-200"]);
@@ -124,7 +162,7 @@ describe("existing warehouse documents grouped by actual issue source", () => {
   it("gives senior management source-scoped reads with bounded list queries and fresh download authorization", async () => {
     f.memory.exec("UPDATE users SET role='senior_management' WHERE id=1");
     const senior = { ...actor, role: "senior_management" };
-    for (const [source, expected] of [["operational", "DLV-100"], ["tickets", "DLV-200"], ["pmv2", "DLV-300"]] as const) {
+    for (const [source, expected] of [["operational", "DLV-100"], ["tickets", "DLV-200"], ["pmv2", "DLV-300"], ["pscm", "DLV-800"]] as const) {
       f.queries.length = 0;
       const result = await service.page(senior, { source, search: "", sort: "newest", page: 1, pageSize: 20 });
       expect(result.rows.map(row => row.number)).toContain(expected);
@@ -144,6 +182,18 @@ describe("existing warehouse documents grouped by actual issue source", () => {
     const api = router({ warehouseRequestDocuments: createWarehouseRequestDocumentsRouter(service) });
     const caller = api.createCaller({ user: { ...actor, role }, req: {}, res: {} } as any);
     const input = { source: "operational" as const, search: "", sort: "newest" as const, page: 1, pageSize: 20 };
+    const projectList = { ...input, source: "pscm" as const };
+    const selection = { source: "pscm" as const, kind: "delivery" as const, id: 800 };
+    if (["warehouse", "owner", "admin", "senior_management"].includes(role)) {
+      await expect(caller.warehouseRequestDocuments.list(projectList)).resolves.toMatchObject({ total: 1 });
+      await expect(caller.warehouseRequestDocuments.detail(selection)).resolves.toMatchObject({ row: { number: "DLV-800" } });
+      if (role !== "senior_management") await caller.warehouseRequestDocuments.recordPrint(selection);
+      else await expect(caller.warehouseRequestDocuments.recordPrint(selection)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    } else {
+      await expect(caller.warehouseRequestDocuments.list(projectList)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(caller.warehouseRequestDocuments.detail(selection)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      await expect(caller.warehouseRequestDocuments.recordPrint(selection)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
     if (["warehouse", "owner", "admin"].includes(role)) {
       await expect(caller.warehouseRequestDocuments.list(input)).resolves.toMatchObject({ total: 2 });
       await expect(caller.warehouseRequestDocuments.detail({ source: "operational", kind: "delivery", id: 100 })).resolves.toMatchObject({ row: { number: "DLV-100" } });

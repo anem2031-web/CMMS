@@ -9,6 +9,7 @@ import {
   warehouseRequestsSelection,
 } from "@shared/maintenance-team-tickets/warehouse-navigation";
 import Pmv2WarehouseQueue from "./Pmv2WarehouseQueue";
+import PscmWarehouseQueue from "./PscmWarehouseQueue";
 import TicketWarehouseRequests from "../maintenance-teams/TicketWarehouseRequests";
 import OperationalWarehouseRequests from "../operational-issues/OperationalWarehouseRequests";
 import { operationalIssueText } from "@/i18n/operationalIssues";
@@ -38,7 +39,9 @@ export default function WarehouseRequestsPage() {
       <div className="mb-4 space-y-1">
         <label htmlFor="warehouse-operations-search" className="text-sm font-medium">{language === "ar" ? "البحث في العمليات" : language === "ur" ? "کارروائیوں میں تلاش" : "Search operations"}</label>
         <Input id="warehouse-operations-search" type="search" maxLength={200} value={term} onChange={event => setOperationSearch(old => ({ ...old, [source]: event.target.value }))}
-          placeholder={language === "ar" ? "ابحث برقم الطلب أو البلاغ أو المهمة أو اسم الصنف أو الشخص…" : language === "ur" ? "نمبر، مواد یا نام سے تلاش کریں…" : "Search by request, ticket, task, item or person…"} />
+          placeholder={source === "pscm"
+            ? (language === "ar" ? "ابحث بالمشروع أو المهمة أو الصنف أو رقم الاحتياج أو الشراء أو الدفعة…" : language === "ur" ? "پروجیکٹ، کام، آئٹم، درخواست، خریداری یا لاٹ سے تلاش کریں…" : "Search project, task, item, requisition, purchase order or lot…")
+            : language === "ar" ? "ابحث برقم الطلب أو البلاغ أو المهمة أو اسم الصنف أو الشخص…" : language === "ur" ? "نمبر، مواد یا نام سے تلاش کریں…" : "Search by request, ticket, task, item or person…"} />
       </div>
       {operations}
     </>}</TabsContent>
@@ -51,13 +54,14 @@ export default function WarehouseRequestsPage() {
       className="space-y-4"
       onValueChange={value =>
         navigate(
-          value === "operational" ? `${WAREHOUSE_REQUESTS_PATH}?source=operational` : value === "tickets"
+          value === "operational" || value === "pscm" ? `${WAREHOUSE_REQUESTS_PATH}?source=${value}` : value === "tickets"
             ? warehouseRequestsLink()
             : WAREHOUSE_REQUESTS_PATH
         )
       }
     >
       <TabsList
+        className="h-auto max-w-full flex-wrap gap-1"
         aria-label={
           language === "ar"
             ? "مصدر طلبات المستودع"
@@ -75,11 +79,15 @@ export default function WarehouseRequestsPage() {
               : "Maintenance Tickets"}
         </TabsTrigger>
         <TabsTrigger value="operational">{operationalIssueText[language].title}</TabsTrigger>
+        <TabsTrigger value="pscm">{language === "ar" ? "مشاريع PSCM" : language === "ur" ? "PSCM پروجیکٹس" : "PSCM Projects"}</TabsTrigger>
       </TabsList>
       <TabsContent value="pmv2">
         {source === "pmv2" && sourceTabs(<Pmv2WarehouseQueue readOnly={readOnly} search={term} />)}
       </TabsContent>
-      <TabsContent value="operational">{source === "operational" && sourceTabs(<OperationalWarehouseRequests search={term} />)}</TabsContent>
+      <TabsContent value="operational">{source === "operational" && sourceTabs(<OperationalWarehouseRequests search={term} queueView />)}</TabsContent>
+      <TabsContent value="pscm">
+        {source === "pscm" && sourceTabs(<PscmWarehouseQueue key={term} readOnly={readOnly} search={term} />)}
+      </TabsContent>
       <TabsContent value="tickets">
         {source === "tickets" && (
           sourceTabs(<TicketWarehouseRequests ticketId={ticketId} search={term} />)

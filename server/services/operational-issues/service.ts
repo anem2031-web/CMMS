@@ -11,6 +11,9 @@ import { dispatchContext } from "../../../shared/operational-dispatch";
 import { addOperationalPurchaseDraft, loadOperationalStock, operationalPurchaseLinks, operationalPurchaseReady, type OperationalPurchasePorts } from "./stock-procurement";
 import { applyOperationalReplacementStock, assertOperationalReplacementIdentity, loadOperationalReplacements, replacementStockLines } from "./replacement";
 
+import { readOperationalQueue } from "./queue-read";
+import type { OperationalQueueInput } from "../../../shared/operational-queue";
+
 export interface OperationalPorts {
   database(): Promise<any>;
   issue(tx: any, input: any): Promise<any>;
@@ -43,6 +46,10 @@ export class OperationalIssueService {
       WHERE ${["warehouse", "owner", "admin", "observer", "senior_management"].includes(actor.role) ? sql`1=1` : sql`o.createdById=${actor.id}`}
       ${search.trim() ? sql`AND (o.orderNumber LIKE ${term} ESCAPE '!' OR o.reason LIKE ${term} ESCAPE '!' OR u.name LIKE ${term} ESCAPE '!' OR c.name LIKE ${term} ESCAPE '!' OR s.name LIKE ${term} ESCAPE '!' OR x.name LIKE ${term} ESCAPE '!' OR EXISTS (SELECT 1 FROM operational_issue_items item WHERE item.orderId=o.id AND item.itemName LIKE ${term} ESCAPE '!'))` : sql``}
       ORDER BY o.id DESC LIMIT 500`) as OperationalOrder[];
+  }
+  async page(actor: OperationalActor, input: OperationalQueueInput) {
+    this.actor(actor, "read");
+    return readOperationalQueue(await this.ports.database(), actor, input);
   }
   async detail(actor: OperationalActor, id: number) {
     this.actor(actor, "read");
