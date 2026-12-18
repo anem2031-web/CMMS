@@ -41,6 +41,7 @@ import { ExportButton } from "@/components/common/ExportButton";
 import { PurchaseCardList } from "@/components/purchase/PurchaseCardList";
 import { PurchaseBatchCard } from "@/components/purchase/PurchaseBatchCard";
 import { PurchaseOrderSourceReference } from "@/components/purchase/PurchaseOrderSourceReference";
+import { PscmPurchasePhoto } from "@/components/purchase/PscmPurchasePhoto";
 import { Boxes } from "lucide-react";
 import { localizeApiError } from "@/i18n/apiError";
 import { getLocalizedCatalogUnitName } from "@/i18n/catalogMasterData";
@@ -1150,6 +1151,7 @@ export default function PurchaseOrders() {
                 <CardContent className="py-3 flex flex-col items-stretch justify-between gap-4 lg:flex-row lg:items-center lg:flex-wrap">
                   <div className="min-w-0 w-full lg:w-auto lg:flex-1">
                     <div className="flex flex-wrap items-center gap-2">
+                      {item.photoUrl && <PscmPurchasePhoto item={item} name={getLocalizedItemField(item, "itemName", language) || item.itemName || t.workflow.purchase.unnamedItem} />}
                       <span className="font-medium text-sm break-words">{getLocalizedItemField(item, "itemName", language) || item.itemName || t.workflow.purchase.unnamedItem}</span>
                       {item.emergencyPurchase && <Badge variant="destructive">{pricingBundleText[language].emergency}</Badge>}
                     </div>

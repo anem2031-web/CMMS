@@ -52,7 +52,8 @@ type SpecificationRow = {
 
 const usableInPscm = sql`i.code REGEXP '[^[:space:]]' AND i.unit REGEXP '[^[:space:]]'
   AND (i.nameAr REGEXP '[^[:space:]]' OR i.nameEn REGEXP '[^[:space:]]' OR i.nameUr REGEXP '[^[:space:]]')`;
-const catalogImage = sql`a.entityType='catalog_item' AND a.fileKey LIKE 'cmms/%' AND (
+// Shared by the catalog feed and approved PSCM imports. The attachment alias is a.
+export const catalogImage = sql`a.entityType='catalog_item' AND a.fileKey LIKE 'cmms/%' AND (
   LOWER(a.mimeType) IN ('image/jpeg','image/png','image/webp','image/gif','image/bmp','image/tiff') OR
   LOWER(a.fileName) REGEXP '[.](jpe?g|png|webp|gif|bmp|tiff?)$'
 )`;

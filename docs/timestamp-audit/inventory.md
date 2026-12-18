@@ -527,57 +527,57 @@
 | `purchaseOrders.approveManagement` | mutation | مشروط | معاملة | [approvals.router.ts:627](../../server/routers/purchase/approvals.router.ts#L627) | [تدقيق 662](../../server/routers/purchase/approvals.router.ts#L662) |
 | `purchaseOrders.reject` | mutation | مشروط | معاملة | [approvals.router.ts:787](../../server/routers/purchase/approvals.router.ts#L787) | — |
 | `purchaseOrders.reviewItems` | mutation | مشروط | معاملة | [approvals.router.ts:830](../../server/routers/purchase/approvals.router.ts#L830) | [تدقيق 893](../../server/routers/purchase/approvals.router.ts#L893) |
-| `purchaseOrders.documentPermission` | query | قراءة | استعراض | [purchase-orders.router.ts:1073](../../server/routers/purchase/purchase-orders.router.ts#L1073) | — |
-| `purchaseOrders.cancelItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1076](../../server/routers/purchase/purchase-orders.router.ts#L1076) | [تدقيق 1139](../../server/routers/purchase/purchase-orders.router.ts#L1139) |
-| `purchaseOrders.close` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1143](../../server/routers/purchase/purchase-orders.router.ts#L1143) | [تدقيق 1195](../../server/routers/purchase/purchase-orders.router.ts#L1195) |
-| `purchaseOrders.confirmDeliveryToRequester` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1199](../../server/routers/purchase/purchase-orders.router.ts#L1199) | [تدقيق 1289](../../server/routers/purchase/purchase-orders.router.ts#L1289) |
-| `purchaseOrders.incrementPrintCount` | mutation | مشروط | وثيقة | [purchase-orders.router.ts:1309](../../server/routers/purchase/purchase-orders.router.ts#L1309) | — |
-| `purchaseOrders.confirmDeliveryToWarehouse` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1319](../../server/routers/purchase/purchase-orders.router.ts#L1319) | [تدقيق 1363](../../server/routers/purchase/purchase-orders.router.ts#L1363) |
-| `purchaseOrders.cancelItemPurchase` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1368](../../server/routers/purchase/purchase-orders.router.ts#L1368) | [تدقيق 1460](../../server/routers/purchase/purchase-orders.router.ts#L1460) |
-| `purchaseOrders.confirmItemPurchase` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1471](../../server/routers/purchase/purchase-orders.router.ts#L1471) | [حالة 1561](../../server/routers/purchase/purchase-orders.router.ts#L1561)، [تدقيق 1606](../../server/routers/purchase/purchase-orders.router.ts#L1606) |
-| `purchaseOrders.saveDraft` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1611](../../server/routers/purchase/purchase-orders.router.ts#L1611) | [تدقيق 1678](../../server/routers/purchase/purchase-orders.router.ts#L1678) |
-| `purchaseOrders.submitDraft` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1682](../../server/routers/purchase/purchase-orders.router.ts#L1682) | [تدقيق 1755](../../server/routers/purchase/purchase-orders.router.ts#L1755) |
-| `purchaseOrders.updateDraft` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1765](../../server/routers/purchase/purchase-orders.router.ts#L1765) | [تدقيق 1857](../../server/routers/purchase/purchase-orders.router.ts#L1857) |
-| `purchaseOrders.create` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1867](../../server/routers/purchase/purchase-orders.router.ts#L1867) | [تدقيق 2053](../../server/routers/purchase/purchase-orders.router.ts#L2053) |
-| `purchaseOrders.delete` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2057](../../server/routers/purchase/purchase-orders.router.ts#L2057) | [تدقيق 2087](../../server/routers/purchase/purchase-orders.router.ts#L2087) |
-| `purchaseOrders.deleteItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2105](../../server/routers/purchase/purchase-orders.router.ts#L2105) | [تدقيق 2143](../../server/routers/purchase/purchase-orders.router.ts#L2143) |
-| `purchaseOrders.editItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2155](../../server/routers/purchase/purchase-orders.router.ts#L2155) | [تدقيق 2250](../../server/routers/purchase/purchase-orders.router.ts#L2250) |
-| `purchaseOrders.editAndResubmitReturnedItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2270](../../server/routers/purchase/purchase-orders.router.ts#L2270) | [تدقيق 2417](../../server/routers/purchase/purchase-orders.router.ts#L2417) |
-| `purchaseOrders.requestDelegateChange` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2439](../../server/routers/purchase/purchase-orders.router.ts#L2439) | — |
-| `purchaseOrders.resolveDelegateChange` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2468](../../server/routers/purchase/purchase-orders.router.ts#L2468) | [تدقيق 2528](../../server/routers/purchase/purchase-orders.router.ts#L2528) |
-| `purchaseOrders.estimateCost` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2550](../../server/routers/purchase/purchase-orders.router.ts#L2550) | — |
-| `purchaseOrders.submitPricedBatch` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2620](../../server/routers/purchase/purchase-orders.router.ts#L2620) | — |
-| `purchaseOrders.listPricingBatches` | query | قراءة | استعراض | [purchase-orders.router.ts:2643](../../server/routers/purchase/purchase-orders.router.ts#L2643) | — |
-| `purchaseOrders.actionableForMe` | query | قراءة | استعراض | [purchase-orders.router.ts:2684](../../server/routers/purchase/purchase-orders.router.ts#L2684) | — |
-| `purchaseOrders.linkedReadOnly` | query | قراءة | استعراض | [purchase-orders.router.ts:2706](../../server/routers/purchase/purchase-orders.router.ts#L2706) | — |
-| `purchaseOrders.getById` | query | قراءة | استعراض | [purchase-orders.router.ts:2715](../../server/routers/purchase/purchase-orders.router.ts#L2715) | — |
-| `purchaseOrders.list` | query | قراءة | استعراض | [purchase-orders.router.ts:2744](../../server/routers/purchase/purchase-orders.router.ts#L2744) | — |
-| `purchaseOrders.completedItems` | query | قراءة | استعراض | [purchase-orders.router.ts:2795](../../server/routers/purchase/purchase-orders.router.ts#L2795) | — |
-| `purchaseOrders.delegateAssignmentOptions` | query | قراءة | استعراض | [purchase-orders.router.ts:2797](../../server/routers/purchase/purchase-orders.router.ts#L2797) | — |
-| `purchaseOrders.assignOwnDelegateItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2804](../../server/routers/purchase/purchase-orders.router.ts#L2804) | — |
-| `purchaseOrders.myItems` | query | قراءة | استعراض | [purchase-orders.router.ts:2813](../../server/routers/purchase/purchase-orders.router.ts#L2813) | — |
-| `purchaseOrders.myRequestedItems` | query | قراءة | استعراض | [purchase-orders.router.ts:2828](../../server/routers/purchase/purchase-orders.router.ts#L2828) | — |
-| `purchaseOrders.supplyTracking` | query | قراءة | استعراض | [purchase-orders.router.ts:2839](../../server/routers/purchase/purchase-orders.router.ts#L2839) | — |
-| `purchaseOrders.itemHistory` | query | قراءة | استعراض | [purchase-orders.router.ts:2856](../../server/routers/purchase/purchase-orders.router.ts#L2856) | — |
-| `purchaseOrders.actionableItemsForMe` | query | قراءة | استعراض | [purchase-orders.router.ts:2876](../../server/routers/purchase/purchase-orders.router.ts#L2876) | — |
-| `purchaseOrders.pendingEstimateItems` | query | قراءة | استعراض | [purchase-orders.router.ts:2904](../../server/routers/purchase/purchase-orders.router.ts#L2904) | — |
-| `purchaseOrders.pendingDeliveryItems` | query | قراءة | استعراض | [purchase-orders.router.ts:2950](../../server/routers/purchase/purchase-orders.router.ts#L2950) | — |
-| `purchaseOrders.inventoryReadyForDelivery` | query | قراءة | استعراض | [purchase-orders.router.ts:2973](../../server/routers/purchase/purchase-orders.router.ts#L2973) | — |
-| `purchaseOrders.legacyTicketMaterials` | query | قراءة | استعراض | [purchase-orders.router.ts:3082](../../server/routers/purchase/purchase-orders.router.ts#L3082) | — |
-| `purchaseOrders.issueLegacyTicketMaterial` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3084](../../server/routers/purchase/purchase-orders.router.ts#L3084) | — |
-| `purchaseOrders.deliverInventoryItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3087](../../server/routers/purchase/purchase-orders.router.ts#L3087) | — |
-| `purchaseOrders.deliverInventoryBook` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3089](../../server/routers/purchase/purchase-orders.router.ts#L3089) | — |
-| `purchaseOrders.pendingPurchaseItems` | query | قراءة | استعراض | [purchase-orders.router.ts:3091](../../server/routers/purchase/purchase-orders.router.ts#L3091) | — |
-| `purchaseOrders.pendingWarehouseItems` | query | قراءة | استعراض | [purchase-orders.router.ts:3108](../../server/routers/purchase/purchase-orders.router.ts#L3108) | — |
-| `purchaseOrders.requestRevision` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3117](../../server/routers/purchase/purchase-orders.router.ts#L3117) | [تدقيق 3166](../../server/routers/purchase/purchase-orders.router.ts#L3166) |
-| `purchaseOrders.requestItemRevision` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3170](../../server/routers/purchase/purchase-orders.router.ts#L3170) | [تدقيق 3241](../../server/routers/purchase/purchase-orders.router.ts#L3241) |
-| `purchaseOrders.resubmit` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3272](../../server/routers/purchase/purchase-orders.router.ts#L3272) | [تدقيق 3296](../../server/routers/purchase/purchase-orders.router.ts#L3296) |
-| `purchaseOrders.resubmitCancelledPurchase` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3300](../../server/routers/purchase/purchase-orders.router.ts#L3300) | [تدقيق 3362](../../server/routers/purchase/purchase-orders.router.ts#L3362) |
-| `purchaseOrders.finalizeCancelledItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3373](../../server/routers/purchase/purchase-orders.router.ts#L3373) | [تدقيق 3449](../../server/routers/purchase/purchase-orders.router.ts#L3449) |
-| `purchaseOrders.resubmitItemRevision` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3462](../../server/routers/purchase/purchase-orders.router.ts#L3462) | [تدقيق 3532](../../server/routers/purchase/purchase-orders.router.ts#L3532) |
-| `purchaseOrders.update` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3543](../../server/routers/purchase/purchase-orders.router.ts#L3543) | [تدقيق 3560](../../server/routers/purchase/purchase-orders.router.ts#L3560) |
-| `purchaseOrders.searchItemNames` | query | قراءة | استعراض | [purchase-orders.router.ts:3572](../../server/routers/purchase/purchase-orders.router.ts#L3572) | — |
-| `purchaseOrders.trackItem` | query | قراءة | استعراض | [purchase-orders.router.ts:3579](../../server/routers/purchase/purchase-orders.router.ts#L3579) | — |
+| `purchaseOrders.documentPermission` | query | قراءة | استعراض | [purchase-orders.router.ts:1074](../../server/routers/purchase/purchase-orders.router.ts#L1074) | — |
+| `purchaseOrders.cancelItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1077](../../server/routers/purchase/purchase-orders.router.ts#L1077) | [تدقيق 1140](../../server/routers/purchase/purchase-orders.router.ts#L1140) |
+| `purchaseOrders.close` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1144](../../server/routers/purchase/purchase-orders.router.ts#L1144) | [تدقيق 1196](../../server/routers/purchase/purchase-orders.router.ts#L1196) |
+| `purchaseOrders.confirmDeliveryToRequester` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1200](../../server/routers/purchase/purchase-orders.router.ts#L1200) | [تدقيق 1290](../../server/routers/purchase/purchase-orders.router.ts#L1290) |
+| `purchaseOrders.incrementPrintCount` | mutation | مشروط | وثيقة | [purchase-orders.router.ts:1310](../../server/routers/purchase/purchase-orders.router.ts#L1310) | — |
+| `purchaseOrders.confirmDeliveryToWarehouse` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1320](../../server/routers/purchase/purchase-orders.router.ts#L1320) | [تدقيق 1364](../../server/routers/purchase/purchase-orders.router.ts#L1364) |
+| `purchaseOrders.cancelItemPurchase` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1369](../../server/routers/purchase/purchase-orders.router.ts#L1369) | [تدقيق 1461](../../server/routers/purchase/purchase-orders.router.ts#L1461) |
+| `purchaseOrders.confirmItemPurchase` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1472](../../server/routers/purchase/purchase-orders.router.ts#L1472) | [حالة 1562](../../server/routers/purchase/purchase-orders.router.ts#L1562)، [تدقيق 1607](../../server/routers/purchase/purchase-orders.router.ts#L1607) |
+| `purchaseOrders.saveDraft` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1612](../../server/routers/purchase/purchase-orders.router.ts#L1612) | [تدقيق 1679](../../server/routers/purchase/purchase-orders.router.ts#L1679) |
+| `purchaseOrders.submitDraft` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1683](../../server/routers/purchase/purchase-orders.router.ts#L1683) | [تدقيق 1756](../../server/routers/purchase/purchase-orders.router.ts#L1756) |
+| `purchaseOrders.updateDraft` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1766](../../server/routers/purchase/purchase-orders.router.ts#L1766) | [تدقيق 1858](../../server/routers/purchase/purchase-orders.router.ts#L1858) |
+| `purchaseOrders.create` | mutation | مشروط | معاملة | [purchase-orders.router.ts:1868](../../server/routers/purchase/purchase-orders.router.ts#L1868) | [تدقيق 2054](../../server/routers/purchase/purchase-orders.router.ts#L2054) |
+| `purchaseOrders.delete` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2058](../../server/routers/purchase/purchase-orders.router.ts#L2058) | [تدقيق 2088](../../server/routers/purchase/purchase-orders.router.ts#L2088) |
+| `purchaseOrders.deleteItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2106](../../server/routers/purchase/purchase-orders.router.ts#L2106) | [تدقيق 2144](../../server/routers/purchase/purchase-orders.router.ts#L2144) |
+| `purchaseOrders.editItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2156](../../server/routers/purchase/purchase-orders.router.ts#L2156) | [تدقيق 2251](../../server/routers/purchase/purchase-orders.router.ts#L2251) |
+| `purchaseOrders.editAndResubmitReturnedItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2271](../../server/routers/purchase/purchase-orders.router.ts#L2271) | [تدقيق 2418](../../server/routers/purchase/purchase-orders.router.ts#L2418) |
+| `purchaseOrders.requestDelegateChange` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2440](../../server/routers/purchase/purchase-orders.router.ts#L2440) | — |
+| `purchaseOrders.resolveDelegateChange` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2469](../../server/routers/purchase/purchase-orders.router.ts#L2469) | [تدقيق 2529](../../server/routers/purchase/purchase-orders.router.ts#L2529) |
+| `purchaseOrders.estimateCost` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2551](../../server/routers/purchase/purchase-orders.router.ts#L2551) | — |
+| `purchaseOrders.submitPricedBatch` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2621](../../server/routers/purchase/purchase-orders.router.ts#L2621) | — |
+| `purchaseOrders.listPricingBatches` | query | قراءة | استعراض | [purchase-orders.router.ts:2644](../../server/routers/purchase/purchase-orders.router.ts#L2644) | — |
+| `purchaseOrders.actionableForMe` | query | قراءة | استعراض | [purchase-orders.router.ts:2685](../../server/routers/purchase/purchase-orders.router.ts#L2685) | — |
+| `purchaseOrders.linkedReadOnly` | query | قراءة | استعراض | [purchase-orders.router.ts:2707](../../server/routers/purchase/purchase-orders.router.ts#L2707) | — |
+| `purchaseOrders.getById` | query | قراءة | استعراض | [purchase-orders.router.ts:2716](../../server/routers/purchase/purchase-orders.router.ts#L2716) | — |
+| `purchaseOrders.list` | query | قراءة | استعراض | [purchase-orders.router.ts:2745](../../server/routers/purchase/purchase-orders.router.ts#L2745) | — |
+| `purchaseOrders.completedItems` | query | قراءة | استعراض | [purchase-orders.router.ts:2796](../../server/routers/purchase/purchase-orders.router.ts#L2796) | — |
+| `purchaseOrders.delegateAssignmentOptions` | query | قراءة | استعراض | [purchase-orders.router.ts:2798](../../server/routers/purchase/purchase-orders.router.ts#L2798) | — |
+| `purchaseOrders.assignOwnDelegateItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:2805](../../server/routers/purchase/purchase-orders.router.ts#L2805) | — |
+| `purchaseOrders.myItems` | query | قراءة | استعراض | [purchase-orders.router.ts:2814](../../server/routers/purchase/purchase-orders.router.ts#L2814) | — |
+| `purchaseOrders.myRequestedItems` | query | قراءة | استعراض | [purchase-orders.router.ts:2829](../../server/routers/purchase/purchase-orders.router.ts#L2829) | — |
+| `purchaseOrders.supplyTracking` | query | قراءة | استعراض | [purchase-orders.router.ts:2840](../../server/routers/purchase/purchase-orders.router.ts#L2840) | — |
+| `purchaseOrders.itemHistory` | query | قراءة | استعراض | [purchase-orders.router.ts:2857](../../server/routers/purchase/purchase-orders.router.ts#L2857) | — |
+| `purchaseOrders.actionableItemsForMe` | query | قراءة | استعراض | [purchase-orders.router.ts:2877](../../server/routers/purchase/purchase-orders.router.ts#L2877) | — |
+| `purchaseOrders.pendingEstimateItems` | query | قراءة | استعراض | [purchase-orders.router.ts:2905](../../server/routers/purchase/purchase-orders.router.ts#L2905) | — |
+| `purchaseOrders.pendingDeliveryItems` | query | قراءة | استعراض | [purchase-orders.router.ts:2951](../../server/routers/purchase/purchase-orders.router.ts#L2951) | — |
+| `purchaseOrders.inventoryReadyForDelivery` | query | قراءة | استعراض | [purchase-orders.router.ts:2974](../../server/routers/purchase/purchase-orders.router.ts#L2974) | — |
+| `purchaseOrders.legacyTicketMaterials` | query | قراءة | استعراض | [purchase-orders.router.ts:3083](../../server/routers/purchase/purchase-orders.router.ts#L3083) | — |
+| `purchaseOrders.issueLegacyTicketMaterial` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3085](../../server/routers/purchase/purchase-orders.router.ts#L3085) | — |
+| `purchaseOrders.deliverInventoryItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3088](../../server/routers/purchase/purchase-orders.router.ts#L3088) | — |
+| `purchaseOrders.deliverInventoryBook` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3090](../../server/routers/purchase/purchase-orders.router.ts#L3090) | — |
+| `purchaseOrders.pendingPurchaseItems` | query | قراءة | استعراض | [purchase-orders.router.ts:3092](../../server/routers/purchase/purchase-orders.router.ts#L3092) | — |
+| `purchaseOrders.pendingWarehouseItems` | query | قراءة | استعراض | [purchase-orders.router.ts:3109](../../server/routers/purchase/purchase-orders.router.ts#L3109) | — |
+| `purchaseOrders.requestRevision` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3118](../../server/routers/purchase/purchase-orders.router.ts#L3118) | [تدقيق 3167](../../server/routers/purchase/purchase-orders.router.ts#L3167) |
+| `purchaseOrders.requestItemRevision` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3171](../../server/routers/purchase/purchase-orders.router.ts#L3171) | [تدقيق 3242](../../server/routers/purchase/purchase-orders.router.ts#L3242) |
+| `purchaseOrders.resubmit` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3273](../../server/routers/purchase/purchase-orders.router.ts#L3273) | [تدقيق 3297](../../server/routers/purchase/purchase-orders.router.ts#L3297) |
+| `purchaseOrders.resubmitCancelledPurchase` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3301](../../server/routers/purchase/purchase-orders.router.ts#L3301) | [تدقيق 3363](../../server/routers/purchase/purchase-orders.router.ts#L3363) |
+| `purchaseOrders.finalizeCancelledItem` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3374](../../server/routers/purchase/purchase-orders.router.ts#L3374) | [تدقيق 3450](../../server/routers/purchase/purchase-orders.router.ts#L3450) |
+| `purchaseOrders.resubmitItemRevision` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3463](../../server/routers/purchase/purchase-orders.router.ts#L3463) | [تدقيق 3533](../../server/routers/purchase/purchase-orders.router.ts#L3533) |
+| `purchaseOrders.update` | mutation | مشروط | معاملة | [purchase-orders.router.ts:3544](../../server/routers/purchase/purchase-orders.router.ts#L3544) | [تدقيق 3561](../../server/routers/purchase/purchase-orders.router.ts#L3561) |
+| `purchaseOrders.searchItemNames` | query | قراءة | استعراض | [purchase-orders.router.ts:3573](../../server/routers/purchase/purchase-orders.router.ts#L3573) | — |
+| `purchaseOrders.trackItem` | query | قراءة | استعراض | [purchase-orders.router.ts:3580](../../server/routers/purchase/purchase-orders.router.ts#L3580) | — |
 
 ## إجراءات purchasePackages
 

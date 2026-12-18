@@ -1,4 +1,5 @@
 import { SupplyWaitProvider, SupplyWaitExplanation } from "@/components/purchase/SupplyWaitExplanation";
+import { PscmPurchasePhoto } from "@/components/purchase/PscmPurchasePhoto";
 import { isDelegateRole } from "@shared/roles";
 import { ExternalWorkshopPricingFields, externalWorkshopForm, externalWorkshopIssue, externalWorkshopPayload, type ExternalWorkshopForm } from "@/components/purchase/ExternalWorkshopPricingFields";
 import { externalMaintenanceLabels } from "@/i18n/externalMaintenanceFollowup";
@@ -791,6 +792,7 @@ export default function PurchaseCycle() {
       <Card className="hover:shadow-md transition-shadow border-l-4 border-l-primary/60">
         <CardContent className="p-4">
           <div className="flex items-start justify-between gap-3">
+            {item.photoUrl && <PscmPurchasePhoto item={item} name={displayItemName(item)} />}
             <div className="flex-1 min-w-0 space-y-2">
               <div className="flex items-center gap-2 flex-wrap">
                 <h3 className="font-semibold text-sm truncate">{displayItemName(item)}</h3>
@@ -947,6 +949,7 @@ export default function PurchaseCycle() {
                 <Card key={item.id} className="border-amber-200 bg-amber-50">
                   <CardContent className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-2">
+                      {item.photoUrl && <PscmPurchasePhoto item={item} name={displayItemName(item)} />}
                       <div className="flex-1 min-w-0">
                         <p className="font-medium text-sm truncate" dir="auto">{displayItemName(item)}</p>
                         {displayItemDescription(item) && <p className="text-xs text-muted-foreground mt-0.5 line-clamp-2" dir="auto">{displayItemDescription(item)}</p>}

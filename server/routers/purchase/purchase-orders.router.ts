@@ -494,6 +494,7 @@ function shapeEnrichedPurchaseCycleItem(item: any, context: { po: any; ticket: a
   return {
     ...item,
     purchaseOrderNumber: po?.poNumber || null,
+    ...(po?.sourceSystem === "PSCM" ? { sourceSystem: "PSCM" } : {}),
     purchaseOrderStatus: po?.status || null,
     purchaseOrderCategoryId: po?.categoryId ?? null,
     ticketId: ticket?.id || null,

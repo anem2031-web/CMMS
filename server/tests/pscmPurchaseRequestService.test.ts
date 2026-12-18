@@ -5,6 +5,7 @@ import { getTableConfig } from "drizzle-orm/mysql-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   assets,
+  attachments,
   auditLogs,
   catalogCodeAliases,
   catalogItems,
@@ -109,8 +110,12 @@ const send = (payload = rawPayload(), requesterId = 1) =>
 
 function fixture() {
   const sqlite = new DatabaseSync(":memory:");
+  sqlite.function("regexp", (pattern, value) =>
+    typeof value === "string" && new RegExp(String(pattern)).test(value) ? 1 : 0
+  );
   for (const table of [
     assets,
+    attachments,
     auditLogs,
     catalogCodeAliases,
     catalogItems,
@@ -262,6 +267,8 @@ describe("PSCM approved purchase transaction", () => {
     expect(one).toMatchObject({
       purchaseOrderId: 1,
       catalogItemId: 204,
+      photoUrl: null,
+      photoUrls: null,
       status: "pending_review",
       delegateId: null,
       quantity: 5,
@@ -279,6 +286,8 @@ describe("PSCM approved purchase transaction", () => {
     expect(two).toMatchObject({
       purchaseOrderId: 1,
       catalogItemId: null,
+      photoUrl: null,
+      photoUrls: null,
       quantity: 2,
       categoryId: 52,
       reviewRole: "general_maintenance_manager",
@@ -291,6 +300,41 @@ describe("PSCM approved purchase transaction", () => {
         ([notice]) => (notice as { userId: number }).userId
       )
     ).toEqual([2, 3]);
+  });
+
+  it("copies only the latest eligible local catalog photo per item, preserving it on replay", async () => {
+    data.sqlite.exec(`
+      INSERT INTO catalog_items (id,code,unit,isActive) VALUES (205,'CODE-205','قطعة',1);
+      INSERT INTO attachments (entityType,entityId,fileKey,fileName,mimeType) VALUES
+        ('catalog_item',204,'cmms/old.jpg','old.jpg','image/jpeg'),
+        ('catalog_item',205,'cmms/other.webp','other.webp','image/webp'),
+        ('catalog_item',204,'cmms/uploads/new 204.png','new 204.PNG',NULL),
+        ('catalog_item',204,'cmms/spec.pdf','spec.pdf','application/pdf'),
+        ('catalog_item',204,'https://example.invalid/photo.png','photo.png','image/png'),
+        ('ticket',204,'cmms/ticket.jpg','ticket.jpg','image/jpeg');
+    `);
+    const payload = rawPayload();
+    payload.items.push(
+      { ...payload.items[0], sequence: 3, catalogItemId: "205", catalogCode: "CODE-205" },
+      { ...payload.items[0], sequence: 4 }
+    );
+    payload.items.reverse();
+    await send(payload);
+    const read = () => data.sqlite.prepare(
+      "SELECT photoUrl,photoUrls FROM purchase_order_items ORDER BY id"
+    ).all();
+    const first = "/api/media?key=cmms%2Fuploads%2Fnew%20204.png";
+    const second = "/api/media?key=cmms%2Fother.webp";
+    const expected = [first, null, second, first].map(photoUrl => ({
+      photoUrl, photoUrls: photoUrl ? JSON.stringify([photoUrl]) : null,
+    }));
+    expect(read()).toEqual(expected);
+    data.sqlite.exec("INSERT INTO attachments (entityType,entityId,fileKey,fileName) VALUES ('catalog_item',204,'cmms/later.jpg','later.jpg')");
+    await expect(send(payload)).resolves.toMatchObject({ created: false });
+    expect(read()).toEqual(expected);
+    expect(data.query.mock.calls.filter(([op]) =>
+      /from attachments a/i.test(typeof op === "string" ? op : op.sql)
+    )).toHaveLength(1);
   });
 
   it("returns the existing number after a catalog row deactivates and rejects identity or payload changes", async () => {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq, inArray, ne, or } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import {
   assets,
@@ -28,6 +28,7 @@ import {
   getPOItems,
 } from "../../_core/db/purchase";
 import { getAllUsers } from "../../_core/db/users";
+import { catalogImage } from "../catalog/integration-reader";
 import { assertPurchaseCatalogBaseUnits } from "../purchase-catalog-units";
 import { queuePOItemsTranslation } from "../purchase-item-translations";
 import { purchaseReviewRecipients } from "../purchase-review-routing";
@@ -167,7 +168,8 @@ async function validateReferences(tx: Tx, items: Item[]) {
     throw new PscmPurchaseError("invalid_category");
 }
 
-async function validateCatalog(tx: Tx, items: Item[]) {
+async function validateCatalogAndLoadPhotos(tx: Tx, items: Item[]) {
+  const photos = new Map<number, string>();
   const linked = items.flatMap(item =>
     item.catalogItemId === null
       ? []
@@ -176,7 +178,14 @@ async function validateCatalog(tx: Tx, items: Item[]) {
   const ids = Array.from(new Set(linked.map(item => item.id)));
   if (ids.length) {
     const rows = await tx
-      .select({ id: catalogItems.id, code: catalogItems.code })
+      .select({
+        id: catalogItems.id,
+        code: catalogItems.code,
+        // Same last eligible attachment as the PSCM feed, read with the item batch.
+        imageKey: sql<string | null>`(SELECT a.fileKey FROM attachments a
+          WHERE a.entityId=catalog_items.id AND ${catalogImage}
+          ORDER BY a.id DESC LIMIT 1)`.as("imageKey"),
+      })
       .from(catalogItems)
       .where(and(inArray(catalogItems.id, ids), eq(catalogItems.isActive, 1)))
       .orderBy(catalogItems.id)
@@ -184,6 +193,9 @@ async function validateCatalog(tx: Tx, items: Item[]) {
     if (rows.length !== ids.length)
       throw new PscmPurchaseError("invalid_catalog_item");
     const codes = new Map(rows.map(row => [row.id, row.code?.trim()]));
+    for (const row of rows) {
+      if (row.imageKey) photos.set(row.id, `/api/media?key=${encodeURIComponent(row.imageKey)}`);
+    }
     const changed = linked.filter(item => codes.get(item.id) !== item.code);
     if (changed.length) {
       const aliases = await tx
@@ -234,6 +246,7 @@ async function validateCatalog(tx: Tx, items: Item[]) {
       throw new PscmPurchaseError("invalid_unit");
     throw error;
   }
+  return photos;
 }
 
 function toPurchaseItem(item: Item, submittedAt: Date) {
@@ -323,7 +336,7 @@ export async function importApprovedPscmPurchase(
         toPurchaseItem(item, submittedAt)
       );
       await validateReferences(tx, items);
-      await validateCatalog(tx, items);
+      const photos = await validateCatalogAndLoadPhotos(tx, items);
       const purchaseRequestNumber = await getNextPONumber(tx);
       const { siteId, sectionId, assetId, categoryId } = purchaseItems[0];
       const purchaseRequestId = await createPurchaseOrder(
@@ -347,10 +360,15 @@ export async function importApprovedPscmPurchase(
       );
       if (!purchaseRequestId) throw new Error("Missing purchase order id");
       await createPOItems(
-        purchaseItems.map(item => ({
-          ...item,
-          purchaseOrderId: purchaseRequestId,
-        })),
+        purchaseItems.map(item => {
+          const photoUrl = item.catalogItemId == null ? null : photos.get(item.catalogItemId) ?? null;
+          return {
+            ...item,
+            purchaseOrderId: purchaseRequestId,
+            photoUrl,
+            photoUrls: photoUrl ? [photoUrl] : null,
+          };
+        }),
         tx
       );
       if (source.task) {
