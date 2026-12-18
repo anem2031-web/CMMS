@@ -1,5 +1,6 @@
 import { httpBatchLink, httpLink, splitLink } from "@trpc/client";
 import superjson from "superjson";
+import { createGestureHeaders } from "./interface-timestamps";
 import { systemUsageRequestHeaders } from "./system-usage-tracker";
 
 /** Keep interactive reads from waiting for unrelated work in an HTTP batch.
@@ -12,9 +13,21 @@ export function createReadTransport(url = "/api/trpc", fetcher: typeof fetch = g
   const options = { url, transformer: superjson, headers: systemUsageRequestHeaders,
     fetch: (input: RequestInfo | URL, init?: RequestInit) =>
     fetcher(input, { ...init, credentials: "include" }) };
-  return splitLink({
+  const gestures = createGestureHeaders();
+  const transport = splitLink({
     condition: operation => operation.type === "query" && operation.context.independentRead === true,
     true: httpLink(options),
-    false: httpBatchLink(options),
+    false: httpBatchLink({
+      ...options,
+      headers: ({ opList }) => ({ ...systemUsageRequestHeaders(), ...gestures.headers(opList) }),
+    }),
   });
+  const linked: typeof transport = runtime => {
+    const link = transport(runtime);
+    return call => {
+      gestures.capture(call.op);
+      return link(call);
+    };
+  };
+  return linked;
 }

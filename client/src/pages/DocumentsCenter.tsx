@@ -1,3 +1,4 @@
+import { noteChoice } from "@/lib/interface-timestamps";
 import { isDelegateRole } from "@shared/roles";
 // ============================================================
 // مركز المستندات — /documents
@@ -79,9 +80,9 @@ export default function DocumentsCenter() {
   return <div className="space-y-5" dir="rtl">
     <div><h1 className="text-2xl font-bold flex items-center gap-2"><FileStack className="w-6 h-6 text-primary" />مركز المستندات</h1><p className="text-sm text-muted-foreground mt-1">اختر القسم ونوع المستند للاستعراض أو التنزيل أو الطباعة.</p></div>
     <div className="flex flex-wrap gap-2" role="tablist" aria-label="أقسام مركز المستندات">
-      {sections.map(item=><Button key={item.id} role="tab" aria-selected={item.id===section.id} variant={item.id===section.id?"default":"outline"} onClick={()=>setSelection(item.types[0].key)}>{item.label}</Button>)}
+      {sections.map(item=><Button key={item.id} role="tab" data-audit-tab={item.id} aria-selected={item.id===section.id} variant={item.id===section.id?"default":"outline"} onClick={()=>setSelection(item.types[0].key)}>{item.label}</Button>)}
     </div>
-    <div className="max-w-sm space-y-1"><span className="text-sm font-medium">نوع المستند</span><Select value={selected} onValueChange={value=>setSelection(value as DocumentKind)}><SelectTrigger aria-label="نوع المستند"><SelectValue>{selectedLabel}</SelectValue></SelectTrigger><SelectContent>{section.types.map(type=><SelectItem key={type.key} value={type.key}>{type.label}</SelectItem>)}</SelectContent></Select></div>
+    <div className="max-w-sm space-y-1"><span className="text-sm font-medium">نوع المستند</span><Select value={selected} onValueChange={value=>{noteChoice("filter");setSelection(value as DocumentKind);}}><SelectTrigger aria-label="نوع المستند"><SelectValue>{selectedLabel}</SelectValue></SelectTrigger><SelectContent>{section.types.map(type=><SelectItem key={type.key} value={type.key}>{type.label}</SelectItem>)}</SelectContent></Select></div>
     {selected === "approved_pricing_bundle" ? <ApprovedPricingDocuments embedded /> : <ExistingDocumentsCenter key={selected} typeFilter={selected} />}
   </div>;
 }
@@ -477,7 +478,7 @@ function ExistingDocumentsCenter({typeFilter}: {typeFilter:DocType}) {
   return (
     <div className="space-y-4">
       <DocumentFilters values={{search,dateFrom,dateTo,sort,delegateId:delegateFilter}}
-        onChange={value=>{setSearch(value.search);setDateFrom(value.dateFrom);setDateTo(value.dateTo);setSort(value.sort);setDelegateFilter(value.delegateId||"all");setPage(1);}}
+        onChange={value=>{if(value.sort!==sort||(value.delegateId||"all")!==delegateFilter)noteChoice("filter");setSearch(value.search);setDateFrom(value.dateFrom);setDateTo(value.dateTo);setSort(value.sort);setDelegateFilter(value.delegateId||"all");setPage(1);}}
         onRefresh={refresh} refreshing={isLoading}
         delegateVisible={["accountant","senior_management"].includes(role)&&typeFilter==="delegate_pricing_bundle"}
         delegates={!isDelegateRole(role)&&["po_financial_batch","delegate_pricing_documents","delegate_pricing_bundle"].includes(typeFilter)?financialDelegateOptions:undefined} />
@@ -526,14 +527,14 @@ function ExistingDocumentsCenter({typeFilter}: {typeFilter:DocType}) {
                     <TableCell className="text-sm max-w-[220px] truncate">{row.referenceLabel}</TableCell>
                     <TableCell>
                       <div className="flex flex-col items-start gap-1.5 sm:flex-row">
-                        {row.type === "delegate_pricing_bundle" && <Button size="sm" variant="ghost" onClick={() => setSelectedBundleId(row.id)}>تفاصيل</Button>}
+                        {row.type === "delegate_pricing_bundle" && <Button size="sm" variant="ghost" data-audit-action="details" data-audit-target="document" data-audit-id={row.id} data-audit-reference={row.documentNumber} onClick={() => setSelectedBundleId(row.id)}>تفاصيل</Button>}
                         {row.reviewUrl && <Link href={row.reviewUrl} className="text-sm text-primary underline self-center px-2">بيانات المعاملة</Link>}
                         {pdfAllowed ? <>
                         <Button
                           size="sm" variant="outline" className="gap-1.5 px-2"
                           disabled={viewingKey === key}
                           title="عرض PDF"
-                          onClick={() => handleViewPdf(row)}
+                          data-audit-action="preview" data-audit-target="document" data-audit-id={row.id} data-audit-reference={row.documentNumber} onClick={() => handleViewPdf(row)}
                         >
                           <Eye className="w-3.5 h-3.5" />استعراض
                         </Button>
@@ -541,7 +542,7 @@ function ExistingDocumentsCenter({typeFilter}: {typeFilter:DocType}) {
                             size="sm" variant="outline" className="gap-1.5 px-2"
                             disabled={downloadingKey === key}
                             title="تنزيل PDF"
-                            onClick={() => handleDownloadPdf(row)}
+                            data-audit-action="download" data-audit-target="document" data-audit-id={row.id} data-audit-reference={row.documentNumber} onClick={() => handleDownloadPdf(row)}
                           >
                             <Download className="w-3.5 h-3.5" />
                             تنزيل PDF
@@ -549,7 +550,7 @@ function ExistingDocumentsCenter({typeFilter}: {typeFilter:DocType}) {
                         <Button
                           size="sm" variant="outline" className="gap-1.5"
                           disabled={printingKey === key}
-                          onClick={() => handlePrint(row)}
+                          data-audit-action="print" data-audit-target="document" data-audit-id={row.id} data-audit-reference={row.documentNumber} onClick={() => handlePrint(row)}
                         >
                           <Printer className="w-3.5 h-3.5" />
                           {printingKey === key ? "..." : "طباعة"}
@@ -572,7 +573,7 @@ function ExistingDocumentsCenter({typeFilter}: {typeFilter:DocType}) {
             <p>المندوب: {bundleDetailQ.data.delegateName} — التاريخ: {relativeOrDate(bundleDetailQ.data.createdAt)}</p>
             <div className="overflow-x-auto"><Table><TableHeader><TableRow>{["الصنف", "طلب الشراء", "القسم", "الكمية", "الوحدة", "السعر", "المورد", "الإجمالي"].map(label => <TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader><TableBody>{bundleDetailQ.data.items.map((item: PricingBundleRow) => <TableRow key={item.id}><TableCell>{item.itemName}</TableCell><TableCell><Link href={`/purchase-orders/${item.purchaseOrderId}?itemId=${item.id}`} className="text-primary underline">{item.poNumber}</Link></TableCell><TableCell>{item.sectionName}</TableCell><TableCell>{item.quantity}</TableCell><TableCell>{item.unit}</TableCell><TableCell>{formatFinancialGrandTotal(item.estimatedUnitCost)}</TableCell><TableCell>{item.supplierName}</TableCell><TableCell>{formatFinancialGrandTotal(item.estimatedTotalCost)}</TableCell></TableRow>)}</TableBody></Table></div>
             <p>الإجمالي: {formatFinancialGrandTotal(bundleDetailQ.data.total)}</p>
-            {canOpenApprovalPdf(role, rows.find(row => row.type === "delegate_pricing_bundle" && row.id === selectedBundleId)) ? <Button disabled={bundlePdf.isPending} onClick={async()=>{try{await downloadBundlePdf(bundleDetailQ.data!.id);}catch(error:any){toast.error(error.message||"تعذر تنزيل الملف");}}}>تنزيل PDF</Button> : <p>{approvalPdfNotice()}</p>}
+            {canOpenApprovalPdf(role, rows.find(row => row.type === "delegate_pricing_bundle" && row.id === selectedBundleId)) ? <Button data-audit-action="download" data-audit-target="document" data-audit-id={selectedBundleId} disabled={bundlePdf.isPending} onClick={async()=>{try{await downloadBundlePdf(bundleDetailQ.data!.id);}catch(error:any){toast.error(error.message||"تعذر تنزيل الملف");}}}>تنزيل PDF</Button> : <p>{approvalPdfNotice()}</p>}
           </div> : null}
           <Button variant="outline" onClick={() => setSelectedBundleId(null)}>إغلاق</Button>
         </DialogContent>

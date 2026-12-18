@@ -84,7 +84,7 @@ export function InventoryBookPages({
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setHistoryId(page.id)}
+              data-audit-action="history" data-audit-target="inventory" data-audit-id={page.id} onClick={() => setHistoryId(page.id)}
             >{c.movements}</Button>
             {renderIssueUnitActions && renderIssueUnitActions({
               ...page,
@@ -306,7 +306,7 @@ export function InventoryBooks({
                           variant="ghost"
                           className="h-7 w-7 shrink-0"
                           aria-label={`تفاصيل دفتر ${book.nameAr || book.nameEn}`}
-                          aria-expanded={expanded === bookKey(book)}
+                          data-audit-action="details" data-audit-target="catalog_item" data-audit-id={book.id} aria-expanded={expanded === bookKey(book)}
                           aria-controls={`inventory-book-${bookKey(book)}-details`}
                           onClick={() =>
                             setExpanded(expanded === bookKey(book) ? null : bookKey(book))
@@ -464,7 +464,7 @@ export function InventoryBooks({
                 size="sm"
                 variant="ghost"
                 aria-label={`تفاصيل دفتر ${book.nameAr}`}
-                aria-expanded={expanded === bookKey(book)}
+                data-audit-action="details" data-audit-target="catalog_item" data-audit-id={book.id} aria-expanded={expanded === bookKey(book)}
                 onClick={() =>
                   setExpanded(expanded === bookKey(book) ? null : bookKey(book))
                 }

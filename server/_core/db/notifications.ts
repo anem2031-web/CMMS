@@ -236,7 +236,7 @@ export async function savePushSubscription(data: {
 export async function deletePushSubscription(endpoint: string, userId?: number) {
   const db = await getDb();
   if (!db) return;
-  await db.delete(pushSubscriptions).where(userId == null ? eq(pushSubscriptions.endpoint, endpoint)
+  return await db.delete(pushSubscriptions).where(userId == null ? eq(pushSubscriptions.endpoint, endpoint)
     : and(eq(pushSubscriptions.endpoint, endpoint), eq(pushSubscriptions.userId, userId)));
 }
 

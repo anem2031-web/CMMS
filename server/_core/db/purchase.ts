@@ -357,7 +357,7 @@ export async function getUserIdsByRole(role: string): Promise<number[]> {
 export async function updateUserRole(userId: number, role: string) {
   const db = await getDb();
   if (!db) return;
-  await db.update(users).set({ role: role as any }).where(eq(users.id, userId));
+  return await db.update(users).set({ role: role as any }).where(eq(users.id, userId));
 }
 
 // ============================================================

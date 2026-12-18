@@ -69,7 +69,7 @@ export function OperationalStockPanel({ line, stock, orderId, approved, canProce
             </select>
             <WarehouseLotSelection lots={lots} required={remaining} unit={line.unit} value={selection} onChange={setSelection} disabled={disabled} language={language}/>
             <p className="text-sm">{text.totalCost}: {plan.reduce((sum,lot)=>sum+lot.unitCost*lot.quantity,0).toFixed(2)} {text.currency}</p>
-            <Button disabled={disabled || !ready} onClick={() => void submit()}>{text.issue}</Button>
+            <Button data-audit-action="issue" data-audit-target="operational_issue" data-audit-id={orderId} disabled={disabled || !ready} onClick={() => void submit()}>{text.issue}</Button>
           </div>
           {stock.totalQuantity < remaining && !stock.needsReview && !stock.purchase && <div className="rounded-lg border border-amber-200 bg-amber-50/40 p-3 space-y-2">
             <p className="text-sm">{stock.totalQuantity === 0 ? text.zeroStock : language === "ar" ? "الرصيد لا يغطي كامل الاحتياج؛ ينتظر تغطية العجز." : language === "ur" ? "اسٹاک پوری ضرورت کے لیے ناکافی ہے؛ کمی پوری ہونے کا انتظار ہے۔" : "Stock does not cover the full requirement; waiting for shortage coverage."}</p>

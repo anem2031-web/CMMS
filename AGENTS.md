@@ -42,3 +42,12 @@ These requirements apply to every new role, permission, API and list endpoint:
    `independentReadOptions`; keep the observer link first and preserve cookies,
    serializers and server guards. Do not unbatch the whole application or use a
    global permission cache. Test a fast query while an unrelated query is blocked.
+
+## Timestamp coverage
+
+Review the audit level of each added or changed page, tab, action, HTTP endpoint and scheduled job.
+Classify each detected key explicitly in `tools/timestamp-audit/coverage.txt`. Extend the scanner and
+test new registration patterns instead of bypassing validation. Document the review of action changes
+that retain an existing key and UI-only interactions. Run `pnpm run check:timestamp` before delivery.
+This is a classification check. Actual telemetry integration and activation require separate approval.
+See [coverage policy](docs/timestamp-audit/coverage.md).

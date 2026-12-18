@@ -115,7 +115,7 @@ export async function createLocalUser(data: { username: string; passwordHash: st
 export async function updateUserPassword(userId: number, passwordHash: string) {
   const db = await getDb();
   if (!db) return;
-  await db.update(users).set({ passwordHash }).where(eq(users.id, userId));
+  return await db.update(users).set({ passwordHash }).where(eq(users.id, userId));
 }
 
 export async function getAllUsers() {

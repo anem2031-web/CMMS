@@ -74,7 +74,7 @@ export async function getBackupById(id: number) {
 export async function deleteBackup(id: number) {
   const db = await getDb();
   if (!db) return;
-  await db.delete(backups).where(eq(backups.id, id));
+  return await db.delete(backups).where(eq(backups.id, id));
 }
 
 // Export all tables data for backup

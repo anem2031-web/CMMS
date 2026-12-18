@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { interfaceTrace } from "./interface-timestamps";
 import { dailySessionWindow } from "./daily-session";
 
 /** Metadata-only usage monitoring; access never grants business-record permissions. */
@@ -20,6 +21,7 @@ export const systemUsageDayInput = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refin
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }, "تاريخ غير صالح");
 export const systemUsageRecordInput = z.object({ events: z.array(z.object({
+  trace: interfaceTrace.optional().catch(undefined),
   eventId: z.string().uuid(), kind: z.enum(["page", "dialog", "interaction"]),
   path: z.string().min(1).max(220).regex(/^\/[A-Za-z0-9_/-]*$/),
   title: z.string().trim().max(120).optional(), reference: z.string().trim().max(120).optional(),

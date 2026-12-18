@@ -1,3 +1,4 @@
+import { noteChoice } from "@/lib/interface-timestamps";
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { ClipboardList } from "lucide-react";
 import { useLocation } from "wouter";
@@ -61,7 +62,7 @@ export default function YourWork() {
   const openRow = (row: YourWorkItem) => openYourWorkTransaction(actor, tab, row.href, navigate);
   const keyOpenRow = (event: KeyboardEvent<HTMLTableRowElement>, row: YourWorkItem) => {
     if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
-      event.preventDefault(); openRow(row);
+      event.preventDefault(); noteChoice("row"); openRow(row);
     }
   };
   return <main dir={dir} className="mx-auto max-w-6xl space-y-5 p-2 sm:p-4" data-your-work-page="true">
@@ -73,7 +74,7 @@ export default function YourWork() {
       </p>}
     </header>
     <div role="tablist" aria-label={copy.title} className="flex flex-wrap gap-2 border-b pb-3">
-      {(["overdue", "required"] as const).map(value => <button key={value} type="button" role="tab"
+      {(["overdue", "required"] as const).map(value => <button key={value} type="button" role="tab" data-audit-tab={value}
         id={`your-work-tab-${value}`} aria-controls="your-work-panel" aria-selected={tab === value}
         onClick={() => selectTab(value)} className={`rounded-lg px-4 py-2 text-sm font-semibold transition-colors ${tab === value ? value === "overdue" ? "bg-red-600 text-white" : "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70"}`}>
         {copy[value]} <span dir="ltr">({data && !result.error ? counts[value] : "—"})</span>
@@ -96,11 +97,11 @@ export default function YourWork() {
               const duration = tab === "overdue" ? yourWorkOverdueMillis(row.arrivedAt, referenceNow)
                 : row.arrivedAt == null ? null : Math.max(0, referenceNow - row.arrivedAt);
               const description = `${copy.kinds[row.kind]} ${row.reference} — ${copy.actions[row.action]}`;
-              return <tr key={row.key} tabIndex={0} onClick={() => openRow(row)} onKeyDown={event => keyOpenRow(event, row)}
+              return <tr key={row.key} data-audit-action="details" data-audit-target="work_item" data-audit-reference={row.reference} tabIndex={0} onClick={() => openRow(row)} onKeyDown={event => keyOpenRow(event, row)}
                 aria-label={description} data-work-key={row.key}
                 className="cursor-pointer border-b last:border-b-0 hover:bg-muted/40 focus-visible:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary">
                 <td className="px-3 py-4 text-center tabular-nums">{index + 1}</td>
-                <td className="px-3 py-4 text-start align-top"><a href={row.href} className="font-semibold text-primary hover:underline"
+                <td className="px-3 py-4 text-start align-top"><a data-audit-action="details" data-audit-target="work_item" data-audit-reference={row.reference} href={row.href} className="font-semibold text-primary hover:underline"
                   onClick={event => { event.preventDefault(); event.stopPropagation(); openRow(row); }}>
                   {copy.kinds[row.kind]} <bdi dir="ltr">{row.reference}</bdi>
                 </a>{row.title && <p className="mt-1 break-words text-xs text-muted-foreground">{row.title}</p>}</td>

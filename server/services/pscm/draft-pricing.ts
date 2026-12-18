@@ -1,3 +1,4 @@
+import { notePscmResult } from "../timestamp-audit/pscm-result";
 import { and, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { isDeepStrictEqual } from "node:util";
 import { TRPCError } from "@trpc/server";
@@ -158,7 +159,7 @@ export async function priceDraftItem(
     if (existing) {
       if (existing.unitCost !== input.unitCost)
         throw new TRPCError({ code: "CONFLICT" });
-      return { saved: true };
+      return notePscmResult({ saved: true }, true, row);
     }
     const quote = {
       key: input.key,
@@ -190,6 +191,6 @@ export async function priceDraftItem(
         ...quote,
       },
     });
-    return { saved: true };
+    return notePscmResult({ saved: true }, false, row);
   });
 }

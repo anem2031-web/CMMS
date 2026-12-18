@@ -1,0 +1,1053 @@
+# One reviewed level and one exact identity per line. See docs/timestamp-audit/coverage.md
+document http GET /api/achievement/tickets/:id/pdf
+sensitive http GET /api/export/audit-log
+document http GET /api/export/my-items-pdf
+document http GET /api/export/pm-work-order/:id
+document http GET /api/export/pm-work-orders
+document http GET /api/export/po/:id/pdf
+document http GET /api/export/preventive-plans
+document http GET /api/export/purchase-orders
+document http GET /api/export/technician-performance
+document http GET /api/export/tickets
+document http GET /api/export/workflow-guide
+technical http GET /api/health
+document http GET /api/media
+sensitive http GET /api/oauth/callback
+document http GET /api/reports/inventory/analytics.pdf
+document http GET /api/reports/inventory/analytics.xlsx
+document http GET /api/reports/inventory/analytics/print
+document http GET /api/reports/inventory/foundation-preview.pdf
+document http GET /api/reports/inventory/foundation-preview.xlsx
+document http GET /api/reports/inventory/foundation-preview/print
+document http GET /api/reports/inventory/movements.pdf
+document http GET /api/reports/inventory/movements.xlsx
+document http GET /api/reports/inventory/movements/print
+document http GET /api/reports/inventory/stock-balance.pdf
+document http GET /api/reports/inventory/stock-balance.xlsx
+document http GET /api/reports/inventory/stock-balance/print
+document http GET /api/reports/inventory/valuation.pdf
+document http GET /api/reports/inventory/valuation.xlsx
+document http GET /api/reports/inventory/valuation/accounting-review.pdf
+document http GET /api/reports/inventory/valuation/accounting-review.xlsx
+document http GET /api/reports/inventory/valuation/accounting-review/print
+document http GET /api/reports/inventory/valuation/by-category.pdf
+document http GET /api/reports/inventory/valuation/by-category.xlsx
+document http GET /api/reports/inventory/valuation/by-category/print
+document http GET /api/reports/inventory/valuation/by-warehouse.pdf
+document http GET /api/reports/inventory/valuation/by-warehouse.xlsx
+document http GET /api/reports/inventory/valuation/by-warehouse/print
+document http GET /api/reports/inventory/valuation/print
+document http GET /api/tickets/:id/pdf
+view http GET /api/v1/catalog/items
+document http GET /api/v1/catalog/items/:itemId/image/:attachmentId
+view http GET /api/v1/catalog/pscm/items
+view http GET/HEAD /api/v1/pscm/references
+document http POST /api/export/html-to-pdf
+document http POST /api/export/inventory
+document http POST /api/upload
+document http POST /api/upload-url
+transaction http POST /api/v1/pscm/draft-pricing
+view http POST /api/v1/pscm/fulfillment
+view http POST /api/v1/pscm/material-costs
+transaction http POST /api/v1/pscm/purchase-requests
+system job pmv2AlertService.sweep
+system job runBackupCleanupJob
+system job runConstructionAutomation
+system job runPMAutomationJob
+system job runPMWorkOrderReminderJob
+system job runPmv2SchedulerJob
+system job runSlaOverduePushJob
+system job runTechnicianOverdueJob
+system job runTranslationRecovery
+service mutation ai.analyze
+document mutation approvedPricingDocuments.pdf
+transaction mutation assetCategories.create
+transaction mutation assetCategories.delete
+transaction mutation assetCategories.update
+transaction mutation assetDocuments.linkRfidTag
+transaction mutation assetDocuments.renamePhoto
+transaction mutation assetDocuments.updateRfid
+transaction mutation assets.addSparePart
+transaction mutation assets.calculateMetrics
+transaction mutation assets.create
+transaction mutation assets.delete
+transaction mutation assets.linkRfidTag
+transaction mutation assets.removeSparePart
+transaction mutation assets.update
+transaction mutation assets.updateRfid
+transaction mutation attachments.add
+transaction mutation attachments.delete
+activity mutation audit.recordPwaUpdateDecision
+sensitive mutation auth.changePassword
+sensitive mutation auth.login
+sensitive mutation auth.logout
+sensitive mutation backups.create
+sensitive mutation backups.delete
+sensitive mutation backups.restore
+document mutation catalog.importExport.exportExcel
+document mutation catalog.importExport.exportItemsExcel
+document mutation catalog.importExport.exportTaxonomyTreeExcel
+transaction mutation catalog.importExport.importCommit
+view mutation catalog.importExport.importPreview
+transaction mutation catalog.itemCandidates.approveNew
+transaction mutation catalog.itemCandidates.linkExisting
+transaction mutation catalog.itemCandidates.markNotSameItem
+transaction mutation catalog.itemCandidates.markSameItem
+service mutation catalog.itemCandidates.suggestExisting
+transaction mutation catalog.itemSuppliers.assign
+service mutation catalog.itemSuppliers.matchInvoiceItems
+transaction mutation catalog.itemSuppliers.remove
+transaction mutation catalog.itemSuppliers.setPreferred
+transaction mutation catalog.items.create
+transaction mutation catalog.items.delete
+transaction mutation catalog.items.reactivate
+transaction mutation catalog.items.update
+transaction mutation catalog.nodes.create
+transaction mutation catalog.nodes.delete
+transaction mutation catalog.nodes.moveSubtree
+view mutation catalog.nodes.previewMove
+transaction mutation catalog.nodes.reactivate
+transaction mutation catalog.nodes.update
+transaction mutation catalog.suppliers.candidates.approveNew
+transaction mutation catalog.suppliers.candidates.linkExisting
+transaction mutation catalog.suppliers.create
+transaction mutation catalog.suppliers.delete
+transaction mutation catalog.suppliers.update
+transaction mutation catalog.units.create
+transaction mutation catalog.units.delete
+transaction mutation catalog.units.reactivate
+transaction mutation catalog.units.update
+sensitive mutation catalogIntegrationTokens.create
+sensitive mutation catalogIntegrationTokens.revoke
+transaction mutation centerCategories.create
+transaction mutation centerCategories.delete
+transaction mutation centerCategories.update
+transaction mutation construction.activities.create
+transaction mutation construction.activities.delete
+transaction mutation construction.activities.reorder
+transaction mutation construction.activities.update
+transaction mutation construction.automations.create
+transaction mutation construction.automations.delete
+transaction mutation construction.automations.toggle
+transaction mutation construction.changeOrders.approve
+transaction mutation construction.changeOrders.create
+transaction mutation construction.changeOrders.reject
+transaction mutation construction.customFields.create
+transaction mutation construction.customFields.delete
+transaction mutation construction.customFields.setValue
+transaction mutation construction.dailyReports.approve
+transaction mutation construction.dailyReports.create
+transaction mutation construction.goals.create
+transaction mutation construction.goals.delete
+transaction mutation construction.goals.update
+sensitive mutation construction.members.add
+sensitive mutation construction.members.remove
+sensitive mutation construction.members.updateRole
+transaction mutation construction.phases.create
+transaction mutation construction.phases.delete
+transaction mutation construction.phases.recalculateProgress
+transaction mutation construction.phases.reorder
+transaction mutation construction.phases.update
+transaction mutation construction.projects.create
+transaction mutation construction.projects.delete
+transaction mutation construction.projects.recalculateProgress
+transaction mutation construction.projects.update
+transaction mutation construction.quantityTracking.create
+transaction mutation construction.quantityTracking.delete
+transaction mutation construction.quantityTracking.update
+transaction mutation construction.safetyLogs.close
+transaction mutation construction.safetyLogs.create
+transaction mutation construction.taskComments.create
+transaction mutation construction.taskComments.delete
+transaction mutation construction.taskComments.update
+transaction mutation construction.taskDependencies.create
+transaction mutation construction.taskDependencies.delete
+transaction mutation construction.tasks.bulkChangeStatus
+transaction mutation construction.tasks.changeStatus
+transaction mutation construction.tasks.create
+transaction mutation construction.tasks.delete
+transaction mutation construction.tasks.update
+transaction mutation construction.timeLogs.create
+transaction mutation construction.timeLogs.delete
+transaction mutation delegatePricingBundles.add
+transaction mutation delegatePricingBundles.approveAccounting
+transaction mutation delegatePricingBundles.approveManagement
+transaction mutation delegatePricingBundles.archive
+document mutation delegatePricingBundles.pdf
+transaction mutation delegatePricingBundles.remove
+transaction mutation delegatePricingBundles.resumeApproval
+transaction mutation delegatePricingBundles.retrySync
+transaction mutation delegatePricingBundles.send
+document mutation deliveryDocuments.generate
+document mutation deliveryDocuments.incrementPrint
+transaction mutation disposal.create
+view mutation disposal.resolveLot
+transaction mutation externalMaintenance.approveGateEntry
+transaction mutation externalMaintenance.approveGateExit
+transaction mutation externalMaintenance.decideDelegateReceipt
+transaction mutation externalMaintenance.decideRouteReview
+transaction mutation externalMaintenance.handoverByWarehouse
+transaction mutation externalMaintenance.prepareByWarehouse
+transaction mutation externalMaintenance.receiveByWarehouse
+transaction mutation externalMaintenance.returnForRouteReview
+service mutation image.analyzeFaultImage
+transaction mutation improvementIdeas.classify
+transaction mutation improvementIdeas.complete
+transaction mutation improvementIdeas.create
+transaction mutation improvementIdeas.decide
+transaction mutation improvementIdeas.delete
+transaction mutation improvementIdeas.linkToPurchaseOrder
+transaction mutation improvementIdeas.linkToTicket
+transaction mutation improvementIdeas.saveCostStudy
+transaction mutation improvementIdeas.savePlan
+transaction mutation inspectionResults.create
+transaction mutation inventory.addTransaction
+transaction mutation inventory.approveIssueUnitConversion
+transaction mutation inventory.create
+transaction mutation inventory.delete
+transaction mutation inventory.deliverToRequester
+transaction mutation inventory.matchCatalogIssueUnit
+view mutation inventory.resolveDeliveryLot
+view mutation inventory.resolveLotSearch
+transaction mutation inventory.update
+transaction mutation inventoryCount.addItem
+transaction mutation inventoryCount.addNewItem
+transaction mutation inventoryCount.applySettlement
+transaction mutation inventoryCount.approveSettlementDraft
+transaction mutation inventoryCount.completeOperation
+transaction mutation inventoryCount.correctCount
+transaction mutation inventoryCount.createOperation
+transaction mutation inventoryCount.deleteOperation
+document mutation inventoryCount.openingBalanceExport
+transaction mutation inventoryCount.openingBalanceImportCommit
+view mutation inventoryCount.openingBalanceImportPreview
+document mutation inventoryCount.openingBalanceTemplate
+transaction mutation inventoryCount.recordItem
+transaction mutation inventoryCount.requestCountCorrection
+transaction mutation inventoryCount.returnSettlementDraft
+transaction mutation inventoryCount.saveSettlementDraft
+transaction mutation inventoryCount.scanItem
+transaction mutation inventoryCount.scanLot
+transaction mutation inventoryCount.submitSettlementDraft
+transaction mutation invoiceDraft.analyzeAndSave
+transaction mutation invoiceDraft.approveDraft
+transaction mutation invoiceDraft.createDraft
+transaction mutation invoiceDraft.updateDraftItem
+service mutation llm.predictAtRiskAssets
+transaction mutation maintenanceTeams.create
+transaction mutation maintenanceTeams.save
+transaction mutation maintenanceTeams.setActive
+transaction mutation maintenanceTeams.setMembership
+view mutation nfc.scanTag
+activity mutation notifications.markAllRead
+activity mutation notifications.markRead
+transaction mutation operationalIssues.addToPurchaseDraft
+transaction mutation operationalIssues.approve
+transaction mutation operationalIssues.create
+transaction mutation operationalIssues.createPrepared
+transaction mutation operationalIssues.issue
+transaction mutation operationalIssues.issuePrepared
+transaction mutation operationalIssues.returnMaterial
+transaction mutation pmPlans.createMainPlan
+transaction mutation pmPlans.createSubPlan
+transaction mutation pmPlans.createWorkOrderFromSubPlan
+transaction mutation pmPlans.deleteMainPlan
+transaction mutation pmPlans.deleteSubPlan
+transaction mutation pmPlans.updateSubPlan
+transaction mutation pmv2.checklists.create
+transaction mutation pmv2.checklists.items.create
+service mutation pmv2.checklists.items.translateTitle
+transaction mutation pmv2.checklists.items.update
+transaction mutation pmv2.checklists.update
+transaction mutation pmv2.monitoring.runAlertSweep
+transaction mutation pmv2.monitoring.updateSlaRule
+transaction mutation pmv2.organization.specialties.create
+transaction mutation pmv2.organization.specialties.update
+transaction mutation pmv2.organization.teams.create
+transaction mutation pmv2.organization.teams.members.add
+transaction mutation pmv2.organization.teams.members.deactivate
+transaction mutation pmv2.organization.teams.update
+transaction mutation pmv2.programs.create
+transaction mutation pmv2.programs.targets.add
+transaction mutation pmv2.programs.update
+transaction mutation pmv2.reports.clearReview
+transaction mutation pmv2.reports.markReviewed
+transaction mutation pmv2.scheduler.runForDate
+transaction mutation pmv2.simplified.activate
+transaction mutation pmv2.simplified.addItem
+transaction mutation pmv2.simplified.create
+transaction mutation pmv2.simplified.deletePlan
+transaction mutation pmv2.simplified.disableItem
+transaction mutation pmv2.simplified.pause
+transaction mutation pmv2.simplified.resume
+transaction mutation pmv2.simplified.updateItem
+transaction mutation pmv2.simplified.updatePlan
+transaction mutation pmv2.technician.endVisit
+transaction mutation pmv2.technician.receiveReadyMaterial
+transaction mutation pmv2.technician.resumeItem
+transaction mutation pmv2.technician.startItem
+transaction mutation pmv2.technician.submitAndReceiveMaterialNeed
+transaction mutation pmv2.technician.submitBasicResult
+transaction mutation pmv2.technician.submitDependencyResult
+transaction mutation pmv2.technician.submitMaterialNeed
+transaction mutation pmv2.warehouse.confirmPendingReturn
+transaction mutation pmv2.warehouse.issueReadyRequirement
+transaction mutation pmv2.warehouse.linkConfirmedDelivery
+transaction mutation pmv2.warehouse.linkConfirmedTransfers
+transaction mutation pmv2.warehouse.linkPurchaseOrder
+transaction mutation pmv2.warehouse.preparePurchaseHandoff
+transaction mutation pmv2.warehouse.prepareTransferHandoff
+transaction mutation pmv2.warehouse.resolveMaterialIdentity
+transaction mutation preventive.addChecklistItem
+service mutation preventive.analyzeFaultImage
+transaction mutation preventive.applyDefaultSections
+transaction mutation preventive.completeExecution
+transaction mutation preventive.createBranch
+transaction mutation preventive.createHybridWorkOrder
+transaction mutation preventive.createIssueTicket
+transaction mutation preventive.createPlan
+transaction mutation preventive.deleteBranch
+transaction mutation preventive.deleteChecklistItem
+transaction mutation preventive.deletePlan
+transaction mutation preventive.deleteWorkOrder
+transaction mutation preventive.generateWorkOrder
+service mutation preventive.predictAtRiskAssets
+transaction mutation preventive.reorderChecklistItems
+transaction mutation preventive.startExecution
+transaction mutation preventive.submitItemResult
+transaction mutation preventive.updateBranch
+transaction mutation preventive.updateChecklistItem
+transaction mutation preventive.updatePlan
+transaction mutation preventive.updateWorkOrder
+transaction mutation pscmDraftPricing.price
+transaction mutation pscmFulfillment.issue
+transaction mutation purchaseCategories.create
+transaction mutation purchaseCategories.delete
+transaction mutation purchaseCategories.update
+transaction mutation purchaseOrders.approveAccounting
+transaction mutation purchaseOrders.approveAccountingBatch
+transaction mutation purchaseOrders.approveManagement
+transaction mutation purchaseOrders.approveManagementBatch
+transaction mutation purchaseOrders.assignOwnDelegateItem
+transaction mutation purchaseOrders.cancelItem
+transaction mutation purchaseOrders.cancelItemPurchase
+transaction mutation purchaseOrders.close
+transaction mutation purchaseOrders.confirmDeliveryToRequester
+transaction mutation purchaseOrders.confirmDeliveryToWarehouse
+transaction mutation purchaseOrders.confirmItemPurchase
+transaction mutation purchaseOrders.create
+transaction mutation purchaseOrders.delete
+transaction mutation purchaseOrders.deleteItem
+transaction mutation purchaseOrders.deliverInventoryBook
+transaction mutation purchaseOrders.deliverInventoryItem
+transaction mutation purchaseOrders.editAndResubmitReturnedItem
+transaction mutation purchaseOrders.editItem
+transaction mutation purchaseOrders.estimateCost
+transaction mutation purchaseOrders.finalizeCancelledItem
+document mutation purchaseOrders.incrementPrintCount
+transaction mutation purchaseOrders.issueLegacyTicketMaterial
+transaction mutation purchaseOrders.reject
+transaction mutation purchaseOrders.rejectAccountingBatchItem
+transaction mutation purchaseOrders.requestDelegateChange
+transaction mutation purchaseOrders.requestItemRevision
+transaction mutation purchaseOrders.requestRevision
+transaction mutation purchaseOrders.resolveDelegateChange
+transaction mutation purchaseOrders.resubmit
+transaction mutation purchaseOrders.resubmitCancelledPurchase
+transaction mutation purchaseOrders.resubmitItemRevision
+transaction mutation purchaseOrders.reviewItems
+transaction mutation purchaseOrders.saveDraft
+transaction mutation purchaseOrders.submitDraft
+transaction mutation purchaseOrders.submitPricedBatch
+transaction mutation purchaseOrders.update
+transaction mutation purchaseOrders.updateDraft
+transaction mutation purchasePackages.addOrder
+transaction mutation purchasePackages.approveAccountingSubmission
+transaction mutation purchasePackages.approveManagementSubmission
+transaction mutation purchasePackages.create
+transaction mutation purchasePackages.delete
+transaction mutation purchasePackages.removeOrder
+transaction mutation purchasePackages.submitPackageBatch
+transaction mutation purchaseSpecifications.decide
+transaction mutation purchaseSupplyWait.save
+sensitive mutation push.subscribe
+sensitive mutation push.unsubscribe
+document mutation returnDocuments.incrementPrint
+transaction mutation sections.create
+transaction mutation sections.delete
+transaction mutation sections.update
+transaction mutation sites.create
+transaction mutation sites.delete
+transaction mutation sites.update
+transaction mutation supplierReturns.cancelAfterRefund
+transaction mutation supplierReturns.chooseReplacement
+transaction mutation supplierReturns.command
+transaction mutation supplierReturns.confirmRefund
+transaction mutation supplierReturns.create
+activity mutation system.notifyOwner
+technical mutation systemUsage.record
+transaction mutation technicians.create
+transaction mutation technicians.delete
+transaction mutation technicians.update
+transaction mutation ticketTeamAssignments.assign
+transaction mutation ticketTeamExecution.beginMaterialNeed
+transaction mutation ticketTeamExecution.endVisit
+transaction mutation ticketTeamExecution.issue
+transaction mutation ticketTeamExecution.outcome
+transaction mutation ticketTeamExecution.prepareSupply
+transaction mutation ticketTeamExecution.provide
+transaction mutation ticketTeamExecution.purchaseReceipt
+transaction mutation ticketTeamExecution.receive
+transaction mutation ticketTeamExecution.registerMaterialNeed
+transaction mutation ticketTeamExecution.request
+transaction mutation ticketTeamExecution.resolve
+transaction mutation ticketTeamExecution.resumeItem
+transaction mutation ticketTeamExecution.returnMaterial
+transaction mutation ticketTeamExecution.review
+transaction mutation ticketTeamExecution.startItem
+transaction mutation ticketTeamExecution.transferFromForm
+transaction mutation tickets.approve
+transaction mutation tickets.approveGateEntry
+transaction mutation tickets.approveGateExit
+transaction mutation tickets.approvePurchase
+transaction mutation tickets.approveWork
+transaction mutation tickets.approveWorkForItem
+transaction mutation tickets.assign
+transaction mutation tickets.assignDepartmentTask
+transaction mutation tickets.assignForInspection
+transaction mutation tickets.assignTechnician
+transaction mutation tickets.claimItTicket
+transaction mutation tickets.close
+transaction mutation tickets.closeBySupervisor
+transaction mutation tickets.closeParentTicket
+transaction mutation tickets.closeTicketItem
+transaction mutation tickets.completePurchase
+transaction mutation tickets.completeRepair
+transaction mutation tickets.completeRepairForItem
+transaction mutation tickets.completeWithParts
+transaction mutation tickets.confirmCompletion
+transaction mutation tickets.create
+transaction mutation tickets.createDepartmentTask
+transaction mutation tickets.createTicket
+transaction mutation tickets.delete
+transaction mutation tickets.executePurchase
+transaction mutation tickets.finalClose
+transaction mutation tickets.handoverItTicket
+transaction mutation tickets.inspectTicket
+transaction mutation tickets.markExternalRepairDone
+transaction mutation tickets.markReadyForClosure
+transaction mutation tickets.markRepaired
+transaction mutation tickets.markVerified
+transaction mutation tickets.promoteDepartmentTask
+transaction mutation tickets.receiveInWarehouse
+transaction mutation tickets.recordItExecutionOutcome
+transaction mutation tickets.requestItMaterials
+transaction mutation tickets.requestPurchase
+transaction mutation tickets.returnItPurchaseNeed
+transaction mutation tickets.reviewInspection
+transaction mutation tickets.routeGeneralTicketToIt
+transaction mutation tickets.startItExecution
+transaction mutation tickets.startRepair
+transaction mutation tickets.startRepairForItem
+transaction mutation tickets.startWork
+transaction mutation tickets.submitEstimate
+transaction mutation tickets.submitForTriage
+transaction mutation tickets.submitItPurchaseNeed
+transaction mutation tickets.submitToAccounting
+transaction mutation tickets.submitToManagement
+transaction mutation tickets.transferItTicket
+transaction mutation tickets.triage
+transaction mutation tickets.triageMulti
+transaction mutation tickets.triageTicket
+transaction mutation tickets.update
+transaction mutation transfers.createBatch
+view mutation transfers.resolveLot
+transaction mutation translation.manualOverride
+activity mutation translation.queueTranslation
+activity mutation translation.retryFailed
+activity mutation translation.setLanguage
+document mutation upload.getPresignedUrl
+sensitive mutation users.create
+sensitive mutation users.delete
+sensitive mutation users.resetPassword
+sensitive mutation users.toggleActive
+sensitive mutation users.update
+sensitive mutation users.updateRole
+sensitive mutation users.updateSignature
+transaction mutation users.updateSpecialty
+transaction mutation warehouse.confirmDeliveryToRequester
+transaction mutation warehouse.confirmDeliveryToWarehouse
+transaction mutation warehouse.create
+transaction mutation warehouse.update
+transaction mutation warehouseIssueBatches.create
+document mutation warehouseIssueBatches.incrementPrint
+view mutation warehouseIssueBatches.resolveLot
+document mutation warehouseReceipts.incrementPrint
+transaction mutation warehouseReceipts.receiveFromPurchase
+view mutation warehouseReceipts.scanBarcode
+service mutation warehouseReceiptsV2.analyzeInvoice
+service mutation warehouseReceiptsV2.generateItemBarcode
+service mutation warehouseReceiptsV2.generateItemBarcodes
+transaction mutation warehouseReceiptsV2.receiveFromPurchaseV2
+transaction mutation warehouseReceiptsV2.receiveStandaloneV2
+document mutation warehouseRequestDocuments.recordPrint
+transaction mutation warehouseReturns.create
+transaction mutation warehouseReturns.createRecipientReturn
+view mutation warehouseReturns.resolveRecipientReturnSource
+view mutation warehouseReturns.resolveReturnLot
+view page / Home
+view page /404 NotFound
+view page /achievement Achievement
+view page /ai-assistant AIAssistant
+view page /asset-categories AssetCategories
+view page /asset/:id AssetDetail
+view page /assets Assets
+view page /assets/history AssetHistory
+view page /assets/metrics AssetMetrics
+view page /audit-log AuditLog
+view page /backup Backup
+view page /catalog CatalogDashboard
+view page /center-categories PurchaseCategories
+view page /construction ConstructionDashboard
+view page /construction/projects ProjectsList
+view page /construction/projects/:id ProjectDetail
+view page /construction/projects/:id/edit ProjectForm
+view page /construction/projects/new ProjectForm
+view page /construction/reports ConstructionReports
+view page /construction/tickets ConstructionTickets
+view page /delegate-pricing-bundles DelegatePricingBundles
+view page /documents DocumentsCenter
+view page /external-maintenance ExternalMaintenance
+view page /gate-security GateSecurity
+view page /improvement-ideas ImprovementIdeas
+view page /inspection-dashboard Dashboard
+view page /inventory Inventory
+view page /inventory-operations InventoryOperations
+view page /inventory-settlement-review InventorySettlementReview
+view page /inventory/receive InventoryStandaloneReceive
+view page /inventory/reconciliation InventoryReconciliation
+view page /inventory/reports InventoryReportsCenter
+view page /inventory/reports/analytics InventoryAnalyticsReport
+view page /inventory/reports/movements InventoryMovementReport
+view page /inventory/reports/stock-balance InventoryStockBalanceReport
+view page /inventory/reports/valuation InventoryValuationReport
+view page /item-tracker ItemTracker
+view page /login Login
+view page /maintenance-team-tickets AssignedMaintenanceTickets
+view page /maintenance-teams MaintenanceTeams
+view page /my-items MyItems
+view page /notifications Notifications
+view page /operational-issues OperationalIssues
+view page /preventive PreventiveMaintenance
+view page /pscm-draft-pricing PscmDraftPricing
+view page /purchase-categories PurchaseCategories
+view page /purchase-cycle PurchaseCycle
+view page /purchase-orders PurchaseOrders
+view page /purchase-orders/:id PurchaseOrderDetail
+view page /purchase-orders/edit-draft/:id CreatePurchaseOrder
+view page /purchase-orders/new CreatePurchaseOrder
+view page /purchase-packages/:id PurchaseBatchDetail
+view page /reports Reports
+view page /reports/cost CostReport
+view page /reports/maintenance-cycle MaintenanceCycleReport
+view page /reports/preventive PreventiveReport
+view page /reports/purchase-cycle PurchaseCycleReport
+view page /reports/section-report SectionReport
+view page /reports/technicians TechnicianReport
+view page /returns-center ReturnsCenter
+view page /scan-asset ScanAsset
+view page /scheduled-maintenance ScheduledMaintenance
+view page /scheduled-maintenance/my-tasks MyTasksPage
+view page /scheduled-maintenance/reports Pmv2MaintenanceReports
+view page /scheduled-maintenance/warehouse-requests WarehouseRequestsPage
+view page /sections Sections
+view page /sites Sites
+sensitive page /system-usage SystemUsage
+view page /tag/:rfidTag NfcRedirect
+view page /technicians Technicians
+view page /tickets Tickets
+view page /tickets/:id TicketDetail
+view page /tickets/inbox TicketsInbox
+view page /tickets/new CreateTicket
+view page /translation-monitor TranslationMonitor
+view page /triage TriageDashboard
+view page /users UsersPage
+view page /warehouse-returns-followup WarehouseReturnFollowup
+view page /warehouse/invoice-draft NotFound
+view page /warehouse/issue WarehouseIssue
+view page /warehouse/receive NotFound
+view page /warehouse/receive-v2 WarehouseReceiveV2
+view page /warehouse/return WarehouseReturn
+view page /warehouse/returns WarehouseReturnsList
+view page /warehouse/transfer WarehouseTransfer
+view page /warehouses Warehouses
+view page /your-work YourWork
+view query achievement.purchaseItem
+view query achievement.purchaseItems
+view query achievement.ticketJourney
+view query achievement.tickets
+view query analytics.costComparison
+view query analytics.monthlySummary
+view query analytics.ticketsByCategory
+view query analytics.ticketsByPriority
+view query analytics.ticketsByStatus
+view query approvedPricingDocuments.listPage
+view query assetCategories.list
+view query assetHistory.getInspectionHistory
+view query assetHistory.getMaintenanceHistory
+view query assetHistory.getMaintenanceStats
+view query assets.getAllMetrics
+view query assets.getAssetSparePartsWithLowStock
+view query assets.getById
+view query assets.getByRfid
+view query assets.getLowStockAlerts
+view query assets.getMaintenanceHistory
+view query assets.getMaintenanceStats
+view query assets.getMetrics
+view query assets.getSpareParts
+view query assets.list
+view query attachments.list
+view query attachments.listByType
+sensitive query audit.list
+technical query auth.me
+sensitive query backups.list
+sensitive query catalog.audit.list
+view query catalog.itemCandidates.listPending
+view query catalog.itemCandidates.previewNextCode
+view query catalog.itemSuppliers.listByItem
+view query catalog.items.count
+view query catalog.items.getById
+view query catalog.items.list
+view query catalog.items.previewNextCode
+view query catalog.nodes.getById
+view query catalog.nodes.getChildren
+view query catalog.nodes.list
+view query catalog.settings.get
+view query catalog.settings.list
+view query catalog.suppliers.candidates.listPending
+view query catalog.suppliers.getById
+view query catalog.suppliers.list
+view query catalog.suppliers.match
+view query catalog.suppliers.stats
+view query catalog.units.list
+sensitive query catalogIntegrationTokens.list
+view query centerCategories.list
+view query construction.activities.list
+view query construction.activities.listByProject
+view query construction.automations.list
+view query construction.changeOrders.list
+view query construction.customFields.list
+view query construction.dailyReports.getByDate
+view query construction.dailyReports.list
+view query construction.goals.list
+sensitive query construction.members.list
+sensitive query construction.members.workload
+view query construction.phases.getById
+view query construction.phases.list
+view query construction.projects.getById
+view query construction.projects.list
+view query construction.projects.portfolioStats
+view query construction.quantityTracking.list
+view query construction.quantityTracking.listByProject
+view query construction.reports.budgetSummary
+view query construction.reports.delayAnalysis
+view query construction.reports.quantitySummary
+view query construction.reports.safetySummary
+view query construction.reports.teamPerformance
+view query construction.safetyLogs.list
+view query construction.taskComments.list
+view query construction.taskDependencies.list
+view query construction.tasks.gantt
+view query construction.tasks.getById
+view query construction.tasks.kanban
+view query construction.tasks.list
+view query construction.timeLogs.list
+view query construction.timeLogs.projectSummary
+view query dashboard.details
+view query dashboard.overview
+view query dashboard.pmMonthlySummary
+view query dashboard.stats
+view query delegatePricingBundles.approvalDetail
+view query delegatePricingBundles.approvalQueue
+view query delegatePricingBundles.detail
+view query delegatePricingBundles.list
+view query delegatePricingBundles.listPage
+view query delegatePricingBundles.status
+document query deliveryDocuments.getForPrint
+view query deliveryDocuments.list
+view query disposal.getById
+view query disposal.list
+view query externalMaintenance.followupDetail
+view query externalMaintenance.getByTicket
+view query externalMaintenance.listFollowup
+view query externalMaintenance.listForDelegate
+view query externalMaintenance.listForGate
+view query externalMaintenance.listForWarehouse
+view query externalMaintenance.routeReviews
+view query improvementIdeas.executionReference
+view query improvementIdeas.executionSummary
+view query improvementIdeas.getApproved
+view query improvementIdeas.getById
+view query improvementIdeas.getClassifiedByGroup
+view query improvementIdeas.getGroupedClassifiedCounts
+view query improvementIdeas.listPaginated
+view query inspectionResults.dashboardStats
+view query inspectionResults.listByAsset
+view query inspectionResults.listByTicket
+view query inventory.bookPages
+view query inventory.books
+view query inventory.catalogStock
+view query inventory.getItemSummary
+view query inventory.getLedger
+view query inventory.getPurchaseHistory
+view query inventory.getTransactions
+view query inventory.issueCostAllocations
+view query inventory.list
+view query inventory.listLots
+view query inventory.lotSummaries
+view query inventory.previewIssueUnitConversion
+view query inventory.scanBarcode
+view query inventory.taxonomy
+view query inventoryCount.countDiscrepancies
+view query inventoryCount.listOperations
+view query inventoryCount.listSettlements
+view query inventoryCount.lotTrackingStatus
+view query inventoryCount.operationDetails
+view query inventoryCount.searchCandidates
+view query inventoryCount.settlementDetails
+view query inventoryCount.settlementDraftDetails
+view query inventoryCount.settlementDrafts
+view query inventoryCount.uncountedItems
+view query inventoryReconciliation.run
+view query inventoryReports.accountingReview
+view query inventoryReports.analytics
+view query inventoryReports.externalTechnicianPerformance
+view query inventoryReports.movementMeta
+view query inventoryReports.movements
+view query inventoryReports.stockBalance
+view query inventoryReports.valuation
+view query inventoryReports.valueDistribution
+view query invoiceDraft.getDraft
+view query invoiceDraft.getOcrJobs
+view query invoiceDraft.listDrafts
+view query kpi.getPOTimelines
+view query kpi.getTicketTimelines
+view query maintenanceReports.maintenanceCycleReport
+view query maintenanceReports.sectionReport
+view query maintenanceReports.technicianMonthlyReport
+view query maintenanceReports.technicianPerformance
+view query maintenanceTeams.list
+document query materialCosts.document
+view query materialCosts.issueTargets
+view query materialCosts.report
+view query materialCosts.status
+view query nfc.lookupTag
+view query notifications.list
+technical query notifications.summary
+technical query notifications.unreadCount
+view query operationalIssues.availability
+view query operationalIssues.choices
+view query operationalIssues.detail
+view query operationalIssues.itemUnits
+view query operationalIssues.list
+view query operationalIssues.preparationOptions
+view query operationalIssues.preparedSelection
+view query operationalIssues.status
+view query operationalIssues.stockChoices
+view query pmPlans.getSubPlanDetail
+view query pmPlans.listMainPlans
+view query pmPlans.listOperationalBranchesWithoutMainPlan
+view query pmPlans.listSectionOptionsForMainPlan
+view query pmPlans.listSubPlans
+view query pmv2.checklists.get
+view query pmv2.checklists.items.list
+view query pmv2.checklists.list
+view query pmv2.monitoring.overview
+view query pmv2.monitoring.slaRules
+view query pmv2.monitoring.taskDetail
+view query pmv2.organization.references.users
+view query pmv2.organization.references.warehouses
+view query pmv2.organization.specialties.list
+view query pmv2.organization.teams.list
+view query pmv2.organization.teams.members.list
+view query pmv2.programs.get
+view query pmv2.programs.list
+view query pmv2.programs.targets.list
+view query pmv2.reports.daily
+view query pmv2.reports.filters
+view query pmv2.scheduler.duePrograms
+view query pmv2.simplified.get
+view query pmv2.simplified.list
+view query pmv2.simplified.status
+view query pmv2.simplified.teams
+view query pmv2.targets.assets
+view query pmv2.targets.sections
+view query pmv2.targets.sites
+view query pmv2.targets.validate
+view query pmv2.tasks.dailyWorkload
+view query pmv2.tasks.items
+view query pmv2.tasks.list
+view query pmv2.technician.completionMaterials
+view query pmv2.technician.evidence
+view query pmv2.technician.items
+view query pmv2.technician.materialAttention
+view query pmv2.technician.materialCatalog
+view query pmv2.technician.materialState
+view query pmv2.technician.readyMaterialReceipts
+view query pmv2.technician.ticketHandoffContext
+view query pmv2.technician.timeline
+view query pmv2.technician.today
+view query pmv2.technician.visitState
+view query pmv2.technician.workspace
+view query pmv2.warehouse.pendingReturns
+view query pmv2.warehouse.readyToIssueQueue
+view query pmv2.warehouse.searchMaterialIdentityCandidates
+view query pmv2.warehouse.waitingMaterialQueue
+view query preventive.getAssetInspectionHistory
+view query preventive.getBranch
+view query preventive.getBranchDeletionBlockers
+view query preventive.getBranchPath
+view query preventive.getChecklistItems
+view query preventive.getDetectionRateReport
+view query preventive.getExecutionProgress
+view query preventive.getPlanById
+view query preventive.getReport
+view query preventive.getSuggestedChecklist
+view query preventive.getWorkOrderById
+view query preventive.listPlans
+view query preventive.listTree
+view query preventive.listWorkOrders
+view query preventive.previewChecklistItems
+view query preventive.previewWorkOrderCandidates
+view query pscmDraftPricing.detail
+view query pscmDraftPricing.list
+view query pscmFulfillment.ready
+view query pscmFulfillment.recipients
+view query purchaseCategories.list
+view query purchaseOrders.actionableForMe
+view query purchaseOrders.actionableItemsForMe
+view query purchaseOrders.completedItems
+view query purchaseOrders.delegateAssignmentOptions
+view query purchaseOrders.documentPermission
+view query purchaseOrders.getById
+view query purchaseOrders.inventoryReadyForDelivery
+view query purchaseOrders.itemHistory
+view query purchaseOrders.legacyTicketMaterials
+view query purchaseOrders.linkedReadOnly
+view query purchaseOrders.list
+view query purchaseOrders.listPricingBatches
+view query purchaseOrders.myItems
+view query purchaseOrders.myRequestedItems
+view query purchaseOrders.pendingDeliveryItems
+view query purchaseOrders.pendingEstimateItems
+view query purchaseOrders.pendingPurchaseItems
+view query purchaseOrders.pendingWarehouseItems
+view query purchaseOrders.searchItemNames
+view query purchaseOrders.supplyTracking
+view query purchaseOrders.trackItem
+view query purchasePackages.actionableSubmissionsForMe
+view query purchasePackages.cards
+view query purchasePackages.getById
+view query purchasePackages.list
+view query purchasePackages.submissions
+view query purchaseSpecifications.list
+view query purchaseSpecifications.rejectedReturnSource
+view query purchaseSpecifications.rejectedReturns
+view query purchaseSpecifications.status
+view query purchaseSupplyWait.list
+sensitive query push.getStatus
+technical query push.getVapidPublicKey
+view query reports.costComparison
+view query reports.costReport
+view query reports.externalTechnicianPerformance
+view query reports.maintenanceCycleReport
+view query reports.monthlySummary
+view query reports.purchaseCycleReport
+view query reports.sectionReport
+view query reports.technicianMonthlyReport
+view query reports.technicianPerformance
+view query reports.ticketsByCategory
+view query reports.ticketsByPriority
+view query reports.ticketsByStatus
+view query returnDocuments.list
+view query sections.list
+view query sites.list
+view query stock.getLowStockItems
+view query stock.getTransactions
+view query supplierReturns.delegates
+view query supplierReturns.list
+view query supplierReturns.status
+view query supplierReturns.valuePreview
+technical query system.health
+sensitive query systemUsage.summary
+sensitive query systemUsage.timeline
+view query technicians.getOpenTicketCounts
+view query technicians.list
+view query ticketTeamAssignments.candidates
+view query ticketTeamAssignments.list
+view query ticketTeamAssignments.queue
+view query ticketTeamAssignments.warehouseRequests
+view query ticketTeamExecution.balances
+view query ticketTeamExecution.catalog
+view query ticketTeamExecution.details
+view query ticketTeamExecution.preview
+view query ticketTeamExecution.searchMaterialIdentityCandidates
+view query ticketTeamExecution.units
+view query ticketTeamExecution.warehouseTicket
+view query tickets.departmentPlan
+view query tickets.executionReferences
+view query tickets.getById
+view query tickets.getConfirmation
+view query tickets.history
+view query tickets.inboxCounts
+view query tickets.itMaterialAssignment
+view query tickets.itPurchaseNeeds
+view query tickets.items
+view query tickets.list
+view query tickets.listForGate
+view query tickets.listPaginated
+view query tickets.myItemsForTickets
+view query transfers.getBatchDetail
+view query transfers.listCards
+view query translation.getBatchTranslations
+view query translation.getEntityFieldMap
+view query translation.getEntityTranslations
+view query translation.getJobs
+view query translation.getStats
+view query translation.getVersionHistory
+view query users.byRole
+view query users.list
+view query users.listTechnicians
+view query warehouse.getAvailableCategories
+view query warehouse.list
+view query warehouseIssueBatches.getById
+view query warehouseIssueBatches.list
+view query warehouseReceipts.getById
+view query warehouseReceipts.getByPO
+document query warehouseReceipts.getForPrint
+view query warehouseReceipts.list
+view query warehouseReceipts.searchInventory
+view query warehouseReceiptsV2.checkDuplicate
+view query warehouseReceiptsV2.findSimilarItems
+view query warehouseReceiptsV2.getByIdV2
+view query warehouseReceiptsV2.listV2
+view query warehouseReceiptsV2.purchaseReceiptContext
+view query warehouseReceiptsV2.scanBarcode
+view query warehouseReceiptsV2.searchInventory
+view query warehouseRequestDocuments.detail
+view query warehouseRequestDocuments.list
+view query warehouseReturns.getReturnSources
+view query warehouseReturns.list
+view query warehouseReturns.search
+view query yourWork.list
+view tab client/src/components/construction/TaskDetailModal.tsx comments
+view tab client/src/components/construction/TaskDetailModal.tsx time
+view tab client/src/components/inventory/InventoryItemCard.tsx info
+view tab client/src/components/inventory/InventoryItemCard.tsx ledger
+view tab client/src/components/inventory/InventoryItemCard.tsx purchases
+view tab client/src/pages/achievement/Achievement.tsx purchases
+view tab client/src/pages/achievement/Achievement.tsx tickets
+view tab client/src/pages/assets/AssetHistory.tsx inspections
+view tab client/src/pages/assets/AssetHistory.tsx plans
+view tab client/src/pages/assets/AssetHistory.tsx tickets
+view tab client/src/pages/assets/AssetHistory.tsx workorders
+view tab client/src/pages/assets/GateSecurity.tsx entry
+view tab client/src/pages/assets/GateSecurity.tsx exit
+view tab client/src/pages/assets/GateSecurity.tsx history
+view tab client/src/pages/catalog/CatalogDashboard.tsx items
+view tab client/src/pages/catalog/CatalogDashboard.tsx new-items
+view tab client/src/pages/catalog/CatalogDashboard.tsx overview
+view tab client/src/pages/catalog/CatalogDashboard.tsx settings
+view tab client/src/pages/catalog/CatalogDashboard.tsx suppliers
+view tab client/src/pages/catalog/CatalogDashboard.tsx taxonomy
+view tab client/src/pages/catalog/CatalogDashboard.tsx units
+view tab client/src/pages/construction/ConstructionTickets.tsx actionable
+view tab client/src/pages/construction/ConstructionTickets.tsx all
+view tab client/src/pages/construction/ProjectDetail.tsx automations
+view tab client/src/pages/construction/ProjectDetail.tsx changes
+view tab client/src/pages/construction/ProjectDetail.tsx daily
+view tab client/src/pages/construction/ProjectDetail.tsx gantt
+view tab client/src/pages/construction/ProjectDetail.tsx goals
+view tab client/src/pages/construction/ProjectDetail.tsx kanban
+view tab client/src/pages/construction/ProjectDetail.tsx members
+view tab client/src/pages/construction/ProjectDetail.tsx mindmap
+view tab client/src/pages/construction/ProjectDetail.tsx quantities
+view tab client/src/pages/construction/ProjectDetail.tsx reports
+view tab client/src/pages/construction/ProjectDetail.tsx safety
+view tab client/src/pages/construction/ProjectDetail.tsx structure
+view tab client/src/pages/construction/ProjectDetail.tsx whiteboard
+view tab client/src/pages/dev/ComponentShowcase.tsx account
+view tab client/src/pages/dev/ComponentShowcase.tsx password
+view tab client/src/pages/dev/ComponentShowcase.tsx settings
+view tab client/src/pages/improvement/ImprovementIdeas.tsx all
+view tab client/src/pages/improvement/ImprovementIdeas.tsx approved
+view tab client/src/pages/improvement/ImprovementIdeas.tsx classified
+view tab client/src/pages/improvement/ImprovementIdeas.tsx new
+view tab client/src/pages/inventory/InventoryAnalyticsReport.tsx abc
+view tab client/src/pages/inventory/InventoryAnalyticsReport.tsx aging
+view tab client/src/pages/inventory/InventoryAnalyticsReport.tsx dead
+view tab client/src/pages/inventory/InventoryAnalyticsReport.tsx slow
+view tab client/src/pages/inventory/InventoryAnalyticsReport.tsx turnover
+view tab client/src/pages/inventory/InventoryMovementReport.tsx movements
+view tab client/src/pages/inventory/InventoryMovementReport.tsx stockCard
+view tab client/src/pages/inventory/InventoryOperations.tsx disposal
+view tab client/src/pages/inventory/InventoryOperations.tsx inventory_count
+view tab client/src/pages/inventory/InventoryOperations.tsx settlements
+view tab client/src/pages/inventory/InventoryValuationReport.tsx category
+view tab client/src/pages/inventory/InventoryValuationReport.tsx detail
+view tab client/src/pages/inventory/InventoryValuationReport.tsx review
+view tab client/src/pages/inventory/InventoryValuationReport.tsx warehouse
+view tab client/src/pages/inventory/MyItems.tsx approved
+view tab client/src/pages/inventory/MyItems.tsx pending_estimate
+view tab client/src/pages/inventory/MyItems.tsx purchased
+view tab client/src/pages/inventory/MyItems.tsx received
+view tab client/src/pages/inventory/WarehouseIssue.tsx create
+view tab client/src/pages/inventory/WarehouseIssue.tsx history
+view tab client/src/pages/inventory/WarehouseTransfer.tsx history
+view tab client/src/pages/inventory/WarehouseTransfer.tsx perform
+view tab client/src/pages/maintenance-teams/AssignedMaintenanceTickets.tsx maintenance_report_department_construction
+view tab client/src/pages/maintenance-teams/AssignedMaintenanceTickets.tsx maintenance_report_department_general
+view tab client/src/pages/maintenance-teams/AssignedMaintenanceTickets.tsx maintenance_report_department_it
+view tab client/src/pages/maintenance-teams/TicketWarehouseRequests.tsx ready
+view tab client/src/pages/maintenance-teams/TicketWarehouseRequests.tsx returns
+view tab client/src/pages/maintenance-teams/TicketWarehouseRequests.tsx waiting
+view tab client/src/pages/pmv2/MyTasksPage.tsx pmv2
+view tab client/src/pages/pmv2/MyTasksPage.tsx tickets
+view tab client/src/pages/pmv2/ScheduledMaintenance.tsx checklists
+view tab client/src/pages/pmv2/ScheduledMaintenance.tsx monitoring
+view tab client/src/pages/pmv2/ScheduledMaintenance.tsx organization
+view tab client/src/pages/pmv2/ScheduledMaintenance.tsx programs
+view tab client/src/pages/pmv2/ScheduledMaintenance.tsx simplified
+view tab client/src/pages/pmv2/ScheduledMaintenance.tsx tasks
+view tab client/src/pages/pmv2/ScheduledMaintenance.tsx workload
+view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx documents
+view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx operational
+view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx operations
+view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx pmv2
+view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx pscm
+view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx tickets
+view tab client/src/pages/preventive/PreventiveMaintenance.tsx plans
+view tab client/src/pages/preventive/PreventiveMaintenance.tsx tree
+view tab client/src/pages/preventive/PreventiveMaintenance.tsx workOrders
+view tab client/src/pages/purchase/ExternalMaintenanceWarehouseTab.tsx handover
+view tab client/src/pages/purchase/ExternalMaintenanceWarehouseTab.tsx monitoring
+view tab client/src/pages/purchase/ExternalMaintenanceWarehouseTab.tsx preparation
+view tab client/src/pages/purchase/ExternalMaintenanceWarehouseTab.tsx receipt
+view tab client/src/pages/purchase/PurchaseCycle.tsx delivery
+view tab client/src/pages/purchase/PurchaseCycle.tsx documents
+view tab client/src/pages/purchase/PurchaseCycle.tsx estimate
+view tab client/src/pages/purchase/PurchaseCycle.tsx inventory-entry
+view tab client/src/pages/purchase/PurchaseCycle.tsx purchase
+view tab client/src/pages/purchase/PurchaseCycle.tsx warehouse
+view tab client/src/pages/reports/CostReport.tsx legacy
+view tab client/src/pages/reports/CostReport.tsx materials
+view tab client/src/pages/reports/TechnicianReport.tsx comparison
+view tab client/src/pages/reports/TechnicianReport.tsx details
+view tab client/src/pages/reports/TechnicianReport.tsx external
+view tab client/src/pages/reports/TechnicianReport.tsx monthly-pm
+view tab client/src/pages/reports/TechnicianReport.tsx overview
+view tab client/src/pages/reports/TechnicianReport.tsx trends
+view tab client/src/pages/tickets/Tickets.tsx all
+view tab client/src/pages/tickets/Tickets.tsx construction
+view tab client/src/pages/tickets/TicketsInbox.tsx all
+view tab client/src/pages/tickets/TicketsInbox.tsx construction

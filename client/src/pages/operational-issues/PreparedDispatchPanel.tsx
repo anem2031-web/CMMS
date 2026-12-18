@@ -254,6 +254,7 @@ export function PreparedDispatchPanel({
             </p>
           )}
           <Button
+            data-audit-action="issue" data-audit-target="operational_issue" data-audit-id={order.id} data-audit-reference={order.orderNumber}
             disabled={disabled || !ready || recipients.isError}
             onClick={async () => {
               if (busy.current || !ready) return;

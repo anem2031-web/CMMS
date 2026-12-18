@@ -117,19 +117,19 @@ export async function deleteUser(id: number) {
   const db = await getDb();
   if (!db) return;
   await db.delete(notifications).where(eq(notifications.userId, id));
-  await db.delete(users).where(eq(users.id, id));
+  return await db.delete(users).where(eq(users.id, id));
 }
 
 export async function updateUser(id: number, data: { name?: string; email?: string; role?: string; phone?: string; department?: string; specialty?: string; specialtyEn?: string; specialtyUr?: string; signatureUrl?: string | null }) {
   const db = await getDb();
   if (!db) return;
-  await db.update(users).set(data as any).where(eq(users.id, id));
+  return await db.update(users).set(data as any).where(eq(users.id, id));
 }
 
 export async function toggleUserActive(id: number, isActive: boolean) {
   const db = await getDb();
   if (!db) return;
-  await db.update(users).set({ isActive }).where(eq(users.id, id));
+  return await db.update(users).set({ isActive }).where(eq(users.id, id));
 }
 
 export async function getSiteById(id: number) {

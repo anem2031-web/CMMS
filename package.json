@@ -9,7 +9,8 @@
     "start": "NODE_ENV=production node dist/index.js",
     "check": "tsc --noEmit",
     "format": "prettier --write .",
-    "test": "vitest run",
+    "check:timestamp": "node tools/timestamp-audit/coverage.cjs && node --test tools/timestamp-audit/coverage.test.cjs",
+    "test": "node tools/timestamp-audit/coverage.cjs && vitest run",
     "db:push": "drizzle-kit generate && drizzle-kit migrate"
   },
   "dependencies": {

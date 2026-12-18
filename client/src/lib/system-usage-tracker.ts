@@ -1,3 +1,5 @@
+import { activeTab, armSelection, clearGesture, clearSelection, controlTrace, markGesture, tabFor } from "./interface-timestamps";
+import type { InterfaceTrace } from "@shared/interface-timestamps";
 import { dailySessionDayKey } from "@shared/daily-session";
 import type { SystemUsageRecordInput } from "@shared/system-usage";
 
@@ -23,12 +25,14 @@ export function systemUsageRequestHeaders(): Record<string, string> {
 }
 export type UsageTrackingOptions = {
   document: Document; window: Window; send: (input: SystemUsageRecordInput) => Promise<{ enabled?: boolean } | void>;
+  timestamps?: boolean;
   captions: UsageCaptions; initialPath: string; now?: () => number; uuid?: () => string;
 };
 /** Intent-only metadata. No input values, mouse positions, document contents or automatic read requests are collected. */
 export function attachSystemUsageTracking(options: UsageTrackingOptions): { navigate: (path: string) => void; stop: () => void } {
   const doc = options.document, win = options.window, now = options.now || Date.now;
   const startedDay = dailySessionDayKey(now());
+  const timestamps = options.timestamps === true;
   let path = cleanUsagePath(options.initialPath), stopped = false, disabled = false, pending = false;
   let pageRecorded = false, lastIntent = -Infinity, cooldownUntil = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -71,16 +75,21 @@ export function attachSystemUsageTracking(options: UsageTrackingOptions): { navi
     const heading = root.querySelector('[data-slot="dialog-title"], [data-slot="alert-dialog-title"], main h1, main h2');
     return usageDocumentReference(heading?.textContent);
   };
-  const record = (kind: UsageInputEvent["kind"], title: string, reference?: string, dedupe = 1500) => {
+  const record = (kind: UsageInputEvent["kind"], title: string, reference?: string, dedupe = 1500, trace?: InterfaceTrace) => {
     if (!active() || !path || path === "/login") return;
-    const normalized = cleanUsageTitle(title), key = `${kind}|${path}|${normalized}|${reference || ""}`;
+    const normalized = cleanUsageTitle(title), key = `${kind}|${path}|${normalized}|${reference || ""}` +
+      (trace ? `|${trace.action}|${trace.tab || ""}|${trace.target || ""}|${trace.targetId || ""}` : "");
     if (now() - (lastRecorded.get(key) ?? -Infinity) < dedupe) return;
     if (lastRecorded.size >= 100) lastRecorded.clear();
     lastRecorded.set(key, now());
     try {
       const event: UsageInputEvent = { eventId: uuid(), kind, path, title: normalized, ...(reference ? { reference } : {}) };
+      if (timestamps && (trace || kind !== "interaction")) {
+        event.trace = trace ?? { action: kind === "page" ? "page" : "dialog", eventMs: now() };
+      }
       if (events.length >= 60) events.shift();
       events.push(event); schedule();
+      return event.eventId;
     } catch { /* Missing browser crypto disables this event without touching the page. */ }
   };
   const recordPage = () => {
@@ -92,6 +101,7 @@ export function attachSystemUsageTracking(options: UsageTrackingOptions): { navi
   };
   const beginIntent = (event: Event) => {
     if (!event.isTrusted || !available() || path === "/login") return false;
+    if (timestamps) clearGesture(intentOwner);
     lastIntent = now(); recordPage(); return true;
   };
   const visibleDialog = (element: Element) => element.getAttribute("data-state") !== "closed" && element.getAttribute("aria-hidden") !== "true" && !(element as HTMLElement).hidden;
@@ -108,18 +118,46 @@ export function attachSystemUsageTracking(options: UsageTrackingOptions): { navi
       dialogs.add(dialog); record("dialog", title || options.captions.dialog, usageDocumentReference(title), 0);
     }
   };
+  // A custom select may commit on pointer-up without a native change or click.
+  const prepareChoice = (event: Event) => {
+    if (!timestamps || !event.isTrusted || !active() || path === "/login") return;
+    const source = event.target as Element | null;
+    if (!source?.closest) return;
+    const row = source.closest('tr[data-audit-target="work_item"]');
+    if (!row && !source.closest('[role="option"], [role="combobox"], [role="checkbox"], [data-audit-filter]')) return;
+    armSelection(intentOwner, win, event, kind => {
+      if (!active() || !beginIntent(event)) return;
+      if (kind === "row") {
+        if (!row || row !== source) return;
+        const ref = usageDocumentReference(row.getAttribute("data-audit-reference"));
+        record("interaction", options.captions.button, ref, 0, controlTrace(row, doc, now()));
+      } else {
+        record("interaction", options.captions.filter, undefined, 0,
+          { action: "filter", eventMs: now(), tab: activeTab(source, doc) });
+      }
+    });
+  };
   const click = (event: Event) => {
+    prepareChoice(event);
     if (!event.isTrusted || !available()) return;
     const target = event.target as Element | null;
     if (!target?.closest || !beginIntent(event)) return;
     win.setTimeout(inspectDialogs, 0);
-    const control = target.closest('button, a[href], [role="button"], input[type="submit"], input[type="button"]');
+    const selector = 'button, a[href], [role="button"], input[type="submit"], input[type="button"]';
+    const control = target.closest(timestamps ? selector + ', [data-audit-action], [role="tab"]' : selector);
     if (!control || control.getAttribute("disabled") !== null || control.getAttribute("aria-disabled") === "true") return;
     if (!beginIntent(event)) return;
-    const title = cleanUsageTitle(control.getAttribute("aria-label") || control.textContent);
+    if (timestamps && !control.matches(selector + ', [role="tab"]') &&
+        target.closest('input, textarea, select, [contenteditable="true"], [role="checkbox"], [data-audit-ignore]')) return;
+    const label = !timestamps || (control.getAttribute("role") !== "combobox" && control.matches(selector + ', [role="tab"]'))
+      ? control.getAttribute("aria-label") || control.textContent : undefined;
+    const title = cleanUsageTitle(label);
     const dialog = control.closest('[role="dialog"], [role="alertdialog"]');
-    const reference = headingReference(dialog || doc);
-    record("interaction", `${options.captions.button}${title ? `: ${title}` : ""}`, reference);
+    const trace = timestamps ? controlTrace(control, doc, now()) : undefined;
+    const reference = trace?.target ? usageDocumentReference(control.getAttribute("data-audit-reference")) : headingReference(dialog || doc);
+    const eventId = record("interaction", `${options.captions.button}${title ? `: ${title}` : ""}`, reference,
+      trace && trace.action !== "tab" ? 0 : 1500, trace);
+    if (trace && eventId && trace.action !== "tab") markGesture(intentOwner, eventId, win, active);
   };
   const input = (event: Event) => {
     if (!event.isTrusted || !active()) return;
@@ -129,7 +167,8 @@ export function attachSystemUsageTracking(options: UsageTrackingOptions): { navi
     if (control.type !== "search" && !/search|بحث|تلاش/i.test(description)) return;
     if (!beginIntent(event)) return;
     if (searchTimer) win.clearTimeout(searchTimer as unknown as number);
-    searchTimer = win.setTimeout(() => { searchTimer = undefined; record("interaction", options.captions.search, headingReference(), 5000); }, 700) as unknown as ReturnType<typeof setTimeout>;
+    const trace: InterfaceTrace | undefined = timestamps ? { action: "search", eventMs: now(), tab: activeTab(control, doc) } : undefined;
+    searchTimer = win.setTimeout(() => { searchTimer = undefined; record("interaction", options.captions.search, headingReference(), trace ? 0 : 5000, trace); }, 700) as unknown as ReturnType<typeof setTimeout>;
   };
   const change = (event: Event) => {
     if (!event.isTrusted || !active()) return;
@@ -137,15 +176,35 @@ export function attachSystemUsageTracking(options: UsageTrackingOptions): { navi
     if (!control?.getAttribute) return;
     const tag = control.tagName.toLowerCase(), type = control.getAttribute("type");
     if (tag !== "select" && !(tag === "input" && ["date", "checkbox", "radio"].includes(type || ""))) return;
-    if (beginIntent(event)) record("interaction", options.captions.filter, headingReference());
+    if (!beginIntent(event)) return;
+    const trace: InterfaceTrace | undefined = timestamps ? {
+      action: control.closest("[data-audit-filter]") ? "filter" : "controlChange", eventMs: now(), tab: activeTab(control, doc),
+    } : undefined;
+    record("interaction", options.captions.filter, headingReference(), trace ? 0 : 1500, trace);
   };
   const keyboard = (event: Event) => {
     // Update intent time only: never inspect the key, typed content or a field value.
     const target = event.target as HTMLInputElement | null;
     if (target?.getAttribute?.("type") === "password") return;
-    beginIntent(event);
+    if (!beginIntent(event) || !timestamps) return;
+    prepareChoice(event);
+    const initialPath = path, eventMs = now();
+    const tab = target?.closest?.('[role="tab"]');
+    if (!tab) return;
+    const previous = doc.activeElement;
+    win.setTimeout(() => {
+      const current = doc.activeElement;
+      if (!active() || initialPath !== path || !current || current === previous ||
+          current.getAttribute("role") !== "tab" || current.getAttribute("aria-selected") !== "true") return;
+      const selected = tabFor(current);
+      if (!selected) return;
+      const label = cleanUsageTitle(current.getAttribute("aria-label") || current.textContent);
+      record("interaction", `${options.captions.button}${label ? `: ${label}` : ""}`, headingReference(), 1500,
+        { action: "tab", eventMs, tab: selected });
+    }, 0);
   };
-  const paused = () => { if (doc.visibilityState !== "visible" || win.navigator.onLine === false) { lastIntent = -Infinity; dropPending(); } };
+  const paused = () => { if (doc.visibilityState !== "visible" || win.navigator.onLine === false) { lastIntent = -Infinity; if (timestamps) clearGesture(intentOwner); dropPending(); } };
+  if (timestamps) doc.addEventListener("pointerup", prepareChoice, true);
   doc.addEventListener("click", click, true); doc.addEventListener("input", input, true); doc.addEventListener("change", change, true); doc.addEventListener("keydown", keyboard, true);
   doc.addEventListener("visibilitychange", paused); win.addEventListener("offline", paused);
   const Observer = (win as Window & { MutationObserver?: typeof MutationObserver }).MutationObserver;
@@ -155,12 +214,17 @@ export function attachSystemUsageTracking(options: UsageTrackingOptions): { navi
     navigate(value: string) {
       const next = cleanUsagePath(value);
       if (next === path) return;
+      if (timestamps && searchTimer) {
+        win.clearTimeout(searchTimer as unknown as number);
+        searchTimer = undefined;
+      }
       path = next; pageRecorded = false;
       if (now() - lastIntent <= 5000) recordPage();
     },
     stop() {
-      stopped = true; if (currentIntent?.owner === intentOwner) currentIntent = null;
+      stopped = true; if (timestamps) clearGesture(intentOwner); if (currentIntent?.owner === intentOwner) currentIntent = null;
       dropPending(); lastRecorded.clear(); observer?.disconnect();
+      if (timestamps) { clearSelection(intentOwner); doc.removeEventListener("pointerup", prepareChoice, true); }
       doc.removeEventListener("click", click, true); doc.removeEventListener("input", input, true); doc.removeEventListener("change", change, true); doc.removeEventListener("keydown", keyboard, true);
       doc.removeEventListener("visibilitychange", paused); win.removeEventListener("offline", paused);
     },

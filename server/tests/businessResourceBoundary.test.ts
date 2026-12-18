@@ -9,6 +9,7 @@ import { assertBusinessProjectAccess } from "../_core/authz/business-projects";
 import { assertBusinessTranslationAccess } from "../_core/authz/business-resources";
 import { assertMediaAccess, assertMediaInputAccess, assertMediaMutationAccess, mediaAccessPort } from "../_core/authz/media-access";
 import { router, protectedProcedure } from "../_core/trpc";
+import { backupReply } from "../services/timestamp-audit/backups";
 import { BUSINESS_GUARDED_ROLES, businessRpcAllowed } from "../../shared/business-role-policy";
 import * as schema from "../../drizzle/schema";
 import { getTableName } from "drizzle-orm";
@@ -169,7 +170,7 @@ describe("Private storage commands, without a storage connection", () => {
     const source = ts.createSourceFile("backups.ts", readFileSync("server/routers/system/backups.router.ts", "utf8"), ts.ScriptTarget.Latest, true);
     let expression = ""; function walk(node: ts.Node) { if (ts.isPropertyAssignment(node) && node.name.getText(source) === "restore") expression = node.initializer.getText(source); ts.forEachChild(node, walk); } walk(source);
     const restore = vi.fn(async () => {}), getStream = vi.fn(async () => ({ stream: Readable.from([Buffer.from('{"fixture":true}')]) }));
-    const procedure = vm.runInNewContext(ts.transpileModule(`(${expression})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, { z, TRPCError, protectedProcedure, Buffer,
+    const procedure = vm.runInNewContext(ts.transpileModule(`(${expression})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, { z, TRPCError, protectedProcedure, Buffer, backupReply,
       db: { getBackupById: async () => ({ id: 1, fileKey: "cmms/backups/fixture", name: "fixture" }), restoreFromBackup: restore, createAuditLog: async () => {} }, storageGetStream: getStream,
     });
     await router({ backups: router({ restore: procedure }) }).createCaller({ user: user("admin") } as any).backups.restore({ id: 1 });

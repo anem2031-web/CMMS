@@ -27,6 +27,7 @@ export default function SystemUsageTracker() {
     const copy = systemUsageCopy(language);
     const active = attachSystemUsageTracking({ document, window, initialPath: latestLocation.current,
       captions: { page: path => systemUsagePageLabel(path, language), search: copy.searchAction, filter: copy.filterAction, button: copy.buttonAction, dialog: copy.openDialog, unknownPage: copy.systemPage },
+      timestamps: import.meta.env.VITE_TIMESTAMP_AUDIT_UI_ENABLED === "true",
       send: input => send.current(input),
     });
     listener.current = active;

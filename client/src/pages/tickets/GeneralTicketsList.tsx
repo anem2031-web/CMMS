@@ -1,3 +1,4 @@
+import { noteChoice } from "@/lib/interface-timestamps";
 import { trpc } from "@/lib/trpc";
 import { readHistoryEntryState, writeHistoryEntryState } from "@/lib/backStack";
 import { summarizeSubTicketFamily, TICKET_CLOSED_STATUSES } from "@shared/ticketUiRules";
@@ -242,7 +243,7 @@ export default function GeneralTicketsList() {
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">{t.common.status}</span>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <Select value={statusFilter} onValueChange={value => { noteChoice("filter"); setStatusFilter(value); }}>
             <SelectTrigger className="w-[180px]">
               <SelectValue placeholder={t.common.status} />
             </SelectTrigger>
@@ -256,7 +257,7 @@ export default function GeneralTicketsList() {
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">{t.tickets.priority}</span>
-          <Select value={priorityFilter} onValueChange={setPriorityFilter}>
+          <Select value={priorityFilter} onValueChange={value => { noteChoice("filter"); setPriorityFilter(value); }}>
             <SelectTrigger className="w-[160px]">
               <SelectValue placeholder={t.tickets.priority} />
             </SelectTrigger>
@@ -270,7 +271,7 @@ export default function GeneralTicketsList() {
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">{t.tickets.site}</span>
-          <Select value={siteFilter} onValueChange={v => { setSiteFilter(v); setSectionFilter("all"); }}>
+          <Select value={siteFilter} onValueChange={v => { noteChoice("filter"); setSiteFilter(v); setSectionFilter("all"); }}>
             <SelectTrigger className="w-[160px]">
               <SelectValue placeholder={t.tickets.site} />
             </SelectTrigger>
@@ -285,7 +286,7 @@ export default function GeneralTicketsList() {
         {siteFilter !== "all" && (
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">{t.tickets.section}</span>
-            <Select value={sectionFilter} onValueChange={setSectionFilter}>
+            <Select value={sectionFilter} onValueChange={value => { noteChoice("filter"); setSectionFilter(value); }}>
               <SelectTrigger className="w-[160px]">
                 <SelectValue placeholder={t.tickets.section} />
               </SelectTrigger>
@@ -301,7 +302,7 @@ export default function GeneralTicketsList() {
         {allTechnicians.length > 0 && (
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">{t.tickets.technician}</span>
-            <Select value={technicianFilter} onValueChange={setTechnicianFilter}>
+            <Select value={technicianFilter} onValueChange={value => { noteChoice("filter"); setTechnicianFilter(value); }}>
               <SelectTrigger className="w-[170px]">
                 <SelectValue placeholder={t.tickets.technician} />
               </SelectTrigger>
@@ -341,6 +342,7 @@ export default function GeneralTicketsList() {
             return (
               <Card
                 key={ticket.id}
+                data-audit-action={familyExpanded ? "collapse" : "details"} data-audit-target="ticket" data-audit-id={ticket.id} data-audit-reference={ticket.ticketNumber}
                 className="hover:shadow-lg hover:border-primary/20 transition-all duration-200 cursor-pointer"
                 onClick={() => {
                   if (!hasSubTickets) {
@@ -427,7 +429,7 @@ export default function GeneralTicketsList() {
                         <button
                           type="button"
                           className="rounded-lg border bg-background p-3 text-start hover:bg-muted/50 transition-colors"
-                          onClick={() => setLocation(`/tickets/${ticket.id}`)}
+                          data-audit-action="details" data-audit-target="ticket" data-audit-id={ticket.id} data-audit-reference={ticket.ticketNumber} onClick={() => setLocation(`/tickets/${ticket.id}`)}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div>
@@ -444,7 +446,7 @@ export default function GeneralTicketsList() {
                         <button
                           type="button"
                           className="rounded-lg border bg-background p-3 text-start hover:bg-muted/50 transition-colors"
-                          onClick={() => setExpandedSubTickets(prev => ({ ...prev, [ticket.id]: !prev[ticket.id] }))}
+                          data-audit-action={subTicketsExpanded ? "collapse" : "details"} data-audit-target="ticket" data-audit-id={ticket.id} data-audit-reference={ticket.ticketNumber} onClick={() => setExpandedSubTickets(prev => ({ ...prev, [ticket.id]: !prev[ticket.id] }))}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div>
@@ -464,7 +466,7 @@ export default function GeneralTicketsList() {
                               key={child.id}
                               type="button"
                               className="rounded-lg border bg-muted/20 p-3 text-start hover:border-primary/30 hover:bg-muted/40 transition-colors"
-                              onClick={() => setLocation(`/tickets/${child.id}`)}
+                              data-audit-action="details" data-audit-target="ticket" data-audit-id={child.id} data-audit-reference={child.ticketNumber} onClick={() => setLocation(`/tickets/${child.id}`)}
                             >
                               <div className="flex items-start justify-between gap-2">
                                 <div className="min-w-0">

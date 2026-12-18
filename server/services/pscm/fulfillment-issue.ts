@@ -1,3 +1,4 @@
+import { notePscmResult } from "../timestamp-audit/pscm-result";
 import { TRPCError } from "@trpc/server";
 import { sql } from "drizzle-orm";
 import { specificationAvailableSql } from "../purchase-specification-guards";
@@ -83,7 +84,7 @@ export async function issuePscmFulfillment(input: PscmFulfillmentIssueInput, act
         Number(replay.quantity) !== input.quantity || Number(replay.deliveredToId) !== input.deliveredToId) {
         throw new TRPCError({ code: "CONFLICT", message: "معرف الصرف مستخدم لعملية تسليم أخرى" });
       }
-      return { deliveryNumber: String(replay.deliveryNumber) };
+      return notePscmResult({ deliveryNumber: String(replay.deliveryNumber) }, true);
     }
 
     assertCanPerformItemStatusAction("confirmDeliveryToRequester", { userId: actorId, role: actor.role }, item.status);
@@ -164,6 +165,6 @@ export async function issuePscmFulfillment(input: PscmFulfillmentIssueInput, act
       (operationKey,purchaseOrderItemId,lotId,quantity,deliveredToId,deliveryNumber,deliveryDocumentId,orderQuantity)
       VALUES (${operationKey},${input.purchaseOrderItemId},${input.lotId},${input.quantity},${input.deliveredToId},
         ${resolution.deliveryNumber},${resolution.deliveryDocumentId},${(added / orderScale).toFixed(6)})`);
-    return { deliveryNumber: resolution.deliveryNumber };
+    return notePscmResult({ deliveryNumber: resolution.deliveryNumber }, false);
   });
 }

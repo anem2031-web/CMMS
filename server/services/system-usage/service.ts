@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { beginInterfaceEvent } from "../timestamp-audit/interface";
 import { TRPCError } from "@trpc/server";
 import { sql, type SQL } from "drizzle-orm";
 import { canRoleAccessPath } from "../../../shared/roles";
@@ -18,7 +19,7 @@ export type SystemUsageDependencies = {
   onError?(reason: string): void;
 };
 export type SystemUsageOperation = { rpcPath: string; pagePath?: string; outcome: SystemUsageOutcome };
-type PendingEvent = { eventId: string; actor: SystemUsageActor; kind: SystemUsageKind; source: "client" | "server";
+type PendingEvent = { acceptedTrace?: () => void; eventId: string; actor: SystemUsageActor; kind: SystemUsageKind; source: "client" | "server";
   path: string | null; title: string | null; reference: string | null; rpcPath: string | null; outcome: SystemUsageOutcome | null; at: number };
 const actorMetadata = (actor: SystemUsageActor): SystemUsageActor => ({ id: actor.id, role: actor.role, isActive: actor.isActive });
 const PAGE_PATH = /^\/[A-Za-z0-9_/-]*$/;
@@ -107,7 +108,12 @@ export function createSystemUsageService(deps: SystemUsageDependencies) {
     const [result] = await db.execute(sql`INSERT IGNORE INTO system_usage_events
       (eventId,userId,roleSnapshot,kind,source,path,title,reference,rpcPath,outcome,occurredAt) VALUES
       ${sql.join(authorized.map(value => sql`(${value.eventId},${value.actor.id},${current.get(value.actor.id)!.role},${value.kind},${value.source},${value.path},${value.title},${value.reference},${value.rpcPath},${value.outcome},${utcSql(value.at)})`), sql`,`)}`);
-    return Number(result?.affectedRows ?? 0);
+    const accepted = Number(result?.affectedRows ?? 0);
+    // INSERT IGNORE does not identify skipped rows. Never replay a duplicate as a new gesture.
+    if (accepted === authorized.length) {
+      for (const value of authorized) value.acceptedTrace?.();
+    }
+    return accepted;
   }
   function signal(reason: string) { try { deps.onError?.(reason); } catch {} }
   async function drain() {
@@ -148,6 +154,7 @@ export function createSystemUsageService(deps: SystemUsageDependencies) {
     if (limits.size > 2048) limits.delete(limits.keys().next().value!);
     const unique = new Set<string>();
     const batch: PendingEvent[] = input.events.filter(value => !unique.has(value.eventId) && !!unique.add(value.eventId)).map(value => ({
+      acceptedTrace: value.trace ? beginInterfaceEvent(actor, value, safeSystemUsageReference(value.reference)) : undefined,
       eventId: value.eventId, actor: actorMetadata(actor), kind: value.kind, source: "client", path: safeSystemUsagePath(value.path),
       title: safeSystemUsageText(value.title), reference: safeSystemUsageReference(value.reference), rpcPath: null, outcome: null, at: timestamp,
     }));

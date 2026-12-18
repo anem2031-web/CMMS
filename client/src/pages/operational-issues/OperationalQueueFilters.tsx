@@ -1,3 +1,4 @@
+import { noteChoice } from "@/lib/interface-timestamps";
 import { TechnicianCombobox } from "@/components/tickets/TechnicianCombobox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -17,10 +18,10 @@ export function OperationalQueueFilters({ language, value, recipients, onChange 
 }) {
   const text = operationalQueueText[language];
   const sorted = [...recipients].sort((a, b) => a.name.localeCompare(b.name, language, { sensitivity: "base" }) || a.id - b.id);
-  return <div className="grid grid-cols-1 gap-3 rounded-lg border p-3 sm:grid-cols-2 lg:grid-cols-4">
+  return <div data-audit-filter="" className="grid grid-cols-1 gap-3 rounded-lg border p-3 sm:grid-cols-2 lg:grid-cols-4">
     <div role="group" aria-labelledby="operational-recipient-label" className="space-y-1">
       <Label id="operational-recipient-label">{text.recipient}</Label>
-      <TechnicianCombobox value={value.recipientId} onValueChange={recipientId => onChange({ ...value, recipientId })}
+      <TechnicianCombobox value={value.recipientId} onValueChange={recipientId => { noteChoice("filter"); onChange({ ...value, recipientId }); }}
         options={[{ value: "all", label: text.allRecipients }, ...sorted.map(row => ({ value: String(row.id), label: row.name }))]}
         placeholder={text.allRecipients} searchPlaceholder={text.searchRecipients} emptyText={text.noRecipients} />
     </div>

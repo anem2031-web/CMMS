@@ -7,6 +7,7 @@ import {
   createCatalogIntegrationTokenValue,
 } from "../authz/catalog-integration-token";
 import { getDb } from "./client";
+import { catalogRevocationReply } from "../../services/timestamp-audit/catalog-tokens";
 
 async function requireDatabase() {
   const db = await getDb();
@@ -58,8 +59,9 @@ export async function revokeCatalogIntegrationToken(id: number, actorId: number)
       revokedAt: catalogIntegrationTokens.revokedAt,
     }).from(catalogIntegrationTokens).where(eq(catalogIntegrationTokens.id, id)).for("update");
     if (!record) throw new TRPCError({ code: "NOT_FOUND", message: "رمز الربط غير موجود" });
+    let write: unknown;
     if (record.revokedAt === null) {
-      await tx.update(catalogIntegrationTokens).set({
+      write = await tx.update(catalogIntegrationTokens).set({
         revokedById: actorId,
         revokedAt: sql`CURRENT_TIMESTAMP`,
       }).where(eq(catalogIntegrationTokens.id, id));
@@ -71,7 +73,7 @@ export async function revokeCatalogIntegrationToken(id: number, actorId: number)
         newValues: { name: record.name },
       });
     }
-    return { success: true as const };
+    return catalogRevocationReply(actorId, id, typeof record.revokedAt === "string" && record.revokedAt.length > 0, write);
   });
 }
 

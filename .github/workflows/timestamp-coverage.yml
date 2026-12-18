@@ -1,0 +1,26 @@
+name: Timestamp audit coverage
+
+on:
+  pull_request:
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  timestamp-coverage:
+    name: Timestamp classification
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+      - name: Install static analysis dependencies
+        run: pnpm install --no-frozen-lockfile --ignore-scripts
+      - name: Verify timestamp classification and run scanner tests
+        run: pnpm run check:timestamp

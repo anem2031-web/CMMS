@@ -25,6 +25,9 @@ import { yourWorkRpcAllowed } from "../../shared/your-work";
 import { supplyWaitRpcAllowed } from "../../shared/purchase-supply-wait";
 import { systemUsageRpcAllowed } from "../../shared/system-usage";
 
+import { createTransactionObserver } from "../services/timestamp-audit/observer";
+import { originatingEvent, timestampWriter } from "../services/timestamp-audit/interface";
+
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
 });
@@ -143,7 +146,33 @@ const systemUsageOperation = t.middleware(async opts => {
   }
   return result;
 });
-const baseProcedure = t.procedure.use(responseGuard).use(restrictedModuleGuard).use(roleScopeGuard).use(businessGuard).use(technicianGuard).use(observerGuard).use(mediaInputGuard).use(systemUsageOperation);
+// Independent, default-off timing around the existing guards and resolver.
+// No extra input reads, awaited logging, changes to context, or business retries.
+const beginAudit = createTransactionObserver(timestampWriter);
+const timestampOperation = t.middleware(async opts => {
+  if (opts.type !== "mutation" || process.env.TIMESTAMP_AUDIT_ENABLED !== "true") return opts.next();
+  const attempt = beginAudit(opts.path, opts.ctx.authenticatedUser ?? opts.ctx.user,
+    originatingEvent(opts.ctx.req?.headers, opts.batchIndex));
+  if (!attempt) return opts.next();
+
+  const capture = attempt.capture;
+  try {
+    const result = capture ? await opts.next({
+      getRawInput: async () => {
+        const input = await opts.getRawInput();
+        capture(input);
+        return input;
+      },
+    }) : await opts.next();
+    attempt.finish(result);
+    return result;
+  } catch (error) {
+    attempt.finish({ ok: false });
+    throw error;
+  }
+});
+
+const baseProcedure = t.procedure.use(responseGuard).use(timestampOperation).use(restrictedModuleGuard).use(roleScopeGuard).use(businessGuard).use(technicianGuard).use(observerGuard).use(mediaInputGuard).use(systemUsageOperation);
 export const publicProcedure = baseProcedure;
 
 const requireUser = t.middleware(async opts => {

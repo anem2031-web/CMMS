@@ -3,7 +3,7 @@ import { z } from "zod";
 import { router, protectedProcedure, managerProcedure } from "../_shared/procedures";
 import * as db from "../../_core/db";
 import { storagePut, storageGetStream } from "../../_core/storage";
-
+import { backupReply } from "../../services/timestamp-audit/backups";
 export const backupsRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     if (!["owner", "admin"].includes(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "ليس لديك صلاحية" });
@@ -66,7 +66,7 @@ export const backupsRouter = router({
     const backupData = JSON.parse(Buffer.concat(chunks).toString("utf8"));
 
     // Restore data
-    await db.restoreFromBackup(backupData);
+    const restored = await db.restoreFromBackup(backupData);
 
     await db.createAuditLog({
       userId: ctx.user.id,
@@ -76,14 +76,14 @@ export const backupsRouter = router({
       newValues: { name: backup.name, restoredAt: new Date().toISOString() },
     });
 
-    return { success: true, name: backup.name };
+    return backupReply({ success: true, name: backup.name }, "backups.restore", ctx.user.id, input.id, backup.id, restored);
   }),
 
   delete: protectedProcedure.input(z.object({ id: z.number() })).mutation(async ({ input, ctx }) => {
     if (!["owner", "admin"].includes(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "ليس لديك صلاحية" });
     const backup = await db.getBackupById(input.id);
     if (!backup) throw new TRPCError({ code: "NOT_FOUND", message: "النسخة الاحتياطية غير موجودة" });
-    await db.deleteBackup(input.id);
+    const write = await db.deleteBackup(input.id);
     await db.createAuditLog({
       userId: ctx.user.id,
       action: "delete_backup",
@@ -91,6 +91,6 @@ export const backupsRouter = router({
       entityId: input.id,
       oldValues: { name: backup.name },
     });
-    return { success: true };
+    return backupReply({ success: true }, "backups.delete", ctx.user.id, input.id, backup.id, write);
   }),
 });

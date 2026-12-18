@@ -83,7 +83,7 @@ export function OperationalIssueQueue({ process = false, returnsOnly = false, se
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg border p-3 text-sm">
         <p>{text.totalCost}: {detail.data.cost.issued.toFixed(2)} {text.currency}</p><p>{text.returned}: {detail.data.cost.returned.toFixed(2)} {text.currency}</p><p className="font-semibold">{text.netCost}: {detail.data.cost.net.toFixed(2)} {text.currency}</p>
       </div>
-      {!returnsOnly && canProcess && detail.data.order.status === "pending" && <Button disabled={approve.isPending} onClick={() => void run(() => approve.mutateAsync({ id: Number(id), revision: Number(detail.data!.order.revision) }))}>{text.approve}</Button>}
+      {!returnsOnly && canProcess && detail.data.order.status === "pending" && <Button data-audit-action="approve" data-audit-target="operational_issue" data-audit-id={id} data-audit-reference={detail.data.order.orderNumber} disabled={approve.isPending} onClick={() => void run(() => approve.mutateAsync({ id: Number(id), revision: Number(detail.data!.order.revision) }))}>{text.approve}</Button>}
       {canSeeStock && stock.error && <p role="alert" className="text-destructive">{stock.error.message}</p>}
       {!returnsOnly && (detail.data.items.some(line => line.dispatchContext != null) ? <PreparedDispatchPanel key={id} order={detail.data.order} lines={detail.data.items} stocks={stock.data?.items}
         canProcess={canProcess} loading={stock.isFetching} procurementReady={Boolean(stock.data?.procurementReady)} dispatch={detail.data.dispatch || []} refresh={refresh} /> : detail.data.items.map(line => <OperationalStockPanel key={`${id}:${line.id}`} line={line} stock={stock.data?.items.find(item => item.itemId === Number(line.id))}
@@ -107,7 +107,7 @@ export function OperationalIssueQueue({ process = false, returnsOnly = false, se
         <div><p className="font-semibold">{order.orderNumber}</p><p className="text-sm text-muted-foreground">{order.siteName} / {order.sectionName} · {text.collector}: {order.collectorName}</p>
           {process && <MaterialRequestMeta creatorName={order.creatorName} sentAt={order.createdAt} language={language} />}
         </div>
-        <div className="flex gap-2 items-center"><Badge variant="outline">{text[order.status]}</Badge><Button variant="outline" onClick={() => setId(order.id)}>{text.details}</Button></div>
+        <div className="flex gap-2 items-center"><Badge variant="outline">{text[order.status]}</Badge><Button data-audit-action="details" data-audit-target="operational_issue" data-audit-id={order.id} data-audit-reference={order.orderNumber} variant="outline" onClick={() => setId(order.id)}>{text.details}</Button></div>
       </CardContent>
     </Card>{paged && Number(order.id) === id && detailPanel}</Fragment>)}</div>
     {!paged && detailPanel}

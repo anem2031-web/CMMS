@@ -1,3 +1,4 @@
+import { noteChoice } from "@/lib/interface-timestamps";
 import { InventoryBooks, loadBookLots } from "@/components/inventory/InventoryBooks";
 import { InventoryQuantitySummary } from "@/components/inventory/InventoryQuantitySummary";
 import { InventoryIssueUnitDialog, type InventoryIssueUnitItem } from "@/components/inventory/InventoryIssueUnitDialog";
@@ -632,7 +633,7 @@ export default function Inventory() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-w-3xl">
         <div className="space-y-1.5">
           <Label className="text-xs">المخزن</Label>
-          <Select value={selectedWarehouseId} onValueChange={setSelectedWarehouseId}>
+          <Select value={selectedWarehouseId} onValueChange={value => { noteChoice("filter"); setSelectedWarehouseId(value); }}>
             <SelectTrigger><SelectValue placeholder="اختر المخزن..." /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">كل المستودعات</SelectItem>
@@ -670,7 +671,7 @@ export default function Inventory() {
           <Checkbox
             id="hide-zero-stock"
             checked={hideZeroStock}
-            onCheckedChange={(checked) => setHideZeroStock(checked === true)}
+            onCheckedChange={(checked) => { noteChoice("filter"); setHideZeroStock(checked === true); }}
           />
           <Label htmlFor="hide-zero-stock" className="text-sm font-normal cursor-pointer">
             إخفاء الأصناف ذات الرصيد صفر
@@ -746,7 +747,7 @@ export default function Inventory() {
           )}
         </div>
 
-        <Select value={sortBy} onValueChange={(v: any) => setSortBy(v)}>
+        <Select value={sortBy} onValueChange={(v: any) => { noteChoice("filter"); setSortBy(v); }}>
           <SelectTrigger className="w-full md:w-[170px] gap-1.5">
             <ArrowDownUp className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
             <SelectValue placeholder="ترتيب حسب" />
@@ -760,7 +761,7 @@ export default function Inventory() {
 
         <div className="flex items-center gap-1.5">
           <Input
-            type="date"
+            type="date" data-audit-filter=""
             value={dateFrom}
             onChange={e => setDateFrom(e.target.value)}
             className="w-full md:w-[150px]"
@@ -769,7 +770,7 @@ export default function Inventory() {
           />
           <span className="text-xs text-muted-foreground shrink-0">إلى</span>
           <Input
-            type="date"
+            type="date" data-audit-filter=""
             value={dateTo}
             onChange={e => setDateTo(e.target.value)}
             className="w-full md:w-[150px]"
@@ -854,7 +855,7 @@ export default function Inventory() {
                   <tr
                     key={item.id}
                     className="border-t hover:bg-muted/30 transition-colors cursor-pointer"
-                    onClick={() => setSelectedItemId(item.id)}
+                    data-audit-action="details" data-audit-target="inventory" data-audit-id={item.id} onClick={() => setSelectedItemId(item.id)}
                   >
                     <td className="whitespace-nowrap px-3 py-2.5 text-center tabular-nums">
                       {firstItemIndex + index + 1}
@@ -911,7 +912,7 @@ export default function Inventory() {
                     <td className="px-3 py-2.5 text-muted-foreground">
                       {item.lastPurchasePrice ? `${parseFloat(item.lastPurchasePrice).toLocaleString()} ر.س` : "—"}
                     </td>
-                    <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
+                    <td data-audit-ignore="" className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center gap-1 justify-end">
                         {item.manufacturerBarcode && (
                           <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setPrintBarcode(item)} title="طباعة باركود">

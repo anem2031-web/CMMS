@@ -8,7 +8,7 @@ import { detectLanguage } from "../../services/translation/translation";
 import { queueTranslation } from "../../services/translation/translationEngine";
 import { localizeNamedRecords } from "../../services/translation/localizedMasterData";
 import { canCreateUserRole } from "../../../shared/business-role-policy";
-
+import { accountReply, accountWriteReply } from "../../services/timestamp-audit/account-changes";
 export const usersRouter = router({
   list: protectedProcedure.query(async ({ ctx }) => {
     const rows = await cacheManager.getOrCompute(
@@ -33,11 +33,11 @@ export const usersRouter = router({
       throw new TRPCError({ code: "FORBIDDEN", message: "فقط المالك يمكنه تغيير الأدوار" });
     }
     const oldUser = await db.getUserById(input.userId);
-    await db.updateUserRole(input.userId, input.role);
+    const write = await db.updateUserRole(input.userId, input.role);
     await db.createAuditLog({ userId: ctx.user.id, action: "update_role", entityType: "user", entityId: input.userId, oldValues: { role: oldUser?.role }, newValues: { role: input.role } });
     // Invalidate user cache
     invalidateCache.users();
-    return { success: true };
+    return accountReply("users.updateRole", input.userId, oldUser, input, write);
   }),
 
   update: protectedProcedure.input(z.object({
@@ -54,7 +54,7 @@ export const usersRouter = router({
     const oldUser = await db.getUserById(input.id);
     if (!oldUser) throw new TRPCError({ code: "NOT_FOUND", message: "المستخدم غير موجود" });
     const { id, ...updateData } = input;
-    await db.updateUser(id, updateData);
+    const write = await db.updateUser(id, updateData);
     if (updateData.name?.trim()) {
       const sourceLanguage = await detectLanguage(updateData.name);
       void queueTranslation({ entityType: "USER", entityId: id, fields: [{ fieldName: "name", text: updateData.name.trim() }], sourceLanguage, userId: ctx.user.id })
@@ -62,7 +62,7 @@ export const usersRouter = router({
     }
     await db.createAuditLog({ userId: ctx.user.id, action: "update_user", entityType: "user", entityId: id, oldValues: { name: oldUser.name, email: oldUser.email, role: oldUser.role }, newValues: updateData });
     invalidateCache.users();
-    return { success: true };
+    return accountReply("users.update", id, oldUser, updateData, write);
   }),
 
   // ── التوقيع الإلكتروني — رفع/حذف صورة توقيع مستخدم (admin/owner فقط) ──
@@ -76,7 +76,7 @@ export const usersRouter = router({
     }
     const oldUser = await db.getUserById(input.userId);
     if (!oldUser) throw new TRPCError({ code: "NOT_FOUND", message: "المستخدم غير موجود" });
-    await db.updateUser(input.userId, { signatureUrl: input.signatureUrl } as any);
+    const write = await db.updateUser(input.userId, { signatureUrl: input.signatureUrl } as any);
     await db.createAuditLog({
       userId: ctx.user.id,
       action: input.signatureUrl ? "upload_signature" : "remove_signature",
@@ -86,7 +86,7 @@ export const usersRouter = router({
       newValues: { signatureUrl: input.signatureUrl },
     });
     invalidateCache.users();
-    return { success: true };
+    return accountWriteReply({ action: "users.updateSignature", previousId: oldUser.id, hasSignature: !!input.signatureUrl }, input.userId, write);
   }),
 
   create: protectedProcedure.input(z.object({
@@ -124,9 +124,9 @@ export const usersRouter = router({
       throw new TRPCError({ code: "FORBIDDEN", message: "ليس لديك صلاحية" });
     }
     const hash = await bcrypt.hash(input.newPassword, 10);
-    await db.updateUserPassword(input.userId, hash);
+    const write = await db.updateUserPassword(input.userId, hash);
     await db.createAuditLog({ userId: ctx.user.id, action: "reset_password", entityType: "user", entityId: input.userId });
-    return { success: true };
+    return accountWriteReply({ action: "users.resetPassword" }, input.userId, write);
   }),
 
   delete: protectedProcedure.input(z.object({
@@ -147,10 +147,10 @@ export const usersRouter = router({
     const user = await db.getUserById(input.id);
     if (!user) throw new TRPCError({ code: "NOT_FOUND", message: "المستخدم غير موجود" });
     if (user.role === "owner") throw new TRPCError({ code: "FORBIDDEN", message: "لا يمكن حذف المالك" });
-    await db.deleteUser(input.id);
+    const write = await db.deleteUser(input.id);
     await db.createAuditLog({ userId: ctx.user.id, action: "delete_user", entityType: "user", entityId: input.id, oldValues: { name: user.name, email: user.email, role: user.role } });
     invalidateCache.users();
-    return { success: true };
+    return accountWriteReply({ action: "users.delete", previousId: user.id }, input.id, write);
   }),
 
   toggleActive: protectedProcedure.input(z.object({
@@ -163,10 +163,10 @@ export const usersRouter = router({
     const user = await db.getUserById(input.id);
     if (!user) throw new TRPCError({ code: "NOT_FOUND", message: "المستخدم غير موجود" });
     if (user.role === "owner") throw new TRPCError({ code: "FORBIDDEN", message: "لا يمكن تعطيل المالك" });
-    await db.toggleUserActive(input.id, input.isActive);
+    const write = await db.toggleUserActive(input.id, input.isActive);
     await db.createAuditLog({ userId: ctx.user.id, action: input.isActive ? "activate_user" : "deactivate_user", entityType: "user", entityId: input.id });
     invalidateCache.users();
-    return { success: true };
+    return accountReply("users.toggleActive", input.id, user, input, write);
   }),
 
   listTechnicians: protectedProcedure.query(async ({ ctx }) => {

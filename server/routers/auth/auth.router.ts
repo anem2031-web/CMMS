@@ -11,7 +11,7 @@ import { generateTwoFactorSecret, verifyTwoFactorToken, verifyBackupCode, hashBa
 import { rateLimiters } from "../../_core/rateLimiter";
 import { sdk } from "../../_core/sdk";
 import { getTwoFactorEnforcementStatus } from "../../_core/twoFactorEnforcement";
-
+import { passwordChangeReply } from "../../services/timestamp-audit/authentication";
 export const authRouter = router({
   me: publicProcedure.query(opts => {
     if (opts.ctx.authFailure === "dependency") {
@@ -72,7 +72,7 @@ export const authRouter = router({
       if (!valid) throw new TRPCError({ code: "UNAUTHORIZED", message: "كلمة المرور الحالية غير صحيحة" });
     }
     const hash = await bcrypt.hash(input.newPassword, 10);
-    await db.updateUserPassword(ctx.user.id, hash);
-    return { success: true };
+    const write = await db.updateUserPassword(ctx.user.id, hash);
+    return passwordChangeReply(ctx.user.id, write);
   }),
 });
