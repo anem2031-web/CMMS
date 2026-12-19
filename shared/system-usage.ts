@@ -37,7 +37,7 @@ export type SystemUsageSummaryInput = z.infer<typeof systemUsageSummaryInput>;
 export type SystemUsageTimelineInput = z.infer<typeof systemUsageTimelineInput>;
 export type SystemUsageKind = "login" | "page" | "dialog" | "interaction" | "operation";
 export type SystemUsageOutcome = "success" | "failure" | "not_completed";
-export type SystemUsageEvent = { id: number; at: string; kind: SystemUsageKind; source: "client" | "server";
+export type SystemUsageEvent = { auditAction?: string; searchText?: string; id: number; at: string; kind: SystemUsageKind; source: "client" | "server";
   path: string | null; title: string | null; reference: string | null; rpcPath: string | null; outcome: SystemUsageOutcome | null };
 export type SystemUsageUserSummary = { userId: number; name: string | null; username: string | null; role: string; isActive: number;
   firstLoginAt: string | null; firstActivityAt: string | null; lastActivityAt: string | null; lastEvent: SystemUsageEvent | null };

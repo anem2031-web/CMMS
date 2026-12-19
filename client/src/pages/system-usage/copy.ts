@@ -67,13 +67,31 @@ export function systemUsagePageLabel(path: string | null | undefined, language: 
   const labels = screens.find(([pattern]) => pattern.test(value))?.[1];
   return labels?.[usageLanguage(language) === "ar" ? 0 : usageLanguage(language) === "en" ? 1 : 2] || systemUsageCopy(language).systemPage;
 }
-export function systemUsageActionLabel(event: { kind: string; title?: string | null; rpcPath?: string | null }, language: string): string {
+const namedButtons: Record<string, [string, string, string]> = {
+  newOrder: ["إنشاء طلب شراء", "New purchase order", "نئی خریداری کی درخواست"],
+  openCatalog: ["فتح الكتالوج", "Open catalog", "کیٹلاگ کھولیں"],
+  selectCatalogItem: ["اختيار صنف من الكتالوج", "Select catalog item", "کیٹلاگ سے چیز منتخب کریں"],
+  saveDraft: ["حفظ مسودة الطلب", "Save order draft", "مسودہ محفوظ کریں"],
+  submitOrder: ["إرسال طلب الشراء", "Submit purchase order", "خریداری کی درخواست بھیجیں"],
+  requestDelete: ["طلب حذف طلب الشراء", "Request order deletion", "خریداری کی درخواست حذف کرنے کی درخواست"],
+  confirmDelete: ["تأكيد حذف طلب الشراء", "Confirm order deletion", "حذف کرنے کی تصدیق کریں"],
+  cancelDelete: ["إلغاء الحذف", "Cancel deletion", "حذف کرنا منسوخ کریں"],
+  removeItem: ["إزالة الصنف من الطلب", "Remove item from order", "درخواست سے چیز ہٹائیں"],
+  removeImage: ["إزالة الصورة", "Remove photo", "تصویر ہٹائیں"],
+  back: ["رجوع", "Back", "واپس"],
+};
+export function systemUsageActionLabel(event: { auditAction?: string; kind: string; title?: string | null; rpcPath?: string | null }, language: string): string {
   const c = systemUsageCopy(language);
   if (event.kind === "login") return c.login;
   if (event.kind === "logout") return c.logout;
   if (event.kind === "page") return c.openPage;
   if (event.kind === "dialog") return `${c.openDialog}${event.title ? `: ${event.title}` : ""}`;
-  if (event.kind === "interaction") return event.title || c.buttonAction;
+  if (event.kind === "interaction") {
+    const name = event.auditAction && Object.hasOwn(namedButtons, event.auditAction) ? namedButtons[event.auditAction] : undefined;
+    if (event.auditAction === "selectCatalogItem" && event.title && event.title !== c.buttonAction) return event.title;
+    if (name) return c.buttonAction + " — " + name[usageLanguage(language) === "ar" ? 0 : usageLanguage(language) === "en" ? 1 : 2];
+    return event.title || c.buttonAction;
+  }
   const method = (event.rpcPath || "").split(".").at(-1)?.toLowerCase() || "";
   const actions: Array<[RegExp, string]> = [[/pdf|export|download|print/, c.download], [/delete|remove/, c.remove], [/reject/, c.reject], [/cancel/, c.cancel], [/approve|accept/, c.approve], [/confirm/, c.confirm], [/receive/, c.receive], [/issue|deliver/, c.issue], [/assign|reassign/, c.assign], [/create|add/, c.create], [/update|save|edit/, c.update], [/start|resume/, c.start], [/submit|send/, c.submit], [/get|read|list|detail/, c.details]];
   return actions.find(([pattern]) => pattern.test(method))?.[1] || c.systemAction;

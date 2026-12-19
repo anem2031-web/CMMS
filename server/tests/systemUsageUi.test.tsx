@@ -36,6 +36,13 @@ function render() {
 }
 beforeEach(() => { f.actor = { id: 1, role: "admin", isActive: 1 }; f.language = "ar"; f.states = []; f.enabled = true; f.loading = false; f.error = null; vi.clearAllMocks(); });
 describe("System usage monitoring page", () => {
+  it("names purchase controls separately from their transaction outcome in all three languages", () => {
+    for (const [language, text] of [["ar", "تأكيد حذف طلب الشراء"], ["en", "Confirm order deletion"], ["ur", "حذف کرنے کی تصدیق کریں"]]) {
+      const caption = systemUsageActionLabel({ kind:"interaction", auditAction:"confirmDelete", title:"Button" }, language);
+      expect(caption).toContain(text);
+    }
+    expect(systemUsageActionLabel({kind:"interaction",title:"زر حفظ",auditAction:"button"},"ar")).toBe("زر حفظ");
+  });
   it.each(["owner", "admin"])("allows the actual active %s and uses bounded automatic reads only", role => {
     f.actor.role = role; const html = render();
     expect(html).toContain("MAJED"); expect(html).toContain("2026-12-01-08:03");

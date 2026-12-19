@@ -1,3 +1,4 @@
+import { allowedSearchField, approvedSearchText } from "@shared/audit-search";
 import { activeTab, armSelection, clearGesture, clearSelection, controlTrace, markGesture, tabFor } from "./interface-timestamps";
 import type { InterfaceTrace } from "@shared/interface-timestamps";
 import { dailySessionDayKey } from "@shared/daily-session";
@@ -26,9 +27,10 @@ export function systemUsageRequestHeaders(): Record<string, string> {
 export type UsageTrackingOptions = {
   document: Document; window: Window; send: (input: SystemUsageRecordInput) => Promise<{ enabled?: boolean } | void>;
   timestamps?: boolean;
+  searchTextEnabled?: boolean;
   captions: UsageCaptions; initialPath: string; now?: () => number; uuid?: () => string;
 };
-/** Intent-only metadata. No input values, mouse positions, document contents or automatic read requests are collected. */
+/** Form values are excluded except for explicitly enabled, allowlisted search terms. */
 export function attachSystemUsageTracking(options: UsageTrackingOptions): { navigate: (path: string) => void; stop: () => void } {
   const doc = options.document, win = options.window, now = options.now || Date.now;
   const startedDay = dailySessionDayKey(now());
@@ -149,8 +151,13 @@ export function attachSystemUsageTracking(options: UsageTrackingOptions): { navi
     if (!beginIntent(event)) return;
     if (timestamps && !control.matches(selector + ', [role="tab"]') &&
         target.closest('input, textarea, select, [contenteditable="true"], [role="checkbox"], [data-audit-ignore]')) return;
-    const label = !timestamps || (control.getAttribute("role") !== "combobox" && control.matches(selector + ', [role="tab"]'))
-      ? control.getAttribute("aria-label") || control.textContent : undefined;
+    const label = !timestamps ? control.getAttribute("aria-label") || control.textContent
+      : control.getAttribute("role") !== "combobox" && control.matches(selector + ', [role="tab"]')
+        ? control.getAttribute("aria-label") || control.textContent?.trim() || control.getAttribute("title") ||
+          (control.getAttribute("aria-labelledby") || "").split(/\s+/).slice(0, 3)
+            .map(id => id ? doc.getElementById(id)?.textContent : "").filter(Boolean).join(" ") ||
+          control.querySelector?.("svg title")?.textContent
+        : undefined;
     const title = cleanUsageTitle(label);
     const dialog = control.closest('[role="dialog"], [role="alertdialog"]');
     const trace = timestamps ? controlTrace(control, doc, now()) : undefined;
@@ -164,11 +171,28 @@ export function attachSystemUsageTracking(options: UsageTrackingOptions): { navi
     const control = event.target as HTMLInputElement | null;
     if (!control?.getAttribute || control.tagName?.toLowerCase() !== "input" || control.type === "password") return;
     const description = `${control.getAttribute("aria-label") || ""} ${control.getAttribute("placeholder") || ""}`;
-    if (control.type !== "search" && !/search|بحث|تلاش/i.test(description)) return;
+    const field = control.getAttribute("data-audit-search");
+    if (!field && control.type !== "search" && !/search|بحث|تلاش/i.test(description)) return;
     if (!beginIntent(event)) return;
     if (searchTimer) win.clearTimeout(searchTimer as unknown as number);
     const trace: InterfaceTrace | undefined = timestamps ? { action: "search", eventMs: now(), tab: activeTab(control, doc) } : undefined;
-    searchTimer = win.setTimeout(() => { searchTimer = undefined; record("interaction", options.captions.search, headingReference(), trace ? 0 : 5000, trace); }, 700) as unknown as ReturnType<typeof setTimeout>;
+    const origin = path;
+    searchTimer = win.setTimeout(() => {
+      searchTimer = undefined;
+      if (!active() || (trace && origin !== path)) return;
+      // Never touch a value on unmarked controls. Do not keep it in a dedupe key or a title.
+      if (trace && options.searchTextEnabled === true && origin && field &&
+          allowedSearchField(origin, field) && control.isConnected !== false &&
+          control.getAttribute("data-audit-search") === field && ["search", "text"].includes(control.type) &&
+          !control.closest('[data-audit-ignore], [contenteditable="true"]') &&
+          !/password|one-time-code|cc-|username|email|tel/i.test(control.autocomplete || "")) {
+        try {
+          const text = approvedSearchText(control.value);
+          if (text) trace.search = { field, text };
+        } catch { /* Keep the activity even when the term is unavailable. */ }
+      }
+      record("interaction", options.captions.search, headingReference(), trace ? 0 : 5000, trace);
+    }, 700) as unknown as ReturnType<typeof setTimeout>;
   };
   const change = (event: Event) => {
     if (!event.isTrusted || !active()) return;

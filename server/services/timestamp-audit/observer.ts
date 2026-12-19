@@ -1,3 +1,4 @@
+import { deletedOrderNumber } from "./purchase-deletion";
 import { createHash } from "node:crypto";
 import { documentAction, documentDetails } from "./document-evidence";
 import { backupAction, backupPolicies, backupDetails } from "./backups";
@@ -745,7 +746,9 @@ export function createTransactionObserver(writer: Writer, clock?: AuditClock) {
           : binding.reference;
       const reference = ref && auditReference.safeParse(field(data, ref));
       const referenceNumber =
-        reference && reference.success ? reference.data : undefined;
+        path === "purchaseOrders.delete" && entityId && !reasonCode
+          ? deletedOrderNumber(data, actorId, entityId)
+          : reference && reference.success ? reference.data : undefined;
       if (
         path === "transfers.createBatch" ||
         path === "purchasePackages.submitPackageBatch"

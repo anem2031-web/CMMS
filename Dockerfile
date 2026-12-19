@@ -32,6 +32,7 @@ COPY . .
 
 # Build frontend (vite) + server (esbuild --packages=external) using project build script
 ARG VITE_TIMESTAMP_AUDIT_UI_ENABLED=false
+ARG VITE_TIMESTAMP_AUDIT_SEARCH_ENABLED=false
 RUN pnpm build
 
 # Remove dev dependencies after build

@@ -236,7 +236,7 @@ export default function GeneralTicketsList() {
             <Input
               placeholder={`${t.common.search}...`}
               value={search}
-              onChange={e => setSearch(e.target.value)}
+              data-audit-search="tickets" onChange={e => setSearch(e.target.value)}
               className={dir === "rtl" ? "pr-10" : "pl-10"}
             />
           </div>

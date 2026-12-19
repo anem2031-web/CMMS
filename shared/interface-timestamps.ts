@@ -1,11 +1,12 @@
 import { z } from "zod";
 
-// Only stable codes may cross this boundary. Free text, filters' values, typed
-// queries and the current URL are deliberately absent from this extension.
+// Only explicitly approved search controls can attach a term. No general form or URL data.
 export const interfaceActions = [
   "page",
   "dialog",
   "button",
+  "newOrder", "openCatalog", "selectCatalogItem", "removeItem", "removeImage",
+  "saveDraft", "submitOrder", "requestDelete", "confirmDelete", "cancelDelete", "back",
   "tab",
   "search",
   "filter",
@@ -130,6 +131,7 @@ export const interfaceTrace = z
   .strictObject({
     eventMs: z.number().int().safe().min(0).max(253402300799999),
     action: z.enum(interfaceActions),
+    search: z.strictObject({ field: z.string().max(16), text: z.string().max(120) }).optional().catch(undefined),
     tab: z.enum(interfaceTabs).optional(),
     target: z.enum(interfaceTargets).optional(),
     targetId: z.number().int().positive().safe().optional(),

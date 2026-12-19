@@ -791,7 +791,7 @@ export default function PurchaseOrders() {
         </div>
         <div className="flex gap-2 flex-wrap">
           <ExportButton endpoint="purchase-orders" filename="purchase-orders" />
-          <Button onClick={() => setLocation("/purchase-orders/new")} className="gap-2">
+          <Button data-audit-action="newOrder" onClick={() => setLocation("/purchase-orders/new")} className="gap-2">
             <Plus className="w-4 h-4" /> {t.purchaseOrders.createNew}
           </Button>
         </div>
@@ -1061,7 +1061,7 @@ export default function PurchaseOrders() {
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
                 <Input
                   value={delegateItemsSearch}
-                  onChange={(event) => setDelegateItemsSearch(event.target.value)}
+                  data-audit-search="orders" onChange={(event) => setDelegateItemsSearch(event.target.value)}
                   placeholder={t.workflow.purchase.delegateItemsSearchPlaceholder}
                   dir="auto"
                 />
@@ -1292,7 +1292,7 @@ export default function PurchaseOrders() {
                     <Search className={`absolute top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground ${dir === "rtl" ? "right-3" : "left-3"}`} />
                     <Input
                       value={supplySearch}
-                      onChange={(e) => setSupplySearch(e.target.value)}
+                      data-audit-search="orders" onChange={(e) => setSupplySearch(e.target.value)}
                       placeholder={t.workflow.purchase.supplySearchPlaceholder}
                       className={dir === "rtl" ? "pr-9" : "pl-9"}
                     />
@@ -1489,7 +1489,7 @@ export default function PurchaseOrders() {
         <Search className={`absolute top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground ${dir === "rtl" ? "right-3" : "left-3"}`} />
         <Input
           value={searchQuery}
-          onChange={e => setSearchQuery(e.target.value)}
+          data-audit-search="orders" onChange={e => setSearchQuery(e.target.value)}
           placeholder={t.common.searchPlaceholder}
           className={`${dir === "rtl" ? "pr-9" : "pl-9"} max-w-md`}
         />
@@ -1694,7 +1694,7 @@ export default function PurchaseOrders() {
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     {canDelete && po.sourceSystem !== "PSCM" && !["funded", "partially_purchased", "completed"].includes(po.status) && (
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={(e) => openDelete(po, e)}>
+                      <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" data-audit-action="requestDelete" aria-label={t.common.delete} onClick={(e) => openDelete(po, e)}>
                         <Trash2 className="w-4 h-4" />
                       </Button>
                     )}
@@ -1817,8 +1817,8 @@ export default function PurchaseOrders() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteOpen(false)}>{t.common.cancel}</Button>
-            <Button variant="destructive" onClick={() => deleteMutation.mutate({ id: selectedPO.id })} disabled={deleteMutation.isPending}>
+            <Button variant="outline" data-audit-action="cancelDelete" onClick={() => setDeleteOpen(false)}>{t.common.cancel}</Button>
+            <Button variant="destructive" data-audit-action="confirmDelete" aria-label={t.common.confirmDelete} onClick={() => deleteMutation.mutate({ id: selectedPO.id })} disabled={deleteMutation.isPending}>
               {deleteMutation.isPending ? t.common.deleting : t.common.delete}
             </Button>
           </DialogFooter>

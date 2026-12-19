@@ -1,3 +1,4 @@
+import { deletedOrderNumber, deletedOrderReply } from "../services/timestamp-audit/purchase-deletion";
 import { readFileSync } from "node:fs";
 import { setImmediate as tick } from "node:timers/promises";
 import type { SQL } from "drizzle-orm";
@@ -539,6 +540,22 @@ describe("reviewed transaction targets", () => {
     expect(warn).not.toHaveBeenCalled();
     expect(events).toHaveLength(Object.keys(bindings).length);
     expect(new Set(events.map(x => x.eventId)).size).toBe(events.length);
+  });
+  it("binds only the deleted order's verified number to the same actor and reply", () => {
+    vi.stubEnv("TIMESTAMP_AUDIT_ENABLED","true");
+    const {submit,begin,events}=fixture();
+    const reply=deletedOrderReply(27,4080005,{id:4080005,poNumber:"PR-2026-480475"});
+    expect(JSON.stringify(reply)).toBe('{"success":true}');
+    expect(deletedOrderNumber(reply,28)).toBeUndefined();
+    expect(submit("purchaseOrders.delete",{id:4080005},reply)).toMatchObject({entityId:4080005,referenceNumber:"PR-2026-480475"});
+    expect(submit("purchaseOrders.delete",{id:1},reply)?.referenceNumber).toBeNull();
+    expect(submit("purchaseOrders.delete",{id:1,poNumber:"PR-2026-99"},{success:true,poNumber:"PR-2026-99"})?.referenceNumber).toBeNull();
+    const denied=begin("purchaseOrders.delete",actor)!;
+    denied.capture?.({id:4080005});
+    denied.finish({ok:false,error:{code:"FORBIDDEN"}});
+    expect(events.at(-1)).toMatchObject({outcome:"denied",referenceNumber:null,entityId:null});
+    vi.stubEnv("TIMESTAMP_AUDIT_ENABLED","false");
+    expect(deletedOrderNumber(deletedOrderReply(27,1,{id:1,poNumber:"PR-2026-123"}),27)).toBeUndefined();
   });
   it("records only verified output references, no personal data, notes, form bodies or amounts", () => {
     const { submit, events } = fixture();

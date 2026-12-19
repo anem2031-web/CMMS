@@ -97,6 +97,78 @@ afterEach(async () => {
   vi.unstubAllEnvs();
 });
 describe("UI signals in the isolated server", () => {
+  it("accepts only a reviewed final search term and never writes it to the usage title", async () => {
+    vi.stubEnv("VITE_TIMESTAMP_AUDIT_SEARCH_ENABLED", "true");
+    const source = legacy();
+    await source.record(row({ path: "/purchase-orders/new",
+      trace: { action: "search", eventMs: 20, search: { field: "catalog", text: "  أسمنت  أبيض  " } }
+    }));
+    await tick();
+    expect(stored()[0]).toMatchObject({actionCode:"ui.CreatePurchaseOrder.search",searchText:"أسمنت أبيض"});
+    expect(JSON.stringify(source.execute.mock.calls.map(([s]) => dialect.sqlToQuery(s).params))).not.toContain("أسمنت");
+  });
+  it("keeps ordinary search metadata when disabled, sensitive, forged or on the wrong page", async () => {
+    const candidate = (path: string, field: string, text: string, action: "search" | "button" = "search") =>
+      row({path, trace:{eventMs:10, action, search:{field,text}}});
+    vi.stubEnv("VITE_TIMESTAMP_AUDIT_SEARCH_ENABLED","false");
+    await legacy().record(candidate("/tickets","tickets","old"));
+    await tick();
+    vi.stubEnv("VITE_TIMESTAMP_AUDIT_SEARCH_ENABLED","true");
+    const items = [
+      candidate("/inventory","orders","wrong"),
+      candidate("/inventory","items","password test"),
+      candidate("/tickets","tickets","test@example.org"),
+      candidate("/inventory","items","0551234567"),
+      candidate("/tickets","tickets","test","button"),
+      candidate("/purchase-orders","orders","https://invalid.example"),
+    ];
+    await legacy(items.length).record(...items);
+    await tick();
+    expect(stored()).toHaveLength(1 + items.length);
+    expect(stored().every(e=>!("searchText" in e))).toBe(true);
+  });
+  it("degrades gracefully on a server without the optional column", async () => {
+    vi.stubEnv("VITE_TIMESTAMP_AUDIT_SEARCH_ENABLED","true");
+    runtime.execute.mockRejectedValueOnce({code:"ER_BAD_FIELD_ERROR"});
+    await legacy().record(row({path:"/tickets",trace:{action:"search",eventMs:100,
+      search:{field:"tickets",text:"MT-2026-00924"}}}));
+    await tick();
+    const [first, fallback] = stored();
+    expect(first?.searchText).toBe("MT-2026-00924");
+    expect(fallback?.eventId).toBe(first?.eventId);
+    expect(fallback).not.toHaveProperty("searchText");
+  });
+  it("links the authorized page in one batch with both actor and exact UI event identity", async () => {
+    vi.stubEnv("VITE_TIMESTAMP_AUDIT_SEARCH_ENABLED","true");
+    const uid=randomUUID(), other=randomUUID(), at="2026-12-18 18:51:00.000";
+    const rows = Array.from({length:50},(_,i)=>({id:i+1, userId:11, source:"client",kind:"interaction",
+      eventId:i===0?uid:i===1?other:randomUUID(),occurredAt:at, path:"/inventory", title:"Search"}));
+    const execute=vi.fn(async (s:SQL)=>{
+      const query=dialect.sqlToQuery(s);
+      if(query.sql.startsWith("SELECT id,role")) return [[actor]];
+      if(query.sql.startsWith("SELECT COUNT")) return [[{total:50}]];
+      if(query.sql.includes("FROM system_usage_events")) return [rows];
+      if(query.sql.includes("FROM timestamp_audit_events")) {
+        expect(query.params).toContain(uid);
+        expect(query.params).toContain("2026-11-18 18:51:02.000");
+        return [[
+          {userId:11,sessionTraceId:uid,actionCode:"ui.Inventory.search",matchedText:"طبلون"},
+          {userId:12,sessionTraceId:uid,actionCode:"ui.Inventory.search",matchedText:"wrong user"},
+          {userId:11,sessionTraceId:other,actionCode:"ui.Tickets.search",matchedText:"wrong page"},
+        ]];
+      }
+      throw Error("unexpected read");
+    });
+    const svc=createSystemUsageService({getDb:async()=>({execute}),now:()=>Date.parse("2026-12-18T18:51:02Z")});
+    const input={day:"2026-12-18",page:1,pageSize:50};
+    await expect(svc.timeline({...actor,role:"warehouse"},input)).rejects.toMatchObject({code:"FORBIDDEN"});
+    expect(execute).not.toHaveBeenCalled();
+    const report=await svc.timeline(actor,input);
+    expect(report.rows[0]?.searchText).toBe("طبلون");
+    expect(report.rows.filter(x=>x.searchText)).toHaveLength(1);
+    expect(execute).toHaveBeenCalledTimes(4);
+  });
+
   it("matches current approved pages and tab codes, with no arbitrary paths", () => {
     const review = readFileSync("tools/timestamp-audit/coverage.txt", "utf8")
       .split(/\r?\n/)
@@ -236,7 +308,7 @@ describe("UI signals in the isolated server", () => {
       expect(originatingEvent({ [uiHeader]: key }, 0)).toBeUndefined();
   });
 });
-function browser(timestamps = true) {
+function browser(timestamps = true, searchTextEnabled = false) {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-15T07:00:00Z"));
   const surface = () => {
@@ -274,7 +346,7 @@ function browser(timestamps = true) {
   };
   const sent: Entry[][] = [];
   const tracker = attachSystemUsageTracking({
-    timestamps,
+    timestamps, searchTextEnabled,
     document: doc as unknown as Document,
     window: win as unknown as Window,
     initialPath: "/inventory?ignored=secret",
@@ -318,6 +390,41 @@ function control(attrs: Record<string, string>, tag = "BUTTON") {
   return element;
 }
 describe("browser events and transport", () => {
+  it("uses the reviewed control label and stable action for icon-only buttons", async () => {
+    const f=browser();
+    const b=control({title:"Delete order","data-audit-action":"requestDelete"});
+    b.textContent="";
+    f.doc.fire("click", b);
+    await vi.advanceTimersByTimeAsync(520);
+    expect(f.rows()[1]).toMatchObject({title:"Click: Delete order",trace:{action:"requestDelete"}});
+  });
+  it("reads the settled allowlisted search exactly once, ignoring intermediate input", async () => {
+    const f=browser(true,true);
+    const c=control({type:"search","data-audit-search":"items"},"INPUT");
+    const get=vi.fn(()=>"أسمنت أبيض");
+    Object.defineProperty(c,"value",{get});
+    f.doc.fire("input",c);
+    await vi.advanceTimersByTimeAsync(200);
+    f.doc.fire("input",c);
+    await vi.advanceTimersByTimeAsync(650);
+    expect(get).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(f.rows().filter(x=>x.trace?.search).map(x=>x.trace?.search)).toEqual([{field:"items",text:"أسمنت أبيض"}]);
+  });
+  it("does not access unapproved controls or a marked field when switched off",async()=>{
+    for (const enabled of [true,false]) {
+      const f=browser(true,enabled);
+      const c=control({type:"text","data-audit-search":enabled?"tickets":"items"},"INPUT");
+      const get=vi.fn(()=>"private");
+      Object.defineProperty(c,"value",{get});
+      f.doc.fire("input",c);
+      await vi.advanceTimersByTimeAsync(1300);
+      expect(get).not.toHaveBeenCalled();
+      f.tracker.stop();
+    }
+  });
+
   it("is opt-in and ignores synthetic activity", async () => {
     const b = browser(false);
     b.doc.fire("click", control({}), false);

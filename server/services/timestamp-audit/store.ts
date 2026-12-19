@@ -50,19 +50,24 @@ export function classifyAppendError(
 /** Internal storage adapter. An insert in a transaction becomes durable only after its caller commits. */
 export async function appendEvent(
   db: AuditExecutor,
-  e: AuditEvent
+  e: AuditEvent,
+  searchText?: string
 ): Promise<AppendResult> {
   try {
+    // Optional side value. Never put search terms in journal files or snapshots.
+    const includeSearch = searchText !== undefined && e.module === "ui" &&
+      e.category === "activity" && e.action.endsWith(".search") &&
+      process.env.VITE_TIMESTAMP_AUDIT_SEARCH_ENABLED === "true";
     const result = await db.execute(sql`INSERT INTO timestamp_audit_events
       (eventId, correlationId, sessionTraceId, actorKind, userId, roleSnapshot,
        category, moduleCode, actionCode, tabCode, entityType, entityId, referenceNumber,
        outcome, reasonCode, beforeJson, afterJson,
-       eventAt, receivedAt, completedAt, durationMs, clockReversed)
+       eventAt, receivedAt, completedAt, durationMs, clockReversed${includeSearch ? sql`, searchText` : sql``})
       VALUES
       (${e.eventId}, ${e.correlationId}, ${e.sessionTraceId}, ${e.actorKind}, ${e.userId}, ${e.roleSnapshot},
        ${e.category}, ${e.module}, ${e.action}, ${e.tabCode}, ${e.entityType}, ${e.entityId}, ${e.referenceNumber},
        ${e.outcome}, ${e.reasonCode}, ${e.beforeJson}, ${e.afterJson},
-       ${e.eventAt}, ${e.receivedAt}, ${e.completedAt}, ${e.durationMs}, ${Number(e.clockReversed)})`);
+       ${e.eventAt}, ${e.receivedAt}, ${e.completedAt}, ${e.durationMs}, ${Number(e.clockReversed)}${includeSearch ? sql`, ${searchText}` : sql``})`);
     // mysql2 returns [ResultSetHeader, fields] for this single INSERT.
     const header =
       Array.isArray(result) && result.length === 2
@@ -74,6 +79,10 @@ export async function appendEvent(
       ? "inserted"
       : "unverified";
   } catch (err) {
+    // A server using an older schema must still be able to record the search action.
+    if (searchText !== undefined && [err, field(err, "cause")].some(cause =>
+      field(cause, "errno") === 1054 || field(cause, "code") === "ER_BAD_FIELD_ERROR"
+    )) return appendEvent(db, e);
     return classifyAppendError(err);
   }
 }

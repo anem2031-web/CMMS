@@ -25,6 +25,7 @@ import { yourWorkRpcAllowed } from "../../shared/your-work";
 import { supplyWaitRpcAllowed } from "../../shared/purchase-supply-wait";
 import { systemUsageRpcAllowed } from "../../shared/system-usage";
 
+import { deletedOrderNumber } from "../services/timestamp-audit/purchase-deletion";
 import { createTransactionObserver } from "../services/timestamp-audit/observer";
 import { originatingEvent, timestampWriter } from "../services/timestamp-audit/interface";
 
@@ -140,6 +141,8 @@ const systemUsageOperation = t.middleware(async opts => {
     void import("../services/system-usage/recorder").then(({ recordSystemUsageOperation }) =>
       recordSystemUsageOperation({ id: actor.id, role: actor.role, isActive: actor.isActive }, {
         rpcPath: opts.path, outcome,
+        ...(opts.path === "purchaseOrders.delete" && outcome === "success"
+          ? { deletedOrderNumber: deletedOrderNumber(data, actor.id) } : {}),
         pagePath: typeof usageHeaders?.["x-system-usage-page"] === "string" ? usageHeaders["x-system-usage-page"] : undefined,
       })
     ).catch(() => console.warn("[SystemUsage] Activity could not be queued"));

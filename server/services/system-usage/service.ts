@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { beginInterfaceEvent } from "../timestamp-audit/interface";
+import { approvedSearchText, searchVisibilityDays } from "../../../shared/audit-search";
+import { uiEventId } from "../../../shared/interface-timestamps";
+import { interfacePage } from "../timestamp-audit/pages";
+import { beginInterfaceEvent, interfaceAuditEnabled, searchAuditEnabled } from "../timestamp-audit/interface";
 import { TRPCError } from "@trpc/server";
 import { sql, type SQL } from "drizzle-orm";
 import { canRoleAccessPath } from "../../../shared/roles";
@@ -18,7 +21,7 @@ export type SystemUsageDependencies = {
   now?(): number;
   onError?(reason: string): void;
 };
-export type SystemUsageOperation = { rpcPath: string; pagePath?: string; outcome: SystemUsageOutcome };
+export type SystemUsageOperation = { deletedOrderNumber?: string; rpcPath: string; pagePath?: string; outcome: SystemUsageOutcome };
 type PendingEvent = { acceptedTrace?: () => void; eventId: string; actor: SystemUsageActor; kind: SystemUsageKind; source: "client" | "server";
   path: string | null; title: string | null; reference: string | null; rpcPath: string | null; outcome: SystemUsageOutcome | null; at: number };
 const actorMetadata = (actor: SystemUsageActor): SystemUsageActor => ({ id: actor.id, role: actor.role, isActive: actor.isActive });
@@ -140,7 +143,8 @@ export function createSystemUsageService(deps: SystemUsageDependencies) {
     if (!enabled() || !activeSystemUsageActor(actor) || !/^[A-Za-z][A-Za-z0-9]*(?:\.[A-Za-z][A-Za-z0-9]*){1,5}$/.test(operation.rpcPath) || OMIT_RPC.test(operation.rpcPath)) return;
     const outcome = ["success", "failure", "not_completed"].includes(operation.outcome) ? operation.outcome : "failure";
     enqueue({ eventId: randomUUID(), actor: actorMetadata(actor), kind: "operation", source: "server", path: safeSystemUsagePath(operation.pagePath) ?? operationPage(operation.rpcPath),
-      title: null, reference: null, rpcPath: operation.rpcPath, outcome, at: now() });
+      title: null, reference: operation.rpcPath === "purchaseOrders.delete" && outcome === "success"
+        ? safeSystemUsageReference(operation.deletedOrderNumber) : null, rpcPath: operation.rpcPath, outcome, at: now() });
   }
   async function record(actor: SystemUsageActor, raw: SystemUsageRecordInput) {
     const input = systemUsageRecordInput.parse(raw);
@@ -192,6 +196,43 @@ export function createSystemUsageService(deps: SystemUsageDependencies) {
       }) };
     } catch { throw unavailable(); }
   }
+  // currentViewer has authorized the request. Read only the current page of
+  // client interactions, never an unbounded or per-row scan of the stamp table.
+  async function linkInteractions(db: SystemUsageDatabase, page: any[]) {
+    const details = new Map<string, { auditAction: string; searchText?: string }>();
+    if (!interfaceAuditEnabled()) return details;
+    const selected = page.filter(e => e.kind === "interaction" && e.source === "client" &&
+      Number.isSafeInteger(Number(e.userId)) && uiEventId.test(e.eventId) && iso(e.occurredAt));
+    if (!selected.length) return details;
+    const key = (id: number, uuid: string) => id + "/" + uuid;
+    const requested = new Map(selected.map(row => [key(row.userId, row.eventId), row]));
+    const times = selected.map(e => Date.parse(iso(e.occurredAt)!));
+    const ids = Array.from(new Set(selected.map(e => Number(e.userId))));
+    const cutoff = utcSql(now() - searchVisibilityDays * 86400000);
+    const terms = searchAuditEnabled();
+    const term = terms ? sql`CASE WHEN receivedAt >= ${cutoff} AND actionCode LIKE 'ui.%.search'
+      THEN searchText ELSE NULL END` : sql`NULL`;
+    const linked = await rows(db, sql`SELECT userId, sessionTraceId, actionCode, ${term} AS matchedText
+      FROM timestamp_audit_events
+      WHERE userId IN (${sql.join(ids.map(uid => sql`${uid}`), sql`,`)})
+      AND receivedAt BETWEEN ${utcSql(Math.min(...times) - 1000)} AND ${utcSql(Math.max(...times) + 60000)}
+      AND sessionTraceId IN (${sql.join(selected.map(e => sql`${e.eventId}`), sql`,`)})
+      AND category='activity' AND moduleCode='ui' AND outcome='success'`);
+    const seen = new Set<string>();
+    for (const item of linked) {
+      const k = key(item.userId, item.sessionTraceId);
+      const row = requested.get(k);
+      if (!row) continue;
+      if (seen.has(k)) { details.delete(k); continue; }
+      seen.add(k);
+      const code = interfacePage(row.path || "")?.code;
+      if (!code || !item.actionCode?.startsWith("ui." + code + ".")) continue;
+      const auditAction = item.actionCode.slice(code.length + 4);
+      const searchText = terms && auditAction === "search" ? approvedSearchText(item.matchedText) : undefined;
+      details.set(k, { auditAction, ...(searchText ? { searchText } : {}) });
+    }
+    return details;
+  }
   async function timeline(actor: SystemUsageActor, raw: SystemUsageTimelineInput): Promise<SystemUsageTimeline> {
     const input = systemUsageTimelineInput.parse(raw);
     const db = await currentViewer(actor);
@@ -205,8 +246,13 @@ export function createSystemUsageService(deps: SystemUsageDependencies) {
     const where = sql.join(conditions, sql` AND `);
     try {
       const [count] = await rows(db, sql`SELECT COUNT(*) AS total FROM system_usage_events e INNER JOIN users u ON u.id=e.userId WHERE ${where}`);
-      const events = await rows(db, sql`SELECT ${eventColumns},u.name,u.username,e.roleSnapshot AS role FROM system_usage_events e INNER JOIN users u ON u.id=e.userId WHERE ${where} ORDER BY e.occurredAt DESC,e.id DESC LIMIT ${input.pageSize} OFFSET ${(input.page - 1) * input.pageSize}`);
-      return { ...base, total: Number(count?.total ?? 0), rows: events.map(row => ({ ...event(row), userId: Number(row.userId), name: row.name ?? null, username: row.username ?? null, role: row.role })) };
+      const events = await rows(db, sql`SELECT ${eventColumns},e.eventId,u.name,u.username,e.roleSnapshot AS role FROM system_usage_events e INNER JOIN users u ON u.id=e.userId WHERE ${where} ORDER BY e.occurredAt DESC,e.id DESC LIMIT ${input.pageSize} OFFSET ${(input.page - 1) * input.pageSize}`);
+      const links = await linkInteractions(db, events).catch(() => {
+        signal("system_usage_timestamps_unavailable");
+        return new Map<string, never>();
+      });
+      return { ...base, total: Number(count?.total ?? 0), rows: events.map(row => ({ ...event(row),
+        ...links.get(row.userId + "/" + row.eventId), userId: Number(row.userId), name: row.name ?? null, username: row.username ?? null, role: row.role })) };
     } catch { throw unavailable(); }
   }
   return { record, summary, timeline, recordLogin, recordOperation, flush };

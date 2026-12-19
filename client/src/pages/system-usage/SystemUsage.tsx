@@ -88,7 +88,7 @@ export default function SystemUsage() {
               <td className="px-3 py-4 text-center"><time dir="ltr" className="inline-block whitespace-nowrap tabular-nums">{systemUsageDate(row.at)}</time></td>
               <td className="px-3 py-4 text-start"><button type="button" title={c.filterUser} className="font-semibold text-primary hover:underline" onClick={() => chooseUser(row.userId, row.name || row.username || String(row.userId))}>{row.name || row.username}</button><p className="mt-1 text-xs text-muted-foreground"><bdi>{row.username}</bdi></p></td>
               <td className="px-3 py-4 text-start">{systemUsageEventPageLabel(row, language)}</td>
-              <td className="max-w-80 break-words px-3 py-4 text-start">{systemUsageActionLabel(row, language)}</td>
+              <td className="max-w-80 break-words px-3 py-4 text-start">{systemUsageActionLabel(row, language)}{row.searchText && <bdi dir="auto" className="mt-1 block text-sm font-semibold text-primary">{row.searchText}</bdi>}</td>
               <td className="px-3 py-4 text-start"><bdi dir="ltr">{row.reference || "—"}</bdi></td>
               <td className="px-3 py-4 text-start"><span className="rounded-md bg-muted px-2 py-1 text-xs">{row.source === "server" ? c.serverSource : c.clientSource}</span></td>
               <td className="px-3 py-4 text-center">{row.outcome === "success" ? c.succeeded : row.outcome === "failure" ? c.failed : row.outcome === "not_completed" ? c.notCompleted : c.noResult}</td>

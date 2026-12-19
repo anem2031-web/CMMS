@@ -719,7 +719,7 @@ const handleCatalogSelect = (catalogItem: any) => {
       {isReturnReplacement && <Card className="border-amber-300 bg-amber-50"><CardContent className="p-4 text-sm text-amber-900">طلب شراء بديل للمرتجع. يُنشأ صنف واحد مرتبط بالطلب الأصلي، ويُحسب فرق السعر من رصيد المرتجع أثناء التسعير.</CardContent></Card>}
       {isTicketMaterial && <Card><CardContent className="space-y-3 p-4"><p className="font-semibold">{language === "ar" ? "طلب شراء مواد تذكرة الصيانة" : "Maintenance ticket material purchase"} — {materialTaskNumber}</p><p>{materialItemName}</p><WarehousePurchaseQuantities id="ticket-purchase" technicianQuantity={ticketTechnicianQuantity} purchaseQuantity={materialMinimumPurchaseUnits} extra={ticketWarehouseExtra} unit={materialUnit} language={language} disabled={createMut.isPending} onExtraChange={setTicketWarehouseExtra} /></CardContent></Card>}
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" onClick={() => goBackOrFallback(setLocation, linkedTicketId ? `/tickets/${linkedTicketId}` : hasMaterialPurchaseContext ? "/scheduled-maintenance/warehouse-requests" : "/purchase-orders")}>
+        <Button variant="ghost" size="icon" data-audit-action="back" aria-label={t.common.back} onClick={() => goBackOrFallback(setLocation, linkedTicketId ? `/tickets/${linkedTicketId}` : hasMaterialPurchaseContext ? "/scheduled-maintenance/warehouse-requests" : "/purchase-orders")}>
           <ArrowRight className={`w-5 h-5 ${dir === "ltr" ? "rotate-180" : ""}`} />
         </Button>
         <div>
@@ -813,7 +813,7 @@ const handleCatalogSelect = (catalogItem: any) => {
           <Button
             variant="ghost"
             size="icon"
-            className="h-7 w-7 text-destructive hover:text-destructive"
+            data-audit-action="removeItem" aria-label={t.common.delete} className="h-7 w-7 text-destructive hover:text-destructive"
             onClick={() => {
               setItems(prev => prev.filter((_, i) => i !== idx));
               // بعد حذف صف تتغير أرقام الأصناف؛ امسح أخطاء الأصناف القديمة كي لا
@@ -864,7 +864,7 @@ const handleCatalogSelect = (catalogItem: any) => {
           <option value="catalog">{t.purchaseOrders.itemSourceCatalog}</option>
         </select>
         {!isMaterialBoundItem && !isReturnReplacement && (
-          <Button variant="outline" size="sm" className="gap-2" onClick={() => {
+          <Button variant="outline" size="sm" data-audit-action="openCatalog" className="gap-2" onClick={() => {
             setCatalogTargetIndex(idx);
             setShowCatalogPicker(true);
           }}>
@@ -1083,7 +1083,7 @@ const handleCatalogSelect = (catalogItem: any) => {
           <Button
             variant="destructive"
             size="icon"
-            className="absolute top-0.5 left-0.5 h-5 w-5"
+            data-audit-action="removeImage" aria-label={t.common.delete} className="absolute top-0.5 left-0.5 h-5 w-5"
             onClick={() => {
               const updated = (item.photoUrls || []).filter((_, i) => i !== pIdx);
               updateItem(idx, "photoUrls", updated);
@@ -1229,7 +1229,7 @@ const handleCatalogSelect = (catalogItem: any) => {
               {!hasMaterialPurchaseContext && !isReturnReplacement && (
                 <Button
                   variant="outline"
-                  onClick={handleSaveDraft}
+                  data-audit-action="saveDraft" onClick={handleSaveDraft}
                   disabled={saveDraftMut.isPending || createMut.isPending || isLinkedTicketActionBlocked}
                   className="flex-1 gap-2"
                   size="lg"
@@ -1241,7 +1241,7 @@ const handleCatalogSelect = (catalogItem: any) => {
                 </Button>
               )}
               <Button
-                onClick={handleSubmit}
+                data-audit-action="submitOrder" onClick={handleSubmit}
                 disabled={createMut.isPending || saveDraftMut.isPending || isLinkedTicketActionBlocked || (isTicketMaterial && !ticketExtraValid)}
                 className={cn("flex-1 gap-2", isTicketMaterial && "bg-amber-600 text-white hover:bg-amber-700")}
                 size="lg"

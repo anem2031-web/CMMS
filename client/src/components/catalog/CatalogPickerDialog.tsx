@@ -219,7 +219,7 @@ onSelect: (item: {
                 <Input
                   ref={inputRef}
                   value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
+                  data-audit-search="catalog" onChange={e => setSearchQuery(e.target.value)}
                   placeholder={t.common.searchPlaceholder}
                   className={isRTL ? "pr-9" : "pl-9"}
                 />
@@ -255,7 +255,7 @@ onSelect: (item: {
               ) : (
                 items.map((item: any) => (
                   <button
-                    key={item.id}
+                    data-audit-action="selectCatalogItem" key={item.id}
                     onClick={() => {
                         onSelect({
                           id: item.id,

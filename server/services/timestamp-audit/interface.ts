@@ -12,6 +12,8 @@ import type {
 import { interfacePage } from "./pages";
 import { createTimestampAudit } from "./service";
 import { createAuditWriter } from "./writer";
+import { allowedSearchField, approvedSearchText } from "../../../shared/audit-search";
+import { appendEvent } from "./store";
 import { recoveryOptions } from "./recovery";
 
 export const timestampWriter = createAuditWriter(
@@ -26,6 +28,10 @@ export function interfaceAuditEnabled() {
     process.env.TIMESTAMP_AUDIT_UI_ENABLED === "true" &&
     process.env.SYSTEM_USAGE_TRACKING_ENABLED === "true"
   );
+}
+
+export function searchAuditEnabled() {
+  return interfaceAuditEnabled() && process.env.VITE_TIMESTAMP_AUDIT_SEARCH_ENABLED === "true";
 }
 
 // A hint for matching the originating gesture. Never use for access, identity,
@@ -132,6 +138,9 @@ export function beginInterfaceEvent(
       tabCode,
     });
     const referenceNumber = interfaceReference(meta, input.kind, reference);
+    const term = meta.action === "search" && !meta.target && meta.search &&
+      searchAuditEnabled() && allowedSearchField(input.path, meta.search.field)
+      ? approvedSearchText(meta.search.text) : undefined;
     return () => {
       try {
         // Success means receipt of UI metadata only, never success of a business command.
@@ -140,9 +149,14 @@ export function beginInterfaceEvent(
           entityId,
           referenceNumber,
         });
-        if (entry.state === "ready")
-          timestampWriter.enqueue(entry, "interface");
-        else timestampWriter.warn("invalid");
+        if (entry.state !== "ready") return timestampWriter.warn("invalid");
+        if (term) {
+          const event = entry.event;
+          timestampWriter.enqueue({
+            event,
+            appendTo: db => appendEvent(db, event, term),
+          }, "interface");
+        } else timestampWriter.enqueue(entry, "interface");
       } catch {
         timestampWriter.warn("invalid");
       }

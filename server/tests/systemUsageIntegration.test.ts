@@ -1,3 +1,4 @@
+import { deletedOrderReply, deletedOrderNumber } from "../services/timestamp-audit/purchase-deletion";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
@@ -85,7 +86,7 @@ function operationHook(record: (...args: any[]) => any, enabled = true) {
   if (!initializer) throw Error("Missing actual usage operation middleware");
   const warn = vi.fn();
   const hook = vm.runInNewContext(ts.transpileModule(`(${initializer})`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText, {
-    t: { middleware: (handler: any) => handler }, process: { env: { SYSTEM_USAGE_TRACKING_ENABLED: enabled ? "true" : "false" } },
+    deletedOrderNumber, t: { middleware: (handler: any) => handler }, process: { env: { SYSTEM_USAGE_TRACKING_ENABLED: enabled ? "true" : "false" } },
     require: (path: string) => { if (path !== "../services/system-usage/recorder") throw Error("Unexpected dependency"); return { recordSystemUsageOperation: record }; }, console: { warn },
   });
   return { hook, warn };
@@ -98,6 +99,19 @@ function options(result: any, changes: any = {}) {
 }
 
 describe("actual central operation hook observes metadata without changing business results", () => {
+  it("keeps the server reference on a successful deletion without exposing the order body", async () => {
+    vi.stubEnv("TIMESTAMP_AUDIT_ENABLED", "true");
+    try {
+      const record = vi.fn(), {hook}=operationHook(record);
+      const data = deletedOrderReply(7, 4080005, {id:4080005,poNumber:"PR-2026-480475"});
+      const result={ok:true, data}, opts=options(result,{path:"purchaseOrders.delete"});
+      expect(await hook(opts)).toBe(result);
+      await flush();
+      expect(record.mock.calls[0][1].deletedOrderNumber).toBe("PR-2026-480475");
+      expect(data).toEqual({success:true});
+      expect(opts.getRawInput).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
   it.each([
     [{ ok: true, data: { success: true, privateBusinessData: "never-forward-result" } }, "success"],
     [{ ok: true, data: { success: false } }, "not_completed"],

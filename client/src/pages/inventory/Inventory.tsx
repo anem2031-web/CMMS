@@ -734,7 +734,7 @@ export default function Inventory() {
               <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                data-audit-search="items" onChange={e => setSearchQuery(e.target.value)}
                 placeholder={searchMode === "name" ? "بحث باسم الصنف..." : "بحث برقم الصنف أو الباركود..."}
                 className="pr-9 pl-9"
               />

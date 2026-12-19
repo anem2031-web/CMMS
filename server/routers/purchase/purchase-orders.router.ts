@@ -76,7 +76,7 @@ import {
   lockEmergencyBundleRootsForItems,
   syncEmergencyBundleReceipts,
 } from "../../services/emergency-purchases/service";
-
+import { deletedOrderReply } from "../../services/timestamp-audit/purchase-deletion";
 async function syncIndependentPurchasePricingStage(po: any, tx?: any) {
   const [items, batches] = await Promise.all([db.getPOItems(po.id, tx), db.getPOPricingBatches(po.id, tx)]);
   const summary = summarizePurchasePricingStage(po.status, items, batches);
@@ -2100,7 +2100,7 @@ export const purchaseOrdersRouter = router({
       console.error("[PO Delete] فشل إرسال إشعار الحذف (تم الحذف بنجاح رغم ذلك):", notifyError);
     }
 
-    return { success: true };
+    return deletedOrderReply(ctx.user.id, input.id, po);
   }),
 
   deleteItem: protectedProcedure.input(z.object({ id: z.number(), purchaseOrderId: z.number() })).mutation(async ({ input, ctx }) => {
