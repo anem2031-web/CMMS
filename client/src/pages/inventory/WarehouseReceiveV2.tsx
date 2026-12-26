@@ -1,3 +1,5 @@
+import { useAuth } from "@/_core/hooks/useAuth";
+import { isOwnerOrAdminRole } from "@shared/restricted-module-policy";
 import { useYourWorkReturn } from "@/hooks/useYourWorkReturn";
 import { printInventoryLabels } from "@/lib/printInventoryLabels";
 import { INVALID_CONVERSION_MESSAGE, receiptConversionPreview, receiptDecimalText, receiptFactorDifferences } from "@shared/receipt-conversion";
@@ -184,7 +186,11 @@ const createManualItemsFromPoCandidates = (candidates: any[]): ReceiveItem[] =>
 
 // ─────────────────────────────────────────────────────────────
 export default function WarehouseReceiveV2() {
+  const { authenticatedUser, loading } = useAuth();
   const search = useSearch();
+  if (loading) return <p className="p-6" role="status">جارٍ تحميل الحساب…</p>;
+  if (!authenticatedUser) return <p className="p-6" role="alert">تعذّر تحديد حساب المستخدم.</p>;
+  const showPhotos = isOwnerOrAdminRole(authenticatedUser.role) && Number(authenticatedUser.isActive) === 1;
   const params = new URLSearchParams(search);
   const poId = params.get("poId") ? parseInt(params.get("poId")!) : null;
   // رقم فاتورة المورد الممرّر من تبويب "إدخال المخزون" — يحدد أي مجموعة أصناف
@@ -193,7 +199,15 @@ export default function WarehouseReceiveV2() {
   const orderIdsParam = params.get("purchaseOrderIds");
   const purchaseOrderIds = orderIdsParam ? orderIdsParam.split(",").map(Number) : undefined;
 
-  return <WarehouseReceiveForm key={`${poId}:${invoiceNumberParam}:${orderIdsParam}`} poId={poId} invoiceNumberParam={invoiceNumberParam} purchaseOrderIds={purchaseOrderIds} />;
+  return (
+    <WarehouseReceiveForm
+      key={`${poId}:${invoiceNumberParam}:${orderIdsParam}:${authenticatedUser.id}:${showPhotos}`}
+      showPhotos={showPhotos}
+      poId={poId}
+      invoiceNumberParam={invoiceNumberParam}
+      purchaseOrderIds={purchaseOrderIds}
+    />
+  );
 }
 
 function backToInventoryEntry() {
@@ -202,11 +216,11 @@ function backToInventoryEntry() {
   return true;
 }
 
-function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { poId: number | null; invoiceNumberParam: string | null; purchaseOrderIds?: number[] }) {
+function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOrderIds }: { showPhotos: boolean; poId: number | null; invoiceNumberParam: string | null; purchaseOrderIds?: number[] }) {
   const { isFromYourWork, backToYourWork, backLabel } = useYourWorkReturn();
   const [, navigate] = useLocation();
   // ── State ──────────────────────────────────────────────────
-  const [step, setStep] = useState<Step>("upload");
+  const [step, setStep] = useState<Step>(showPhotos ? "upload" : "review");
   const stepHeader = useRef<HTMLDivElement>(null);
   useEffect(() => {
     stepHeader.current?.scrollIntoView({ block: "start" });
@@ -223,7 +237,7 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
   const [notes, setNotes]               = useState("");
   const [isDuplicate, setIsDuplicate]   = useState(false);
   const [initialized, setInitialized]   = useState(false);
-  const [manualEntrySelected, setManualEntrySelected] = useState(false);
+  const [manualEntrySelected, setManualEntrySelected] = useState(!showPhotos);
   const [manualItemsInitialized, setManualItemsInitialized] = useState(false);
   const [ocrConfidence, setOcrConfidence] = useState<number | null>(null);
   // 2B-2: قرار هوية المورد يتم في شاشة مراجعة الفاتورة. اختيار المورد المركزي
@@ -782,7 +796,7 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
   };
 
   const handleOcr = () => {
-    if (!invoiceFile?.url) return;
+    if (!showPhotos || !invoiceFile?.url) return;
     ocrMut.mutate({
       imageUrl:        invoiceFile.url,
       purchaseOrderId: poId || undefined,
@@ -950,9 +964,11 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
       subtotal:         invoiceData.subtotal,
       taxAmount:        invoiceData.taxAmount,
       grandTotal:       invoiceData.grandTotal,
-      invoicePhotoUrl:  invoiceFile?.url,
-      goodsPhotoUrl:    goodsFile?.url,
-      ocrJobId:         ocrJobId || undefined,
+      ...(showPhotos && {
+        invoicePhotoUrl: invoiceFile?.url,
+        goodsPhotoUrl: goodsFile?.url,
+        ocrJobId: ocrJobId || undefined,
+      }),
       hasDiscrepancy,
       discrepancyNotes: hasDiscrepancy ? items.filter(i => i.hasDiff).map(i => i.itemName).join("، ") : undefined,
       notes,
@@ -1059,12 +1075,12 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
       </div>
 
       {/* ── Steps indicator ── */}
-      <StepIndicator current={step} />
+      <StepIndicator current={step} showPhotos={showPhotos} />
 
       {/* ══════════════════════════════════════════════════ */}
       {/* STEP 1: رفع الصور */}
       {/* ══════════════════════════════════════════════════ */}
-      {step === "upload" && (
+      {showPhotos && step === "upload" && (
         <div className="space-y-4">
 
           {/* صورة الفاتورة */}
@@ -1374,9 +1390,11 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
           </Card>
 
           <div className="flex gap-2">
-            <Button variant="outline" className="flex-1" onClick={() => setStep("upload")}>
-              <ArrowRight className="w-4 h-4 ml-1" /> رجوع
-            </Button>
+            {showPhotos && (
+              <Button variant="outline" className="flex-1" onClick={() => setStep("upload")}>
+                <ArrowRight className="w-4 h-4 ml-1" /> رجوع
+              </Button>
+            )}
             <Button
               className="flex-1"
               disabled={!!headerError || !!supplierError || checkingVat || itemMatchMut.isPending || (manualEntrySelected && (isPoLoading || !initialized || !manualItemsInitialized))}
@@ -1591,13 +1609,13 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
 
 // ── Sub-components ───────────────────────────────────────────
 
-function StepIndicator({ current }: { current: Step }) {
+function StepIndicator({ current, showPhotos }: { current: Step; showPhotos: boolean }) {
   const steps: { key: Step; label: string }[] = [
-    { key: "upload",  label: "الصور" },
     { key: "review",  label: "الفاتورة" },
     { key: "items",   label: "الأصناف" },
     { key: "confirm", label: "تأكيد" },
   ];
+  if (showPhotos) steps.unshift({ key: "upload", label: "الصور" });
   const idx = steps.findIndex(s => s.key === current);
   return (
     <div className="flex items-center gap-1">

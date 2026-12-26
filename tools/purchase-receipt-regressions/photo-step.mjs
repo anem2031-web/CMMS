@@ -1,0 +1,118 @@
+// Local, offline UI regression. Run from the project root with Node and Chrome.
+import assert from "node:assert/strict";
+import { build } from "esbuild";
+import puppeteer from "puppeteer-core";
+
+const mocks = {
+  "@/_core/hooks/useAuth": "export const useAuth = () => window.identity",
+  "@/hooks/useYourWorkReturn": "export const useYourWorkReturn = () => ({})",
+  "wouter": "export const useLocation=()=>['',()=>{}], useSearch=()=>'poId=1'",
+  "@/components/common/DropZone": "export default () => 'UPLOAD'",
+  "@/lib/printInventoryLabels": "export const printInventoryLabels=()=>{}",
+  "@/lib/printReceiptDocument": "export const printReceiptDocument=()=>{}",
+  "@/lib/mediaUrl": "export const mediaUrl=()=>''",
+  "@/lib/trpc": `
+    const po = { id:1, poNumber:'PR-A', receiptFactors:[], items:[
+      {id:1,catalogItemId:1,itemName:'صنف',quantity:1,unit:'قطعة',actualUnitCost:'100'}
+    ] };
+    const none = {useQuery:()=>({data:[]})}, mutation = {useMutation:()=>({})};
+    export const trpc = {
+      useUtils:()=>({warehouseReceiptsV2:{purchaseReceiptContext:{fetch:async()=>po}}}),
+      warehouseReceiptsV2:{
+        purchaseReceiptContext:{useQuery:()=>({data:po})},findSimilarItems:none,
+        checkSupplierVat:{useQuery:()=>({data:{error:null}})},
+        analyzeInvoice:mutation,generateItemBarcodes:mutation,
+        receiveFromPurchaseV2:{useMutation:()=>({mutate:data=>window.submitted=data})}
+      },
+      warehouseReceipts:{incrementPrint:mutation},
+      catalog:{units:{list:{useQuery:()=>({data:[{nameAr:'قطعة'}]})}},
+        items:{list:none},suppliers:{match:none},itemSuppliers:{matchInvoiceItems:mutation}}
+    };
+  `,
+};
+const bundle = await build({
+  stdin:{resolveDir:process.cwd(),loader:"tsx",contents:`
+    import {flushSync} from "react-dom";
+    import {createRoot} from "react-dom/client";
+    import {APP_ROLE} from "@shared/roles";
+    import Page from "./client/src/pages/inventory/WarehouseReceiveV2";
+    const root = createRoot(document.getElementById("app"));
+    window.roles = Object.values(APP_ROLE);
+    window.renderIdentity = identity => {
+      window.identity = {...identity, user:{role:"admin"}};
+      flushSync(()=>root.render(<Page/>));
+    };
+  `},
+  write:false, bundle:true, jsx:"automatic", define:{"process.env.NODE_ENV":'"production"'},
+  plugins:[{name:"fixtures",setup(b) {
+    b.onResolve({filter:/.*/},a=>Object.hasOwn(mocks,a.path)?{path:a.path,namespace:"fixtures"}:undefined);
+    b.onLoad({filter:/.*/,namespace:"fixtures"},a=>({contents:mocks[a.path]}));
+  }}],
+});
+const browser = await puppeteer.launch({
+  executablePath:process.env.CHROME_PATH || "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  headless:true, args:["--disable-background-networking","--no-first-run"],
+});
+try {
+  const page = await browser.newPage();
+  await page.setOfflineMode(true);
+  page.setDefaultTimeout(4000);
+  await page.setContent('<div id="app"></div>');
+  await page.evaluate(()=>{Date.now=()=>Date.parse("2026-12-27T10:00:00Z")});
+  await page.addScriptTag({content:bundle.outputFiles[0].text});
+  const text = () => page.evaluate(()=>document.body.innerText);
+  const wait = label => page.waitForFunction(s=>document.body.innerText.includes(s),{},label);
+  const click = async label => {
+    const button = await page.waitForFunction(s=>[...document.querySelectorAll("button")]
+      .find(b=>!b.disabled && b.textContent.trim().includes(s)),{},label);
+    await button.asElement().click();
+  };
+  await page.evaluate(()=>window.renderIdentity({loading:true}));
+  await wait("تحميل الحساب");
+  assert.doesNotMatch(await text(),/UPLOAD|الصور/);
+  const roles = await page.evaluate(()=>window.roles);
+  for (const role of [...roles,"unknown","admin","warehouse"]) {
+    const photos = role==="owner" || role==="admin";
+    await page.evaluate(authenticatedUser=>window.renderIdentity({authenticatedUser}),{id:1,role,isActive:1});
+    await wait(photos ? "صورة الفاتورة" : "بيانات الفاتورة");
+    const content = await text();
+    assert.match(content, photos ? /1\s*الصور\s*2\s*الفاتورة/ : /1\s*الفاتورة\s*2\s*الأصناف/);
+    if (photos) {
+      assert.equal((await text()).match(/UPLOAD/g)?.length,2);
+      assert.match(await text(),/صورة البضاعة المستلمة/);
+      await click("إدخال يدوي");
+      await wait("بيانات الفاتورة");
+      await click("رجوع");
+      await wait("صورة الفاتورة");
+    } else {
+      assert.doesNotMatch(await text(),/UPLOAD|الصور|صورة البضاعة|صورة الفاتورة|إدخال يدوي|رجوع/);
+    }
+  }
+  await page.click('[role=checkbox]');
+  await page.type('[placeholder="اسم المورد"]',"Vendor");
+  await page.type('[aria-label="الرقم الضريبي"]',"310000000000003");
+  await page.type('[placeholder="INV-001"]',"A-1");
+  await page.type('[aria-label="قبل الضريبة"]',"100");
+  await page.keyboard.press("Tab");
+  await page.$eval("input[type=date]",e=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,"2026-12-27");
+    e.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  await click("مراجعة الأصناف");
+  await wait("أصناف الفاتورة (1)");
+  await click("رجوع");
+  await wait("بيانات الفاتورة");
+  assert.doesNotMatch(await text(),/UPLOAD|الصور|رجوع/);
+  await click("مراجعة الأصناف");
+  await click("التالي: تأكيد الاستلام");
+  await wait("ملاحظات (اختياري)");
+  await click("تأكيد الاستلام");
+  await page.waitForFunction(()=>window.submitted);
+  const data = await page.evaluate(()=>window.submitted);
+  assert.equal(data.items.length,1);
+  assert.equal(data.invoiceNumber,"A-1");
+  for (const key of ["invoicePhotoUrl","goodsPhotoUrl","ocrJobId"]) assert.ok(!(key in data));
+  console.log("PASS",roles.length,"roles, observer identity, Back and manual warehouse submission without photos");
+} finally {
+  await browser.close();
+}

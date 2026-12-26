@@ -170,7 +170,7 @@ test('screen calls scoped endpoint and renders error/retry before loading or emp
   assert.ok(source.includes('trpc.warehouseReceiptsV2.purchaseReceiptContext.useQuery'));
   assert.ok(source.indexOf('if (isPoError) return') < source.indexOf('if (isPoLoading || !initialized) return'));
   assert.ok(source.includes('refetchPo()'));
-  assert.ok(source.includes('key={`${poId}:${invoiceNumberParam}:${orderIdsParam}`}'));
+  assert.ok(source.includes('key={`${poId}:${invoiceNumberParam}:${orderIdsParam}:${authenticatedUser.id}:${showPhotos}`}'));
 });
 
 test('one invoice across two POs loads all parent/item scopes with three bounded reads', async () => {
