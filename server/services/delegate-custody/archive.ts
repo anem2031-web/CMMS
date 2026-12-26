@@ -52,7 +52,7 @@ type Invoice = {
   receiptNumber: string;
   invoiceDate: string;
   vendorName: string;
-  vendorTaxNumber: string;
+  vendorTaxNumber: string | null;
   grandTotal: string;
   attachmentId: number;
 };

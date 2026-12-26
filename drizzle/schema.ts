@@ -426,6 +426,7 @@ export const catalogSupplierCandidates = mysqlTable("catalog_supplier_candidates
 	invoicePhotoUrl: text(),
 	extractedName: varchar({ length: 300 }).notNull(),
 	extractedNameEn: varchar({ length: 300 }),
+	vatUnregistered: tinyint().notNull().default(0),
 	taxNumber: varchar({ length: 50 }),
 	commercialRegistration: varchar({ length: 100 }),
 	phone: varchar({ length: 50 }),

@@ -69,10 +69,10 @@ async function saveInvoice(tx: CustodyTx, invoice: Invoice, statementId: number,
   const h = invoice.header;
   const summary = Array.from(new Set(invoice.details.map(d => d.itemName))).join("، ");
   const invoiceId = await insert(tx, sql`INSERT INTO custody_statement_invoices
-    (statementId,sequenceNumber,receiptId,receiptNumber,invoiceNumber,invoiceDate,vendorName,vendorTaxNumber,
+    (statementId,sequenceNumber,receiptId,receiptNumber,invoiceNumber,invoiceDate,vendorName,vendorTaxNumber,unregisteredSupplierId,
      description,itemCount,subtotal,taxAmount,grandTotal,createdAt)
     VALUES (${statementId},${sequence},${h.id},${h.receiptNumber},${h.invoiceNumber!.trim()},${h.invoiceDate},
-      ${h.vendorName},${normalizeSupplierVat(h.vendorTaxNumber!)},${summary},${invoice.details.length},
+      ${h.vendorName},${h.unregisteredSupplierId ? null : normalizeSupplierVat(h.vendorTaxNumber!)},${h.unregisteredSupplierId},${summary},${invoice.details.length},
       ${h.subtotal},${h.taxAmount},${h.grandTotal},${now})`);
   let position = 0;
   for (const l of invoice.details) {

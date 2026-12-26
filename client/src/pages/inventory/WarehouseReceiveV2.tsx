@@ -2,7 +2,7 @@ import { useYourWorkReturn } from "@/hooks/useYourWorkReturn";
 import { printInventoryLabels } from "@/lib/printInventoryLabels";
 import { INVALID_CONVERSION_MESSAGE, receiptConversionPreview, receiptDecimalText, receiptFactorDifferences } from "@shared/receipt-conversion";
 import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogCancel, AlertDialogAction } from "@/components/ui/alert-dialog";
-import { lineWithVat, normalizeSupplierVat, purchaseHeaderError, purchaseLineTotals, purchaseReceiptReview, roundItemVat, suggestedInvoiceAmounts, validSupplierVat } from "@shared/purchase-receipt-totals";
+import { lineWithVat, normalizeSupplierVat, purchaseHeaderError, purchaseLineTotals, purchaseReceiptReview, roundItemVat, receiptVatActive, riyadhInvoiceDay, suggestedInvoiceAmounts, validSupplierVat } from "@shared/purchase-receipt-totals";
 import { useState, useEffect, useRef, useMemo } from "react";
 import QRCode from "qrcode";
 import { trpc } from "@/lib/trpc";
@@ -214,8 +214,8 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
   const [invoiceFile, setInvoiceFile]   = useState<UploadedFile | null>(null);
   const [goodsFile, setGoodsFile]       = useState<UploadedFile | null>(null);
   const [ocrJobId, setOcrJobId]         = useState<number | null>(null);
-  const [invoiceData, setInvoiceData]   = useState<InvoiceData>({});
-  const [items, setItems]               = useState<ReceiveItem[]>([]);
+  const [enteredInvoice, setInvoiceData]   = useState<InvoiceData>({});
+  const [enteredItems, setItems]               = useState<ReceiveItem[]>([]);
   // بنود طلب الشراء المرشّحة للربط (delivered_to_warehouse لنفس الفاتورة) —
   // هذه ليست الأصناف المعروضة للتعديل، فقط مصدر لربط كل صنف بالفاتورة ببنده
   // الأصلي بالطلب (مطلوب لتحديث حالة البند وسعره الفعلي عند الحفظ).
@@ -230,6 +230,16 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
   // يملأ بياناته في الحقول، ويحتفظ بالرابط عبر selectedSupplier.
   const [selectedSupplier, setSelectedSupplier] = useState<SupplierMatch | null>(null);
   const [isNewSupplier, setIsNewSupplier] = useState(false);
+  const [registered, setRegistered] = useState(true);
+  const vatEnabled = receiptVatActive();
+  const vatUnregistered = vatEnabled && isNewSupplier && !registered;
+  // Derive the untaxed view from the inputs so late OCR/PO rows also start at zero.
+  const invoiceData = useMemo(() => vatUnregistered ? {
+    ...enteredInvoice, vendorTaxNumber: undefined, taxAmount: 0, grandTotal: enteredInvoice.subtotal,
+  } : enteredInvoice, [enteredInvoice, vatUnregistered]);
+  const items = useMemo(() => vatUnregistered ? enteredItems.map(item => ({
+    ...item, taxRate: 0, taxAmount: "0.00", lineTotal: purchaseLineTotals({ ...item, taxRate: 0 })?.lineTotal ?? "",
+  })) : enteredItems, [enteredItems, vatUnregistered]);
   // 2B-3 fix: SKU المورد قد يُكتب بعد فتح شاشة الأصناف. نعيد فحص ذاكرة
   // المورد بعد توقف الكتابة بقليل، بدون استدعاء AI لكل ضغطة مفتاح.
   const skuMatchTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
@@ -384,6 +394,7 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
       const inv = data.invoiceData;
       setSelectedSupplier(null);
       setIsNewSupplier(false);
+      setRegistered(true);
       setInvoiceData({
         vendorName:      inv.vendorName,
         vendorNameEn:    inv.vendorNameEn,
@@ -392,7 +403,8 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
         invoiceDate:     inv.invoiceDate,
         subtotal:        inv.subtotal,
         taxAmount:       inv.taxAmount,
-        grandTotal:      inv.grandTotal,
+        grandTotal:      vatEnabled && inv.grandTotal == null && inv.taxAmount != null
+          ? suggestedInvoiceAmounts(inv.subtotal, inv.taxAmount).grandTotal : inv.grandTotal,
       });
 
       // بناء قائمة الأصناف من الفاتورة الحقيقية نفسها — نفس العدد ونفس
@@ -419,8 +431,9 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
             const unitCost    = displayPrice(ocrItem.unitPrice?.toString() || "0");
             const taxRate = ocrItem.taxRate ?? 15;
             const calculated = purchaseLineTotals({ receivedQuantity: receivedQty, unitCost, taxRate });
-            const taxAmt = ocrItem.taxAmount == null ? calculated?.taxAmount ?? "" : roundItemVat(ocrItem.taxAmount) ?? "";
-            const lineTotal = ocrItem.lineTotal?.toFixed(2) ??
+            const zeroRate = vatEnabled && taxRate === 0;
+            const taxAmt = zeroRate ? "0.00" : ocrItem.taxAmount == null ? calculated?.taxAmount ?? "" : roundItemVat(ocrItem.taxAmount) ?? "";
+            const lineTotal = zeroRate ? calculated?.lineTotal ?? "" : ocrItem.lineTotal?.toFixed(2) ??
               lineWithVat({ receivedQuantity: receivedQty, unitCost, taxRate }, taxAmt).lineTotal;
             const hasDiff     = suggested
               ? (suggested.estimatedUnitCost
@@ -698,8 +711,8 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
   };
 
   const hasDiscrepancy = items.some(i => i.hasDiff);
-  const headerError = purchaseHeaderError({ ...invoiceData, catalogSupplierId: selectedSupplier?.id, isNewSupplier });
-  const review = purchaseReceiptReview(invoiceData, items);
+  const headerError = purchaseHeaderError({ ...invoiceData, catalogSupplierId: selectedSupplier?.id, isNewSupplier, vatUnregistered });
+  const review = purchaseReceiptReview({ ...invoiceData, vatUnregistered }, items);
   const totalsError = headerError || review.error;
   const conversionMissing = items.some(i => !i.issueUnit?.trim() || !i.purchaseUnit.trim() ||
     !receiptConversionPreview(i.receivedQuantity, Number(i.unitCost), i.conversionFactor));
@@ -780,6 +793,7 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
     setManualEntrySelected(true);
     setSelectedSupplier(null);
     setIsNewSupplier(false);
+    setRegistered(true);
     // بدون OCR، نعتمد بنود الطلب نفسها كأصناف مبدئية قابلة للتعديل يدوياً.
     // إن لم تكن وصلت بعد، useEffect أعلاه سيهيّئها فور وصول poCandidates.
     if (items.length === 0 && poCandidates.length > 0) {
@@ -930,6 +944,7 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
       vendorTaxNumber:  invoiceData.vendorTaxNumber,
       catalogSupplierId: selectedSupplier?.id,
       isNewSupplier,
+      vatUnregistered,
       invoiceNumber:    invoiceData.invoiceNumber,
       invoiceDate:      invoiceData.invoiceDate,
       subtotal:         invoiceData.subtotal,
@@ -1200,7 +1215,7 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
                     placeholder="اسم المورد"
                   />
                 </Field>
-                <Field label="الرقم الضريبي">
+                {!vatUnregistered && <Field label="الرقم الضريبي">
                   <Input
                     aria-label="الرقم الضريبي" inputMode="numeric"
                     readOnly={!!selectedSupplier}
@@ -1212,7 +1227,7 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
                     }}
                     placeholder={selectedSupplier ? "" : "3xxxxxxxxxxxxx3"} dir="ltr" className="font-mono read-only:bg-muted"
                   />
-                </Field>
+                </Field>}
 
                 {/* 2B-2 — Supplier Master resolution. AI/OCR يقرأ الاسم، والخوارزمية
                     ترتب الموردين الأقرب، والمستخدم يؤكد أو يحدد «مورد جديد». */}
@@ -1287,6 +1302,7 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
                       checked={isNewSupplier}
                       onCheckedChange={(checked) => {
                         const next = checked === true;
+                        setRegistered(true);
                         setIsNewSupplier(next);
                         if (next) setSelectedSupplier(null);
                       }}
@@ -1299,7 +1315,16 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
 
                   {isNewSupplier && (
                     <div className="text-xs rounded-md border border-amber-200 bg-amber-50 text-amber-800 p-2.5">
-                      أدخل اسم المورد الكامل ورقمه الضريبي. يُرسل المورد لمراجعة الكتالوج بعد تأكيد الاستلام.
+                      {vatEnabled && <label className="flex items-center gap-2 cursor-pointer text-sm font-medium mb-1">
+                        <Checkbox checked={registered} onCheckedChange={v => {
+                          setRegistered(v === true);
+                          if (v !== true) setInvoiceData(prev => ({ ...prev, vendorTaxNumber: undefined }));
+                        }} />
+                        مورد مسجل ضريبيًا
+                      </label>}
+                      {vatUnregistered
+                        ? "أدخل اسم المورد الكامل. ستُسجّل الفاتورة وجميع بنودها دون ضريبة، ويُراجع المورد في الكتالوج."
+                        : "أدخل اسم المورد الكامل ورقمه الضريبي. يُرسل المورد لمراجعة الكتالوج بعد تأكيد الاستلام."}
                     </div>
                   )}
                   {checkingVat && <p role="status" className="text-sm">جارٍ التحقق من الرقم الضريبي…</p>}
@@ -1315,29 +1340,35 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
                   <Input value={invoiceData.invoiceNumber || ""} onChange={e => setInvoiceData(p => ({ ...p, invoiceNumber: e.target.value }))} placeholder="INV-001" dir="ltr" />
                 </Field>
                 <Field label="تاريخ الفاتورة">
-                  <Input type="date" value={invoiceData.invoiceDate || ""} onChange={e => setInvoiceData(p => ({ ...p, invoiceDate: e.target.value }))} />
+                  <Input type="date" max={vatEnabled ? riyadhInvoiceDay() : undefined} value={invoiceData.invoiceDate || ""} onChange={e => setInvoiceData(p => ({ ...p, invoiceDate: e.target.value }))} />
                 </Field>
               </div>
 
               <div className="grid grid-cols-3 gap-2 pt-2 border-t">
                 {(["subtotal", "taxAmount", "grandTotal"] as const).map((key, i) => (
                   <Field key={key} label={["قبل الضريبة", "مبلغ الضريبة", "الإجمالي"][i]}>
-                    <AmountInput label={["قبل الضريبة", "مبلغ الضريبة", "الإجمالي"][i]}
+                    <AmountInput readOnly={(vatEnabled && key === "grandTotal") || (vatUnregistered && key === "taxAmount")}
+                      label={["قبل الضريبة", "مبلغ الضريبة", "الإجمالي"][i]}
                       value={invoiceData[key] == null ? "" : displayPrice(String(invoiceData[key]))}
                       onValue={raw => {
                         const value = /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(raw) ? Number(raw) : undefined;
                         setInvoiceData(prev => {
-                          const next = { ...prev, [key]: value };
-                          if (key !== "grandTotal") {
-                            next.grandTotal = next.subtotal == null || next.taxAmount == null
-                              ? undefined : suggestedInvoiceAmounts(next.subtotal, next.taxAmount).grandTotal;
+                          if (!vatEnabled) {
+                            const next = { ...prev, [key]: value };
+                            if (key !== "grandTotal") next.grandTotal = next.taxAmount == null ? undefined :
+                              suggestedInvoiceAmounts(next.subtotal, next.taxAmount).grandTotal;
+                            return next;
                           }
-                          return next;
+                          if (key === "subtotal") return { ...prev, subtotal: value, ...suggestedInvoiceAmounts(value) };
+                          if (key !== "taxAmount" || vatUnregistered) return prev;
+                          return { ...prev, taxAmount: value, grandTotal: value == null ? undefined :
+                            suggestedInvoiceAmounts(prev.subtotal, value).grandTotal };
                         });
                       }} />
                   </Field>
                 ))}
               </div>
+              {vatEnabled && !vatUnregistered && <p className="text-xs text-muted-foreground">تُحسب الضريبة بنسبة 15% عند إدخال المبلغ. إذا تضمنت الفاتورة بنودًا صفرية فأدخل مبلغ الضريبة الوارد فيها.</p>}
               {!supplierError && headerError && <p role="status" className="text-sm text-amber-800">{headerError}</p>}
             </CardContent>
           </Card>
@@ -1370,9 +1401,7 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-semibold">أصناف الفاتورة ({items.length})</h2>
-            <div role="status" className={cn("rounded-lg px-3 py-2 text-sm tabular-nums", review.exceeded ? "bg-red-50 text-red-800" : "bg-teal-50 text-teal-900")}>
-              حد تعديل ضريبة الفاتورة <bdi>1.00</bdi> ريال · المستخدم <bdi>{review.used}</bdi> · المتبقي <bdi>{review.remaining}</bdi> ريال
-            </div>
+            {vatUnregistered && <span className="text-sm">مورد غير مسجل ضريبيًا · جميع البنود بدون ضريبة</span>}
             <Button variant="outline" size="sm" onClick={() => setStep("review")}>تعديل بيانات الفاتورة</Button>
           </div>
           {units.error && <p role="alert" className="text-destructive">تعذر تحميل وحدات الصرف. <button onClick={() => void units.refetch()}>إعادة المحاولة</button></p>}
@@ -1403,16 +1432,17 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
           <div className="lg:overflow-x-auto lg:rounded-lg lg:border lg:bg-card">
             <table className="w-full text-sm text-center tabular-nums max-lg:grid max-lg:grid-cols-1 max-lg:gap-3 lg:min-w-[940px] lg:[&_td]:border-e lg:[&_td]:p-2">
               <thead className="bg-emerald-50 text-teal-950 max-lg:hidden">
-                <tr>{["م", "اسم الصنف", "الكمية قبل التحويل", "سعر وحدة الشراء", "وحدة الصرف *", "معامل التحويل *", "الكمية بعد التحويل", "الضريبة", "الإجمالي"].map(title => (
+                <tr>{["م", "اسم الصنف", "الكمية قبل التحويل", "سعر وحدة الشراء", "وحدة الصرف *", "معامل التحويل *", "الكمية بعد التحويل", ...(vatEnabled ? ["نوع الضريبة"] : []), "الضريبة", "الإجمالي"].map(title => (
                   <th key={title} scope="col" className="border-e p-2">{title}</th>
                 ))}</tr>
               </thead>
                 {items.map((item, index) => (
                   <ReceiveItemCard
+                    vatEnabled={vatEnabled}
+                    vatUnregistered={vatUnregistered}
                     issueUnits={issueUnits}
                     purchaseUnitName={unitNames.get(item.purchaseUnit.trim().toLowerCase()) ?? item.purchaseUnit.trim()}
                     adjustment={review.adjustments[index]}
-                    exceeded={review.exceeded}
                     key={index}
                     item={item}
                     index={index}
@@ -1506,6 +1536,7 @@ function WarehouseReceiveForm({ poId, invoiceNumberParam, purchaseOrderIds }: { 
                   label="هوية المورد"
                   value={isNewSupplier ? "مورد جديد — بانتظار مراجعة الكتالوج" : (selectedSupplier?.nameAr || "غير محدد")}
                 />
+                {vatUnregistered && <SummaryRow label="حالة المورد" value="غير مسجل ضريبيًا" />}
                 {invoiceData.invoiceNumber && (
                   <SummaryRow label="رقم الفاتورة" value={invoiceData.invoiceNumber} mono />
                 )}
@@ -1610,11 +1641,12 @@ function ReceiptDecimalInput({ value, onValue, ...props }: Omit<React.ComponentP
     onBlur={() => setDraft(null)} />;
 }
 
-function AmountInput({ value, label, onValue, invalid }: {
+function AmountInput({ value, label, onValue, invalid, readOnly }: {
+  readOnly?: boolean;
   value: string; label: string; onValue: (raw: string) => void; invalid?: boolean;
 }) {
-  return <ReceiptDecimalInput aria-label={label} aria-invalid={invalid}
-    className="text-center tabular-nums aria-invalid:border-destructive" placeholder="0.00"
+  return <ReceiptDecimalInput readOnly={readOnly} aria-label={label} aria-invalid={invalid}
+    className="text-center tabular-nums read-only:bg-muted aria-invalid:border-destructive" placeholder="0.00"
     value={value} onValue={onValue} />;
 }
 
@@ -1636,12 +1668,13 @@ function InvoiceComparison({ review }: { review: ReturnType<typeof purchaseRecei
   </section>;
 }
 
-function ReceiveItemCard({ issueUnits, purchaseUnitName, adjustment, exceeded, item, index, poCandidates, linkedElsewhereIds, onUpdate, onSupplierItemCodeChange, isSkuMatching, catalogDecisionError, highlightFactor, onLink, onDelete }: {
+function ReceiveItemCard({ vatEnabled, vatUnregistered, issueUnits, purchaseUnitName, adjustment, item, index, poCandidates, linkedElsewhereIds, onUpdate, onSupplierItemCodeChange, isSkuMatching, catalogDecisionError, highlightFactor, onLink, onDelete }: {
+  vatEnabled: boolean;
+  vatUnregistered: boolean;
   purchaseUnitName: string;
   highlightFactor: boolean;
   issueUnits: string[];
   adjustment: string | null;
-  exceeded: boolean;
   item:     ReceiveItem;
   index:    number;
   poCandidates: any[];
@@ -1680,7 +1713,7 @@ function ReceiveItemCard({ issueUnits, purchaseUnitName, adjustment, exceeded, i
   const preview = receiptConversionPreview(item.receivedQuantity, Number(item.unitCost), item.conversionFactor);
   const calculated = purchaseLineTotals(item);
   const adjusted = adjustment != null && adjustment !== "0.00";
-  const invalidVat = adjustment == null || (exceeded && adjusted);
+  const invalidVat = adjustment == null;
   const linkedCode = item.internalCode; // The inventory code is assigned on linking or receipt, not the catalog ID.
   const sameUnit = !!item.issueUnit && item.issueUnit.trim() === purchaseUnitName;
   return <tbody className="max-lg:block max-lg:min-w-0 max-lg:rounded-xl max-lg:border max-lg:bg-card">
@@ -1738,13 +1771,23 @@ function ReceiveItemCard({ issueUnits, purchaseUnitName, adjustment, exceeded, i
         <span className="mb-1 block text-xs font-normal text-muted-foreground lg:hidden">الكمية بعد التحويل</span>
         {preview && item.issueUnit ? <>{preview.stockQuantity} {item.issueUnit}</> : "—"}
       </td>
+      {vatEnabled && <td className="lg:min-w-20">
+        <span className="mb-1 block text-xs text-muted-foreground lg:hidden">نوع الضريبة</span>
+        <select aria-label={`نوع الضريبة للبند ${index+1}`} dir="ltr" disabled={vatUnregistered}
+          className="w-full rounded-md border bg-background py-2 disabled:bg-muted"
+          value={item.taxRate} onChange={e => onUpdate({ taxRate: Number(e.target.value) })}>
+          {item.taxRate !== 15 && item.taxRate !== 0 && <option disabled value={item.taxRate}>راجع النسبة</option>}
+          <option value="15">15%</option>
+          <option value="0">0%</option>
+        </select>
+      </td>}
       <td className="lg:min-w-36">
         <span className="mb-1 block text-xs text-muted-foreground lg:hidden">الضريبة</span>
         <div className="flex items-center gap-1">
-          <AmountInput label={`ضريبة البند ${index+1}`} invalid={invalidVat}
+          <AmountInput readOnly={vatEnabled && item.taxRate === 0} label={`ضريبة البند ${index+1}`} invalid={invalidVat}
             value={item.taxAmount} onValue={taxAmount => onUpdate({taxAmount})}/>
           <button type="button" className="text-primary disabled:opacity-30" title="استعادة الضريبة المحسوبة"
-            aria-label={`استعادة ضريبة البند ${index+1}`} disabled={!calculated || (!adjusted && !invalidVat)}
+            aria-label={`استعادة ضريبة البند ${index+1}`} disabled={(vatEnabled && item.taxRate === 0) || !calculated || (!adjusted && !invalidVat)}
             onClick={() => calculated && onUpdate({taxAmount:calculated.taxAmount})}><RefreshCw size={15} /></button>
         </div>
         <span className="text-xs text-muted-foreground">المحسوبة {calculated?.taxAmount ?? "—"}</span>
@@ -1754,7 +1797,7 @@ function ReceiveItemCard({ issueUnits, purchaseUnitName, adjustment, exceeded, i
         <bdi dir="ltr">{item.lineTotal || "—"}</bdi>
       </td>
     </tr>
-    {item.expanded && <tr className="max-lg:block"><td colSpan={9} className="bg-muted/30 text-start max-lg:block max-lg:p-1">
+    {item.expanded && <tr className="max-lg:block"><td colSpan={vatEnabled ? 10 : 9} className="bg-muted/30 text-start max-lg:block max-lg:p-1">
       <div className="grid grid-cols-1 gap-3 p-2 md:grid-cols-2 lg:sticky lg:start-0 lg:max-w-[min(85vw,1000px)]">
         <div className="min-w-0 space-y-3">
           <div className="grid grid-cols-2 items-center gap-3">
@@ -2115,11 +2158,11 @@ function ReceiveItemCard({ issueUnits, purchaseUnitName, adjustment, exceeded, i
 
         </div>
         <div className="space-y-3">
-            <Field label="نسبة الضريبة (%)">
+            {!vatEnabled && <Field label="نسبة الضريبة (%)">
               <ReceiptDecimalInput aria-label="نسبة الضريبة"
                   value={Number.isFinite(item.taxRate) ? item.taxRate : ""}
                   onValue={value => onUpdate({ taxRate: value ? Number(value) : NaN })} />
-              </Field>
+            </Field>}
             <Field label="كود / SKU الصنف لدى المورد (اختياري)">
               <div className="relative">
                 <Input

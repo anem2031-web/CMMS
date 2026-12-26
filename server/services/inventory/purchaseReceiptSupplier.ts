@@ -1,9 +1,26 @@
 import { eq, or, sql } from "drizzle-orm";
-import { catalogSuppliers as suppliers } from "../../../drizzle/schema";
+import { normalizeSupplierName } from "../../_core/catalog-supplier-matching";
+import { catalogSupplierAliases as aliases, catalogSuppliers as suppliers } from "../../../drizzle/schema";
 import { normalizeSupplierVat, validSupplierVat } from "../../../shared/purchase-receipt-totals";
 import type { getDb } from "../../_core/db";
 
 type Reader = Pick<NonNullable<Awaited<ReturnType<typeof getDb>>>, "select">;
+
+// A missing VAT number alone never proves non-registration. Do not accept
+// an existing supplier as new under its catalogue name or an invoice alias.
+export async function reviewNewUntaxedSupplier(reader: Reader, name: string) {
+  const normalized = normalizeSupplierName(name);
+  if (!normalized) return { selected: null, error: "أدخل اسم المورد الجديد الكامل." };
+  const [match] = await reader.select({ existingSupplierId: suppliers.id })
+    .from(suppliers).where(or(
+      sql`TRIM(${suppliers.nameAr}) = ${name.trim()}`,
+      sql`TRIM(${suppliers.nameEn}) = ${name.trim()}`,
+      sql`EXISTS (SELECT 1 FROM ${aliases} WHERE ${aliases.supplierId} = ${suppliers.id}
+        AND ${aliases.normalizedAlias} = ${normalized})`
+    )).limit(1);
+  return { selected: null, error: match
+    ? "هذا المورد موجود في الكتالوج. لا يمكن تسجيله كمورد جديد دون ضريبة." : null };
+}
 
 // The ranked supplier search is limited to active suggestions. A VAT conflict
 // check must also find inactive records and must never include pending candidates.

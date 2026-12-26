@@ -1,7 +1,7 @@
 // Match the stored decimal scales. Never round an entered invoice total into agreement.
 type LineInput = { receivedQuantity: number; unitCost: string; taxRate: number };
 type InvoiceLine = LineInput & { taxAmount: string; lineTotal: string };
-type InvoiceHeader = { subtotal?: number; taxAmount?: number; grandTotal?: number };
+type InvoiceHeader = { vatUnregistered?: boolean; subtotal?: number; taxAmount?: number; grandTotal?: number };
 const maxAmount = BigInt("999999999999");
 const hundred = BigInt(100);
 
@@ -24,6 +24,17 @@ function difference(a: bigint, b: bigint) {
 
 function taxOn(net: bigint, rate: bigint) {
   return (net * rate + BigInt(5000)) / BigInt(10000);
+}
+
+export function riyadhInvoiceDay(now = Date.now()) {
+  return new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Riyadh", calendar: "gregory", numberingSystem: "latn",
+  }).format(now);
+}
+
+const RECEIPT_VAT_START = "2026-12-27";
+export function receiptVatActive(now = Date.now()) {
+  return now >= Date.parse(RECEIPT_VAT_START + "T00:00:00+03:00");
 }
 
 // Preserve the existing editable 15% suggestion on manual invoice entry.
@@ -90,23 +101,29 @@ export function purchaseHeaderError(header: InvoiceHeader & {
   vendorName?: string; vendorTaxNumber?: string; invoiceDate?: string; invoiceNumber?: string;
   catalogSupplierId?: number; isNewSupplier?: boolean;
 }) {
-  if (!header.vendorName?.trim() || !header.vendorTaxNumber?.trim()) return "أدخل اسم المورد والرقم الضريبي.";
-  if (!validSupplierVat(header.vendorTaxNumber)) return "أدخل رقمًا ضريبيًا من 15 رقمًا يبدأ وينتهي بالرقم 3.";
+  if (!header.vendorName?.trim()) return "أدخل اسم المورد.";
+  if (header.vatUnregistered) {
+    if (!receiptVatActive()) return "يُتاح خيار المورد غير المسجل ضريبيًا من 27 ديسمبر 2026 بتوقيت الرياض.";
+    if (!header.isNewSupplier || header.catalogSupplierId || header.vendorTaxNumber?.trim())
+      return "خيار عدم التسجيل الضريبي متاح لمورد جديد دون رقم ضريبي فقط.";
+    if (header.taxAmount !== 0) return "يجب أن تكون ضريبة المورد غير المسجل صفرًا.";
+  } else if (!validSupplierVat(header.vendorTaxNumber ?? "")) return "أدخل رقمًا ضريبيًا من 15 رقمًا يبدأ وينتهي بالرقم 3.";
   if (!!header.catalogSupplierId === !!header.isNewSupplier) return "اختر المورد المسجل أو حدد موردًا جديدًا.";
   if (!header.invoiceNumber?.trim()) return "أدخل رقم الفاتورة.";
   const date = header.invoiceDate || "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date)) ||
       new Date(date).toISOString().slice(0, 10) !== date) return "أدخل تاريخ الفاتورة الصحيح.";
+  if (receiptVatActive() && date > riyadhInvoiceDay()) return "لا يمكن أن يكون تاريخ الفاتورة بعد تاريخ اليوم بتوقيت الرياض.";
   const net = scaled(header.subtotal, 2), tax = scaled(header.taxAmount, 2), gross = scaled(header.grandTotal, 2);
   if (net == null || tax == null || gross == null) return "أكمل مبالغ الفاتورة بقيم غير سالبة وبمنزلتين عشريتين كحد أقصى.";
   if (net + tax !== gross) return `الإجمالي لا يطابق المبلغ قبل الضريبة مع الضريبة. الفرق ${difference(net + tax, gross)} ريال.`;
   return null;
 }
 
-const vatLimit = hundred; // One riyal shared by every line, including multi-PO receipts.
 export function purchaseReceiptReview(header: InvoiceHeader, lines: InvoiceLine[]) {
-  let net = BigInt(0), tax = BigInt(0), used = BigInt(0);
+  let net = BigInt(0), tax = BigInt(0);
   let error: string | null = lines.length ? null : "لا توجد أصناف للاستلام.";
+  const enforceRates = receiptVatActive();
   const adjustments = lines.map((line, index) => {
     const amounts = lineAmounts(line);
     const givenTax = scaled(line.taxAmount, 2), givenGross = scaled(line.lineTotal, 2);
@@ -114,20 +131,21 @@ export function purchaseReceiptReview(header: InvoiceHeader, lines: InvoiceLine[
       error ??= `راجع البند ${index + 1}. الكمية حتى 3 منازل، وسعر الوحدة حتى 4، والضريبة والإجمالي حتى منزلتين.`;
       return null;
     }
+    if (enforceRates && line.taxRate !== 0 && line.taxRate !== 15)
+      error ??= `نسبة الضريبة في البند ${index + 1} يجب أن تكون 15% أو 0%.`;
+    if (header.vatUnregistered && line.taxRate !== 0)
+      error ??= `يجب أن تكون نسبة الضريبة صفرًا للبند ${index + 1} لأن المورد غير مسجل.`;
+    if (enforceRates && line.taxRate === 0 && givenTax !== BigInt(0))
+      error ??= `يجب أن تكون ضريبة البند ${index + 1} صفرًا.`;
     const expected = amounts.net + givenTax;
     if (givenGross !== expected) {
       error ??= `يوجد اختلاف في البند ${index + 1}. الإجمالي المحسوب ${money(expected)} ريال، والفرق ${difference(givenGross, expected)} ريال.`;
     }
     net += amounts.net;
     tax += givenTax;
-    // Compare to the original rounded tax, never to the previous edit. No offsetting.
-    const adjustment = givenTax > amounts.tax ? givenTax - amounts.tax : amounts.tax - givenTax;
-    used += adjustment;
-    return adjustment;
+    return difference(givenTax, amounts.tax);
   });
   const invalid = error !== null;
-  const exceeded = used > vatLimit;
-  if (exceeded) error ??= `تجاوز مجموع تعديلات ضريبة الفاتورة حد 1.00 ريال بمقدار ${money(used - vatLimit)} ريال. تُحسب الزيادات والتخفيضات معًا.`;
   const checks = [
     ["قبل الضريبة", header.subtotal, net],
     ["الضريبة", header.taxAmount, tax],
@@ -146,10 +164,7 @@ export function purchaseReceiptReview(header: InvoiceHeader, lines: InvoiceLine[
       matches: delta === BigInt(0),
     };
   });
-  return {
-    rows, error, invalid, exceeded, used: money(used), remaining: money(exceeded ? BigInt(0) : vatLimit - used),
-    adjustments: adjustments.map(a => a == null ? null : money(a)),
-  };
+  return { rows, error, invalid, adjustments };
 }
 
 export function purchaseReceiptError(header: InvoiceHeader, lines: InvoiceLine[]) {

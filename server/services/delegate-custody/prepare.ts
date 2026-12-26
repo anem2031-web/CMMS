@@ -83,12 +83,16 @@ function project(data: Data, header: Data["receipts"][number], issued: IssuedCus
   if (header.duplicate) flag("duplicate", "الفاتورة مكررة للمورد نفسه.");
   if (header.replacement) flag("replacement", "استلام بديل مرتبط برصيد مرتجع. راجع المبلغ المدفوع قبل التصفية.");
   if (!header.invoiceNumber?.trim() || !header.invoiceDate || !header.vendorName?.trim() ||
-      !validSupplierVat(header.vendorTaxNumber ?? "")) flag("header", "راجع بيانات الفاتورة والمورد والرقم الضريبي.");
+      (!header.vatUnregistered && !validSupplierVat(header.vendorTaxNumber ?? "")))
+    flag("header", "راجع بيانات الفاتورة والمورد والرقم الضريبي.");
+  if (header.vatUnregistered && !header.unregisteredSupplierId)
+    flag("header", "يلزم اعتماد المورد الجديد غير المسجل ضريبيًا في الكتالوج ومطابقة بياناته قبل التصفية.");
   if (!lines.length || lines.length !== header.totalItems || !lines.some(l => l.purchaseOrderId === header.purchaseOrderId))
     flag("missing_lines", "بنود سند الاستلام أو ارتباطها بطلب الشراء غير مكتملة.");
 
   const toAmount = (v: string | null) => cents(v) == null ? undefined : Number(v);
   const review = purchaseReceiptReview({
+    vatUnregistered: !!header.vatUnregistered,
     subtotal: toAmount(header.subtotal), taxAmount: toAmount(header.taxAmount), grandTotal: toAmount(header.grandTotal),
   }, lines.map(l => ({ receivedQuantity: Number(l.receivedQuantity), unitCost: String(l.unitCost),
     taxRate: Number(l.taxRate), taxAmount: String(l.taxAmount), lineTotal: String(l.lineTotal) })));

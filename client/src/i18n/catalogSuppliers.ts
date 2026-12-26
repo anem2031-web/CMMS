@@ -58,6 +58,7 @@ const ar = {
   deleteSupplier: "حذف المورد",
   stats: "{active} نشط · {manufacturers} شركة مصنّعة · {total} إجمالي",
   invoice: "فاتورة {number}",
+  unregistered: "غير مسجل ضريبيًا",
   taxInline: " · ضريبي {number}",
   noResults: 'لا توجد نتائج للبحث عن "{search}"',
   deleteConfirm:
@@ -124,6 +125,7 @@ const en: Record<keyof typeof ar, string> = {
   deleteSupplier: "Delete supplier",
   stats: "{active} active · {manufacturers} manufacturers · {total} total",
   invoice: "Invoice {number}",
+  unregistered: "Not VAT registered",
   taxInline: " · Tax {number}",
   noResults: 'No results for "{search}"',
   deleteConfirm:

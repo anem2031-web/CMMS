@@ -133,7 +133,7 @@ async function downloadImageFromS3(s3Key: string): Promise<{ base64: string; mim
 // ─────────────────────────────────────────────────────────────
 // تحليل فاتورة من URL
 // ─────────────────────────────────────────────────────────────
-export async function analyzeInvoiceFromUrl(imageUrl: string): Promise<{
+export async function analyzeInvoiceFromUrl(imageUrl: string, purchaseReceipt = false): Promise<{
   result: OcrInvoiceResult;
   rawResponse: string;
   processingMs: number;
@@ -146,7 +146,7 @@ export async function analyzeInvoiceFromUrl(imageUrl: string): Promise<{
   }
 
   const { base64, mimeType } = await downloadImageFromS3(s3Key);
-  return analyzeFromBase64(base64, mimeType, startTime);
+  return analyzeFromBase64(base64, mimeType, startTime, purchaseReceipt);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -154,13 +154,14 @@ export async function analyzeInvoiceFromUrl(imageUrl: string): Promise<{
 // ─────────────────────────────────────────────────────────────
 export async function analyzeInvoiceFromBase64(
   base64Image: string,
-  mimeType: string = "image/jpeg"
+  mimeType: string = "image/jpeg",
+  purchaseReceipt = false
 ): Promise<{
   result: OcrInvoiceResult;
   rawResponse: string;
   processingMs: number;
 }> {
-  return analyzeFromBase64(base64Image, mimeType, Date.now());
+  return analyzeFromBase64(base64Image, mimeType, Date.now(), purchaseReceipt);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -236,7 +237,8 @@ function toUserFacingOcrError(err: any): Error {
 async function analyzeFromBase64(
   base64: string,
   mimeType: string,
-  startTime: number
+  startTime: number,
+  purchaseReceipt: boolean
 ): Promise<{
   result: OcrInvoiceResult;
   rawResponse: string;
@@ -317,7 +319,7 @@ async function analyzeFromBase64(
   console.log("[OCR] Parsed OK, confidence:", parsed?.overallConfidence, "items:", parsed?.items?.length);
 
   return {
-    result: sanitizeOcrResult(parsed),
+    result: sanitizeOcrResult(parsed, purchaseReceipt),
     rawResponse: rawText,
     processingMs,
   };
@@ -326,7 +328,7 @@ async function analyzeFromBase64(
 // ─────────────────────────────────────────────────────────────
 // تنظيف البيانات المستخرجة
 // ─────────────────────────────────────────────────────────────
-function sanitizeOcrResult(raw: any): OcrInvoiceResult {
+function sanitizeOcrResult(raw: any, purchaseReceipt: boolean): OcrInvoiceResult {
   if (!raw || typeof raw !== "object") {
     return { items: [], overallConfidence: 0 };
   }
@@ -351,7 +353,8 @@ function sanitizeOcrResult(raw: any): OcrInvoiceResult {
       quantity:   Math.max(0, toNumber(item?.quantity)  || 1),
       unit:       item?.unit       || undefined,
       unitPrice:  Math.max(0, toNumber(item?.unitPrice) || 0),
-      taxRate:    Math.max(0, toNumber(item?.taxRate)   || 15),
+      taxRate:    purchaseReceipt && /^0(?:\.0+)?%?$/.test(String(item?.taxRate).trim())
+        ? 0 : Math.max(0, toNumber(item?.taxRate) || 15),
       taxAmount:  Math.max(0, toNumber(item?.taxAmount) || 0),
       lineTotal:  Math.max(0, toNumber(item?.lineTotal) || 0),
       confidence: Math.min(1, Math.max(0, toNumber(item?.confidence) || 0.5)),

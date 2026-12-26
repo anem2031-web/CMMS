@@ -144,7 +144,7 @@ function bill(i: Invoice, n: number) {
   return `<article class="bill"><div class="bill-title"><b class="seq">${String(n + 1).padStart(2, "0")}</b>
  <b>فاتورة ${num(i.invoiceNumber)}</b><span>عدد البنود ${i.lines.length}</span><b class="end">الإجمالي ${money(i.grandTotal)} ريال</b></div>
  <div class="meta"><span class="supplier">المورّد <b>${esc(i.vendorName)}</b></span>
- <span>الرقم الضريبي <b>${num(i.vendorTaxNumber)}</b></span><span>تاريخ الفاتورة ${num(day(i.invoiceDate))}</span>
+ <span>${i.vendorTaxNumber === null ? "مورد غير مسجل ضريبيًا" : `الرقم الضريبي <b>${num(i.vendorTaxNumber)}</b>`}</span><span>تاريخ الفاتورة ${num(day(i.invoiceDate))}</span>
  <span>سند الاستلام ${num(i.receiptNumber)}</span></div>
  <table>${columns([3, 21.5, 6, 6, 9, 7.5, 9.5, 10.5, 12, 15], ["م", "الصنف", "الكمية", "الوحدة", "سعر الوحدة", "الضريبة", "الإجمالي", "مركز التكلفة", "مقدم الطلب", "المستلم"])}
  <tbody>${lines}</tbody></table></article>`;

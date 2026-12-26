@@ -2189,6 +2189,9 @@ create: catalogItemManagerProcedure
             throw new TRPCError({ code: "NOT_FOUND", message: "مرشح المورد غير موجود أو تمت معالجته" });
           }
 
+          if (candidate.vatUnregistered) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "يخص طلب عدم التسجيل الضريبي موردًا جديدًا فقط." });
+          }
           const supplierRows = await db.select().from(catalogSuppliers)
             .where(and(eq(catalogSuppliers.id, input.supplierId), eq(catalogSuppliers.isActive, true))).limit(1);
           const supplier = supplierRows[0] as any;
@@ -2279,6 +2282,9 @@ create: catalogItemManagerProcedure
             throw new TRPCError({ code: "CONFLICT", message: "يوجد مورد بنفس الاسم؛ اربط المرشح بالمورد الموجود بدلاً من إنشاء مورد جديد" });
           }
 
+          if (candidate.vatUnregistered && (input.taxNumber?.trim() || candidate.taxNumber?.trim())) {
+            throw new TRPCError({ code: "BAD_REQUEST", message: "لا يمكن اعتماد رقم ضريبي لطلب مورد غير مسجل ضريبيًا." });
+          }
           let newSupplierId = 0;
           await (db as any).transaction(async (tx: any) => {
             const newSupplierValues = {

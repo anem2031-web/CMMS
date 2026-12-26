@@ -1,12 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
-import { lineWithVat, purchaseLineTotals, purchaseReceiptError, purchaseReceiptReview, roundItemVat, suggestedInvoiceAmounts } from "../../shared/purchase-receipt-totals";
+import { lineWithVat, purchaseLineTotals, purchaseReceiptError, purchaseReceiptReview, roundItemVat, riyadhInvoiceDay, suggestedInvoiceAmounts } from "../../shared/purchase-receipt-totals";
 import { router } from "../routers/_shared/procedures";
 
 const f = vi.hoisted(() => ({
   orders: [] as any[], items: [] as any[], receipts: [] as any[], lines: [] as any[],
   lots: [] as any[], movements: [] as any[], inventory: [] as any[], reads: [] as any[],
-  suppliers: [] as any[], failVatRead: false,
+  suppliers: [] as any[], candidate: null as any, failVatRead: false,
   failLot: false, changeAtLock: false, lotsEnabled: true, tx: null as any,
 }));
 // No environment, connection pool, OCR, network or live DB is loaded.
@@ -68,6 +68,7 @@ function txFixture() {
         where:(sql:any)=>{ read.params=dialect.sqlToQuery(sql).params; return q; },
         for:()=>{read.locked=true; if(f.changeAtLock && keys.includes('purchaseOrderId')) f.items[1].supplierInvoiceNumber='CHANGED-AFTER-READ'; return q;},
         then:(resolve:any,reject:any)=>Promise.resolve().then(()=>{
+          if (keys.includes("existingSupplierId")) return f.suppliers.filter(s=>read.params.includes(s.nameAr));
           if (keys.includes("taxNumber")) {
             if (f.failVatRead) throw Error("VAT lookup unavailable");
             const pattern = new RegExp(read.params.at(-1));
@@ -86,7 +87,7 @@ function txFixture() {
         }).then(resolve,reject),
       }; return q;
     },
-    insert:()=>({values:async()=>[{insertId:1}]}),
+    insert:()=>({values:async(row:any)=>{if(row.extractedName)f.candidate=row;return [{insertId:1}]}}),
     update:()=>({set:()=>({where:async()=>[]})}),
   };
 }
@@ -96,11 +97,54 @@ const input=()=>({purchaseOrderId:1,purchaseOrderIds:[1,2],sourceInvoiceNumber:'
   vendorTaxNumber:"310000000000003", invoiceDate:"2026-12-24", subtotal:2,taxAmount:0.30,grandTotal:2.30,
   items:[11,22].map(id=>({purchaseOrderItemId:id,linkedItemId:100,itemName:`item-${id}`,receivedQuantity:1,purchaseUnit:'قطعة',issueUnit:'قطعة',conversionFactor:1,unitCost:'1',taxRate:15,taxAmount:'0.15',lineTotal:'1.15'}))});
 beforeEach(()=>{
-  f.suppliers=[];f.failVatRead=false;
+  f.suppliers=[];f.failVatRead=false;f.candidate=null;
   f.orders=[{id:1,poNumber:'PR-A',status:'received'},{id:2,poNumber:'PR-B',status:'received'}];
   f.items=[{id:11,purchaseOrderId:1,status:'delivered_to_warehouse',supplierInvoiceNumber:'SAME-INVOICE',catalogItemId:100,unit:'قطعة',quantity:1},{id:22,purchaseOrderId:2,status:'delivered_to_warehouse',supplierInvoiceNumber:'SAME-INVOICE',catalogItemId:100,unit:'قطعة',quantity:1}];
   f.receipts=[];f.lines=[];f.lots=[];f.movements=[];f.inventory=[];f.reads=[];f.failLot=false;f.changeAtLock=false;f.lotsEnabled=true;f.tx=txFixture();
 });
+describe("new non-registered supplier, line rates and invoice date",()=>{
+  beforeEach(()=>{ vi.useFakeTimers({toFake:["Date"]});vi.setSystemTime(new Date("2026-12-26T21:00:00Z")); });
+  afterEach(()=>vi.useRealTimers());
+  const untaxed=()=>({...input(),vendorTaxNumber:undefined,vatUnregistered:true,taxAmount:0,grandTotal:2,
+    items:input().items.map(i=>({...i,taxRate:0,taxAmount:"0.00",lineTotal:"1.00"}))});
+  it("keeps non-registration unavailable until midnight in Riyadh even with a later invoice date",async()=>{
+    vi.setSystemTime(new Date("2026-12-26T20:59:59Z"));
+    await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2({...untaxed(),invoiceDate:"2026-12-27"})).rejects.toThrow("27 ديسمبر");
+    expect(f.receipts).toHaveLength(0);
+  });
+  it("persists the explicit declaration and zero VAT without a fictitious VAT number",async()=>{
+    await caller().warehouseReceiptsV2.receiveFromPurchaseV2(untaxed());
+    expect(f.candidate).toMatchObject({vatUnregistered:1,taxNumber:null,status:"pending"});
+    expect(f.receipts[0].vendorTaxNumber).toBeUndefined();
+    expect(f.lines.map(i=>[i.taxRate,i.taxAmount,i.lineTotal])).toEqual([["0","0.00","1.00"],["0","0.00","1.00"]]);
+  });
+  it.each([{isNewSupplier:false,catalogSupplierId:7},{vendorTaxNumber:"310000000000003"},
+    {taxAmount:0.01,grandTotal:2.01},{items:input().items,taxAmount:0.3,grandTotal:2.3}])("rejects a conflicting declaration %j",async patch=>{
+    await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2({...untaxed(),...patch})).rejects.toMatchObject({code:"BAD_REQUEST"});
+    expect(f.receipts).toHaveLength(0);
+  });
+  it("rejects a supplier already known to the catalogue by name even if inactive",async()=>{
+    f.suppliers=[{id:7,isActive:0,nameAr:input().vendorName}];
+    await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2(untaxed())).rejects.toThrow("موجود في الكتالوج");
+    expect(f.receipts).toHaveLength(0);
+  });
+  it.each([0,7])("cannot adjust a zero-rated line or submit an unsupported rate %d",async taxRate=>{
+    const data=untaxed();
+    Object.assign(data.items[0],{taxRate,taxAmount:"0.01",lineTotal:"1.01"});
+    await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2({...input(),items:data.items,taxAmount:0.01,grandTotal:2.01})).rejects.toThrow("البند 1");
+    expect(f.reads).toHaveLength(0);
+  });
+  it("uses calendar midnight in Riyadh and denies tomorrow before doing any reads",async()=>{
+    expect(riyadhInvoiceDay(Date.parse("2026-12-26T20:59:59Z"))).toBe("2026-12-26");
+    expect(riyadhInvoiceDay(Date.parse("2026-12-26T21:00:00Z"))).toBe("2026-12-27");
+    const tomorrow=riyadhInvoiceDay(Date.now()+86400000);
+    await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2({...input(),invoiceDate:tomorrow})).rejects.toThrow("تاريخ اليوم");
+    expect(f.reads).toHaveLength(0);
+    await caller().warehouseReceiptsV2.receiveFromPurchaseV2({...input(),invoiceDate:riyadhInvoiceDay()});
+    expect(f.receipts).toHaveLength(1);
+  });
+});
+
 describe("purchase supplier VAT in receipt review and at write time", () => {
   const vat = { vendorTaxNumber:"310000000000003" };
   const selected = { ...vat, catalogSupplierId:7 };
@@ -167,9 +211,9 @@ describe("purchase invoice arithmetic", () => {
     expect(purchaseReceiptReview(header,data.items).rows.map(row=>row.gap)).toEqual(["+0.01","-0.01","0.00"]);
     const first = data.items[0];
     Object.assign(first,lineWithVat(first,"0.755"));
-    expect(purchaseReceiptReview(header,data.items)).toMatchObject({used:"0.61",remaining:"0.39"});
+    expect(purchaseReceiptReview(header,data.items)).toMatchObject({adjustments:["0.61","0.00"]});
     Object.assign(first,lineWithVat(first,"0.15"));
-    expect(purchaseReceiptReview(header,data.items)).toMatchObject({used:"0.00",remaining:"1.00"});
+    expect(purchaseReceiptReview(header,data.items)).toMatchObject({adjustments:["0.00","0.00"]});
   });
   it("uses decimal half-up rounding and allows an explicit zero tax", () => {
     expect(suggestedInvoiceAmounts(291.30)).toEqual({taxAmount:43.70, grandTotal:335});
@@ -222,7 +266,7 @@ describe('real grouped receipt writer on disposable transactional data',()=>{
     expect(f.reads).toHaveLength(0);
     expect(f.receipts).toHaveLength(0);
   });
-  it("shares exactly 1.00 across two POs, stores adjusted tax and preserves net inventory costs",async()=>{
+  it("stores adjusted VAT across two POs and preserves net inventory costs",async()=>{
     const data=input();
     Object.assign(data.items[0],lineWithVat(data.items[0],"0.75"));
     Object.assign(data.items[1],lineWithVat(data.items[1],"0.55"));
@@ -230,12 +274,24 @@ describe('real grouped receipt writer on disposable transactional data',()=>{
     expect(f.lines.map(line=>line.taxAmount)).toEqual(["0.75","0.55"]);
     expect(f.movements.map(m=>m.totalCost)).toEqual(["1.00","1.00"]);
   });
-  it.each([["0.75","0.56",1.31,3.31],["1.05","0.04",1.09,3.09],["1.16","0.15",1.31,3.31]] as const)("rejects cumulative changes over 1.00 despite matching totals %s %s",async(first,second,taxAmount,grandTotal)=>{
+  it.each([["0.75","0.56",1.31,3.31],["1.05","0.04",1.09,3.09],["1.16","0.15",1.31,3.31]] as const)("accepts cumulative changes over 1.00 with matching totals %s %s",async(first,second,taxAmount,grandTotal)=>{
     const data=input();
     Object.assign(data.items[0],lineWithVat(data.items[0],first));
     Object.assign(data.items[1],lineWithVat(data.items[1],second));
-    await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2({...data,taxAmount,grandTotal})).rejects.toThrow("1.00");
-    expect([f.receipts,f.lines,f.movements,f.lots,f.reads]).toEqual([[],[],[],[],[]]);
+    await caller().warehouseReceiptsV2.receiveFromPurchaseV2({...data,taxAmount,grandTotal});
+    expect(f.lines.map(line=>line.taxAmount)).toEqual([first,second]);
+  });
+  it("allows large offsetting VAT corrections only when totals match to the halala",async()=>{
+    const data=input();
+    for (const line of data.items) line.unitCost="100.00";
+    Object.assign(data.items[0],lineWithVat(data.items[0],"26.25"));
+    Object.assign(data.items[1],lineWithVat(data.items[1],"3.75"));
+    const invoice={...data,subtotal:200,taxAmount:30,grandTotal:230};
+    await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2({...invoice,taxAmount:30.01,grandTotal:230.01}))
+      .rejects.toMatchObject({code:'BAD_REQUEST',message:expect.stringContaining('0.01')});
+    expect(f.receipts).toEqual([]);
+    await caller().warehouseReceiptsV2.receiveFromPurchaseV2(invoice);
+    expect(f.lines.map(line=>line.taxAmount)).toEqual(["26.25","3.75"]);
   });
   it.each([
     {grandTotal:2.29}, {grandTotal:2.31}, {subtotal:2.01}, {taxAmount:0.29},

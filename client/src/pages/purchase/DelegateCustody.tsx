@@ -122,7 +122,7 @@ function InvoiceInfo({ invoice: i }: { invoice: Invoice }) {
       <details>
         <summary className="cursor-pointer text-primary">الأصناف ومراكز التكلفة</summary>
         <p className="my-2 text-xs">
-          الرقم الضريبي {h.vendorTaxNumber || "—"} · قبل الضريبة {amount(h.subtotal)} · الضريبة{" "}
+          {h.vatUnregistered ? "مورد غير مسجل ضريبيًا" : `الرقم الضريبي ${h.vendorTaxNumber || "—"}`} · قبل الضريبة {amount(h.subtotal)} · الضريبة{" "}
           {amount(h.taxAmount)}
         </p>
         {i.details.map(l => (
@@ -291,7 +291,7 @@ function Issued({ id, back }: { id: number; back: () => void }) {
                 <PhotoLink id={i.attachmentId} title={"فاتورة " + i.invoiceNumber + " · " + i.vendorName} />
               </div>
               <p className="text-muted-foreground">
-                الرقم الضريبي {i.vendorTaxNumber} · {i.invoiceDate} · {i.receiptNumber}
+                {i.vendorTaxNumber === null ? "مورد غير مسجل ضريبيًا" : `الرقم الضريبي ${i.vendorTaxNumber}`} · {i.invoiceDate} · {i.receiptNumber}
               </p>
               {i.lines.map((l, n) => (
                 <div key={n} className="grid gap-2 border-t py-2 md:grid-cols-3">

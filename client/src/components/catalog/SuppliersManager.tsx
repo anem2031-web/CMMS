@@ -51,6 +51,7 @@ interface Supplier {
 }
 
 interface SupplierCandidate {
+  vatUnregistered?: number;
   id: number;
   receiptId: number | null;
   purchaseOrderId: number | null;
@@ -368,7 +369,7 @@ export default function SuppliersManager() {
                             number: candidate.invoiceNumber,
                           })
                         : c.invoiceWithoutNumber}
-                      {candidate.taxNumber
+                      {candidate.vatUnregistered ? ` · ${c.unregistered}` : candidate.taxNumber
                         ? formatCatalogText(c.taxInline, {
                             number: candidate.taxNumber,
                           })
@@ -376,7 +377,7 @@ export default function SuppliersManager() {
                     </p>
                   </div>
                   <div className="flex gap-2 shrink-0">
-                    <Button
+                    {!candidate.vatUnregistered && <Button
                       size="sm"
                       variant="outline"
                       className="gap-1"
@@ -386,7 +387,7 @@ export default function SuppliersManager() {
                       }}
                     >
                       <Link2 className="w-3.5 h-3.5" /> {c.linkExisting}
-                    </Button>
+                    </Button>}
                     <Button
                       size="sm"
                       onClick={() => openCandidateApproval(candidate)}
@@ -561,6 +562,7 @@ export default function SuppliersManager() {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
+                {dialogMode === "candidate" && selectedCandidate?.vatUnregistered ? <p>{c.unregistered}</p> : <>
                 <label className="text-sm font-medium">{c.taxNumber}</label>
                 <Input
                   value={form.taxNumber}
@@ -569,7 +571,7 @@ export default function SuppliersManager() {
                   }
                   placeholder="3xxxxxxxxxxxxxx"
                   dir="ltr"
-                />
+                /></>}
               </div>
               <div className="space-y-1">
                 <label className="text-sm font-medium">{c.registration}</label>

@@ -1993,6 +1993,7 @@ export async function listWarehouseReceiptsV2(input?: {
 // ─────────────────────────────────────────────────────────────
 
 export async function checkDuplicateInvoice(data: {
+  unregisteredVendorName?: string;
   invoiceNumber:    string;
   vendorTaxNumber?: string;
 }) {
@@ -2005,6 +2006,10 @@ export async function checkDuplicateInvoice(data: {
   const conditions = [eq(warehouseReceipts.invoiceNumber, data.invoiceNumber)];
   if (data.vendorTaxNumber?.trim()) {
     conditions.push(eq(warehouseReceipts.vendorTaxNumber, data.vendorTaxNumber));
+  } else if (data.unregisteredVendorName?.trim()) {
+    // The supplier has no master ID until catalogue approval. Keep invoice
+    // numbers from distinct named suppliers independent during that interval.
+    conditions.push(sql`TRIM(${warehouseReceipts.vendorName}) = ${data.unregisteredVendorName.trim()}`);
   }
 
   const rows = await db.select({

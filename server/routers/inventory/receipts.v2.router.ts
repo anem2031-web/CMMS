@@ -9,8 +9,8 @@ import { z } from "zod";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { catalogAuditLogs, catalogItems, catalogUnits, catalogSupplierAliases, catalogSupplierItemAliases, catalogSupplierCandidates, warehouseReceipts, warehouses } from "../../../drizzle/schema";
 import { INVALID_CONVERSION_MESSAGE, receiptInOrderUnits } from "../../../shared/receipt-conversion";
-import { normalizeSupplierVat, purchaseHeaderError, purchaseReceiptError, validSupplierVat } from "../../../shared/purchase-receipt-totals";
-import { reviewPurchaseSupplier } from "../../services/inventory/purchaseReceiptSupplier";
+import { receiptVatActive, normalizeSupplierVat, purchaseHeaderError, purchaseReceiptError, validSupplierVat } from "../../../shared/purchase-receipt-totals";
+import { reviewNewUntaxedSupplier, reviewPurchaseSupplier } from "../../services/inventory/purchaseReceiptSupplier";
 import { getActiveCatalogUnitCanonicalName } from "../../_core/catalog-unit-governance";
 import { router, inventoryReadProcedure, warehouseProcedure, adminOwnerProcedure } from "../_shared/procedures";
 import { assertReceiptAnalysisAccess, assertStandaloneReceiptActor } from "../../_core/authz/standalone-receipt";
@@ -112,9 +112,9 @@ export const receiptsV2Router = router({
             ? `http://localhost:3000${input.imageUrl}`
             : input.imageUrl;
           console.log("[OCR] Analyzing URL:", fullUrl.substring(0, 80));
-          analysisResult = await analyzeInvoiceFromUrl(fullUrl);
+          analysisResult = await analyzeInvoiceFromUrl(fullUrl, !!input.purchaseOrderId && receiptVatActive());
         } else {
-          analysisResult = await analyzeInvoiceFromBase64(input.base64Image!, input.mimeType);
+          analysisResult = await analyzeInvoiceFromBase64(input.base64Image!, input.mimeType, !!input.purchaseOrderId && receiptVatActive());
         }
         const { result, rawResponse, processingMs } = analysisResult;
         console.log("[OCR] Analysis done, confidence:", result.overallConfidence, "items:", result?.items?.length);
@@ -456,6 +456,7 @@ export const receiptsV2Router = router({
       // 2B-2: إما مورد Master موجود أو "مورد جديد" يتحول إلى Candidate.
       catalogSupplierId: z.number().int().positive().optional(),
       isNewSupplier:     z.boolean().default(false),
+      vatUnregistered:   z.boolean().default(false),
       invoiceNumber:    z.string().optional(),
       invoiceDate:      z.string().optional(),
       subtotal:         z.number().optional(),
@@ -478,6 +479,7 @@ export const receiptsV2Router = router({
       if (!po) throw new TRPCError({ code: "NOT_FOUND", message: "طلب الشراء غير موجود" });
       if (input.invoiceNumber) {
         const duplicate = await db.checkDuplicateInvoice({
+          unregisteredVendorName: input.vatUnregistered ? input.vendorName : undefined,
           invoiceNumber: input.invoiceNumber,
           vendorTaxNumber: input.vendorTaxNumber,
         });
@@ -578,7 +580,9 @@ export const receiptsV2Router = router({
         await lockEmergencyBundleRootsForItems(tx, linkedItemIds);
         await lockAndValidatePurchaseReceiptItems(tx, input.purchaseOrderId, input.items, input.purchaseOrderIds, input.sourceInvoiceNumber);
         const { selected: selectedCatalogSupplier, error: supplierError } =
-          await reviewPurchaseSupplier(tx, input.vendorTaxNumber ?? "", input.catalogSupplierId);
+          input.vatUnregistered
+            ? await reviewNewUntaxedSupplier(tx, input.vendorName!)
+            : await reviewPurchaseSupplier(tx, input.vendorTaxNumber ?? "", input.catalogSupplierId);
         if (supplierError) throw new TRPCError({ code: "BAD_REQUEST", message: supplierError });
         await assertSpecificationReceiptTracking(tx, linkedItemIds, lotsEnabled);
         if (!lotsEnabled && (await emergencyItemIds(tx, linkedItemIds)).size) {
@@ -600,7 +604,7 @@ export const receiptsV2Router = router({
           status:           "confirmed",
           vendorName:       input.vendorName,
           vendorNameEn:     input.vendorNameEn,
-          vendorTaxNumber:  input.vendorTaxNumber,
+          vendorTaxNumber:  input.vatUnregistered ? undefined : input.vendorTaxNumber,
           catalogSupplierId: input.catalogSupplierId,
           invoiceNumber:    input.invoiceNumber,
           invoiceDate:      input.invoiceDate ? new Date(input.invoiceDate) : undefined,
@@ -623,11 +627,13 @@ export const receiptsV2Router = router({
             invoicePhotoUrl: input.invoicePhotoUrl || null,
             extractedName: input.vendorName!.trim(),
             extractedNameEn: input.vendorNameEn?.trim() || null,
+            vatUnregistered: input.vatUnregistered ? 1 : 0,
             taxNumber: input.vendorTaxNumber?.trim() || null,
             status: "pending",
             createdById: ctx.user.id,
           } as any);
           supplierCandidateId = Number((candidateResult as any)[0]?.insertId || 0) || undefined;
+          if (!supplierCandidateId && input.vatUnregistered) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "تعذر حفظ حالة المورد الجديد." });
           if (supplierCandidateId) {
             await tx.update(warehouseReceipts).set({ supplierCandidateId } as any)
               .where(eq(warehouseReceipts.id, receiptId!));
@@ -641,6 +647,7 @@ export const receiptsV2Router = router({
                 purchaseOrderId: input.purchaseOrderId,
                 invoiceNumber: input.invoiceNumber || null,
                 extractedName: input.vendorName!.trim(),
+                vatUnregistered: input.vatUnregistered,
                 taxNumber: input.vendorTaxNumber?.trim() || null,
                 status: "pending",
               }),
