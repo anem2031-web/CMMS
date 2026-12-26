@@ -53,6 +53,7 @@ import { trpc } from "@/lib/trpc";
 import { useTranslation } from "@/contexts/LanguageContext";
 import LanguageSwitcher from "@/components/common/LanguageSwitcher";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
+import { CUSTODY_PATH, CUSTODY_ROLES } from "@shared/delegate-custody";
 import { canRoleAccessPath } from "@shared/roles";
 import { canReadApprovedPricingDocuments, approvedPricingDocumentPageAllowed } from "@shared/approved-pricing-documents";
 import { isObserver } from "@shared/observer-policy";
@@ -149,6 +150,7 @@ const NAV_SECTIONS: NavSection[] = [
       { icon: RotateCcw, labelKey: "nav.returnsCenter", path: "/returns-center",
         roles: [...RETURNS_CENTER_SUPPLIER_ROLES] },
       { icon: Truck, labelKey: "nav.purchaseCycle", path: "/purchase-cycle", roles: ["delegate", "delegate_manager","warehouse","owner","admin"] },
+      { icon: FileStack, labelKey: "nav.delegateCustody", path: CUSTODY_PATH, roles: [...CUSTODY_ROLES] },
       { icon: FileStack, labelKey: "nav.documentsCenter", path: "/documents",
         roles: ["warehouse","accountant","senior_management","executive_director","maintenance_manager","purchase_requester","food_warehouse_manager","food_warehouse_assistant","owner","admin"] },
     ],
@@ -598,7 +600,11 @@ function DashboardLayoutContent({ children, setSidebarWidth }: { children: React
 
   // Prevent direct-URL access to modules explicitly removed from the derived roles.
   const approvedDocumentsAccess = canReadApprovedPricingDocuments(user);
-  const canAccessCurrentPath = !authLoading && (location.split(/[?#]/, 1)[0] === SYSTEM_USAGE_PATH
+  const custodyAccess = !!authenticatedUser && "custodyCenterEnabled" in authenticatedUser &&
+    authenticatedUser.custodyCenterEnabled === true && canRoleAccessPath(authenticatedUser.role, CUSTODY_PATH);
+  const canAccessCurrentPath = !authLoading && (location.split(/[?#]/, 1)[0] === CUSTODY_PATH
+    ? custodyAccess
+    : location.split(/[?#]/, 1)[0] === SYSTEM_USAGE_PATH
     ? systemUsageAccess
     : location.split(/[?#]/, 1)[0] === PSCM_PRICING_PATH
     ? canManagePscmDraftPricing(authenticatedUser)
@@ -632,11 +638,12 @@ function DashboardLayoutContent({ children, setSidebarWidth }: { children: React
         items: s.items
           .filter(item => canSeeItem(item, role) && canRoleAccessPath(role, item.path) && (item.path !== RETURNS_CENTER_PATH || returnsCenterAccess) && (item.path !== SYSTEM_USAGE_PATH || systemUsageAccess)
             && (item.path !== "/achievement" || achievementAccess)
+            && (item.path !== CUSTODY_PATH || custodyAccess)
             || approvedDocumentsAccess && item.path === "/documents")
           .map(item => ({ ...item, label: getNestedValue(t, item.labelKey) })),
       }))
       .filter(s => s.items.length > 0);
-  }, [t, role, approvedDocumentsAccess, returnsCenterAccess, systemUsageAccess, achievementAccess]);
+  }, [t, role, approvedDocumentsAccess, returnsCenterAccess, systemUsageAccess, achievementAccess, custodyAccess]);
 
   const permittedItemsByPath = useMemo(() => new Map(
     permittedSections.flatMap(section => section.items).map(item => [item.path, item]),

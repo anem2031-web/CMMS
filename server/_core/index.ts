@@ -15,6 +15,7 @@ import IORedis from "ioredis";
 import { createHash } from "crypto";
 import multer from "multer";
 import { pipeline } from "node:stream/promises";
+import { custodyHttpGate, uploadCustodyImage, getCustodyImage, getCustodyPdf } from "../services/delegate-custody/http";
 import { storagePut, storageGetStream, storagePresignedPut, checkStorageHealth } from "./storage";
 import { awaitAbortable, createResponseTransfer, storageFailureResponse, storageTransferConfig } from "./storage-transfer";
 import { nanoid } from "nanoid";
@@ -547,6 +548,10 @@ async function startServer() {
       res.status(500).json({ error: "فشل إنشاء رابط الرفع" });
     }
   });
+
+  app.post("/api/delegate-custody/upload", requireAuthMiddleware, custodyHttpGate, uploadSingleFile, uploadCustodyImage);
+  app.get("/api/delegate-custody/attachments/:id", requireAuthMiddleware, custodyHttpGate, getCustodyImage);
+  app.get("/api/delegate-custody/statements/:id/pdf", requireAuthMiddleware, custodyHttpGate, getCustodyPdf);
 
   app.post("/api/upload", requireAuthMiddleware, uploadSingleFile, async (req: any, res: any) => {
     const timeoutMs = req.file?.mimetype?.startsWith("video/") ? storageTransferConfig.videoUploadTimeoutMs : storageTransferConfig.uploadTimeoutMs;

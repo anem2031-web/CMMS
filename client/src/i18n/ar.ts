@@ -62,6 +62,7 @@ const ar = {
     pscmDraftPricing: "مطلوب تسعير — PSCM",
     delegateWarehouseReturns: "مرتجعات المستودع",
     purchaseCycle: "دورة الشراء",
+    delegateCustody: "مركز تصفية العهد",
     externalMaintenance: "صيانة خارجية",
     documentsCenter: "مركز المستندات",
     itemTracker: "تتبع صنف",

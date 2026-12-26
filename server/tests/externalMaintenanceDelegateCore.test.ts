@@ -197,11 +197,30 @@ describe("External asset delegate receipt uses the same guarded preparation and 
     expect(count("purchase_orders")).toBe(1); expect(count("purchase_order_items")).toBe(1);
   });
 
+  it.each([
+    { siteId: 7, sectionId: 14 },
+    { siteId: 7, sectionId: null },
+    { siteId: null, sectionId: null },
+  ])("copies the ticket location at gate exit only to the new order and service line (%j)", async location => {
+    f.insert("purchase_orders", { id: 80, poNumber: "PR-OLD", ticketId: 10, siteId: 3, sectionId: 9 });
+    f.insert("purchase_order_items", { id: 81, purchaseOrderId: 80, itemName: "خدمة سابقة", siteId: 3, sectionId: 9 });
+    const prepared = await prepareExternalMaintenanceJob(preparation);
+    await decide(prepared.jobId);
+    f.memory.prepare("UPDATE tickets SET siteId=?, sectionId=? WHERE id=10").run(location.siteId, location.sectionId);
+    const { purchaseOrderId } = await exit(prepared.jobId);
+    const expected = [{ id: 80, siteId: 3, sectionId: 9 }, { id: purchaseOrderId, ...location }];
+    expect(f.memory.prepare("SELECT id, siteId, sectionId FROM purchase_orders ORDER BY id").all()).toEqual(expected);
+    expect(f.memory.prepare("SELECT purchaseOrderId AS id, siteId, sectionId FROM purchase_order_items ORDER BY purchaseOrderId").all()).toEqual(expected);
+  });
+
   it("preserves the independent second ticket item and does not replace the first item's ticket status", async () => {
+    f.memory.exec("UPDATE tickets SET siteId=7, sectionId=14 WHERE id=10");
     f.insert("ticket_items", { id: 12, ticketId: 10, itemNumber: 2, maintenancePath: "C", status: "work_approved", description: "  عطل المحرك في البند الثاني  " });
     const prepared = await prepareExternalMaintenanceJob({ ...preparation, ticketItemId: 12 });
     expect((await listExternalMaintenanceJobsForDelegate(2))[0].ticketDescription).toBe("  عطل المحرك في البند الثاني  ");
     await decide(prepared.jobId); await exit(prepared.jobId);
+    expect(f.memory.prepare("SELECT ticketItemId, siteId, sectionId FROM purchase_orders").get()).toEqual({ ticketItemId: 12, siteId: 7, sectionId: 14 });
+    expect(f.memory.prepare("SELECT siteId, sectionId FROM purchase_order_items").get()).toEqual({ siteId: 7, sectionId: 14 });
     expect(f.memory.prepare("SELECT status FROM tickets WHERE id=10").get()).toEqual({ status: "work_approved" });
     expect(f.memory.prepare("SELECT status FROM ticket_items WHERE id=11").get()).toEqual({ status: "work_approved" });
     expect(f.memory.prepare("SELECT status FROM ticket_items WHERE id=12").get()).toEqual({ status: "out_for_repair" });

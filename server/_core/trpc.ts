@@ -34,8 +34,10 @@ const t = initTRPC.context<TrpcContext>().create({
 });
 
 export const router = t.router;
+import { custodyRpcAllowed } from "../../shared/delegate-custody";
 const roleScopeGuard = t.middleware(async opts => {
   const user = opts.ctx.authenticatedUser ?? opts.ctx.user;
+  if (!custodyRpcAllowed(user, opts.type, opts.path)) throw new TRPCError({code:"FORBIDDEN"});
   if (!pscmDraftPricingRpcAllowed(user, opts.type, opts.path)) throw new TRPCError({ code: "FORBIDDEN" });
   if (!yourWorkRpcAllowed(user, opts.type, opts.path)) throw new TRPCError({ code: "FORBIDDEN", message: "صفحة أعمالك غير متاحة لهذا الحساب" });
   if (!delegateDocumentCenterRpcAllowed(user?.role, opts.path)) throw new TRPCError({ code: "FORBIDDEN", message: "مركز المستندات غير متاح لهذا الدور" });

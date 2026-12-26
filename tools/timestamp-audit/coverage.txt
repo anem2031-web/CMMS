@@ -1,4 +1,18 @@
 # One reviewed level and one exact identity per line. See docs/timestamp-audit/coverage.md
+document http GET /api/delegate-custody/attachments/:id
+document http GET /api/delegate-custody/statements/:id/pdf
+document http POST /api/delegate-custody/upload
+transaction mutation delegateCustody.issue
+view page /delegate-custody DelegateCustody
+view tab client/src/pages/purchase/DelegateCustody.tsx archive
+view tab client/src/pages/purchase/DelegateCustody.tsx prepare
+view tab client/src/pages/purchase/DelegateCustody.tsx returns
+view tab client/src/pages/purchase/DelegateCustody.tsx review
+view query delegateCustody.archive
+view query delegateCustody.candidates
+view query delegateCustody.delegates
+view query delegateCustody.detail
+view query delegateCustody.late
 document http GET /api/achievement/tickets/:id/pdf
 sensitive http GET /api/export/audit-log
 document http GET /api/export/my-items-pdf

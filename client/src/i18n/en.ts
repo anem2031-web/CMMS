@@ -61,6 +61,7 @@ const en: TranslationKeys = {
     pscmDraftPricing: "Pricing required — PSCM",
     delegateWarehouseReturns: "Warehouse Returns",
     purchaseCycle: "Purchase Cycle",
+    delegateCustody: "Custody settlements",
     externalMaintenance: "External Maintenance",
     documentsCenter: "Documents Center",
     itemTracker: "Item Tracker",

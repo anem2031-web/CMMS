@@ -61,6 +61,7 @@ const ur: TranslationKeys = {
     pscmDraftPricing: "قیمت درکار — PSCM",
     delegateWarehouseReturns: "گودام کی واپسی",
     purchaseCycle: "خریداری سائیکل",
+    delegateCustody: "عہدہ تصفیہ مرکز",
     externalMaintenance: "بیرونی مینٹیننس",
     documentsCenter: "دستاویزات مرکز",
     itemTracker: "شے ٹریکر",

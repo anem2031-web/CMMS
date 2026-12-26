@@ -312,9 +312,11 @@ function matchesPrefix(path: string, prefix: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`);
 }
 
+import { CUSTODY_PATH, custodyScope } from "./delegate-custody";
 export function canRoleAccessPath(role: string | null | undefined, path: string): boolean {
   if (!role) return false;
   const normalizedPath = path.split(/[?#]/, 1)[0] || "/";
+  if (matchesPrefix(normalizedPath, CUSTODY_PATH)) return normalizedPath === CUSTODY_PATH && custodyScope(role) !== "none";
   if (normalizedPath === "/pscm-draft-pricing") return ["delegate_manager", "owner", "admin"].includes(role);
   if (isAchievementPage(normalizedPath)) return isAchievementTicketReaderRole(role);
   if (matchesPrefix(normalizedPath, YOUR_WORK_PATH)) return normalizedPath === YOUR_WORK_PATH && canAccessYourWork(role);

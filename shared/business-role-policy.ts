@@ -1,3 +1,4 @@
+import { custodyHttpAllowed, custodyRpcAllowed, custodyScope, CUSTODY_PATH } from "./delegate-custody";
 import { canAccessYourWork, YOUR_WORK_PATH } from "./your-work";
 /** Central capability boundary for the reviewed business roles.
  * Exact path/type grants are deliberately additive to existing ownership,
@@ -199,6 +200,7 @@ export const BUSINESS_ROLE_CAPABILITIES: Record<BusinessRole, { query: readonly 
 };
 
 export function businessRpcAllowed(user: BusinessIdentity | null | undefined, type: string, path: string): boolean {
+  if (path.startsWith("delegateCustody.")) return custodyRpcAllowed(user,type,path);
   if ((EXTERNAL_FOLLOWUP_QUERIES as readonly string[]).includes(path)) return externalFollowupRpcAllowed(user, type, path);
   if (!isBusinessGuardedRole(user?.role)) return true;
   if (path === "construction" || path.startsWith("construction.") || path === "preventive" || path.startsWith("preventive.")) return false;
@@ -214,6 +216,7 @@ const warehouseOversightPages = new Set(["/external-maintenance", "/inventory", 
 const managementPages = new Set(["/tickets", "/tickets/inbox", "/tickets/new", "/reports", "/reports/technicians", "/reports/purchase-cycle", "/reports/maintenance-cycle", "/reports/section-report", "/reports/preventive", "/inspection-dashboard", "/ai-assistant"]);
 export function businessPageAllowed(role: BusinessRole, rawPath: string): boolean {
   const path = rawPath.split(/[?#]/, 1)[0] || "/";
+  if (path === CUSTODY_PATH) return custodyScope(role) !== "none";
   if (path === YOUR_WORK_PATH) return canAccessYourWork(role);
   if (path === RETURNS_CENTER_PATH) return canAccessReturnsCenter(role);
   if (path === "/catalog") return role === "warehouse" || role === "senior_management";
@@ -242,6 +245,7 @@ export const businessHomePath = (role: BusinessRole) => role === "warehouse" ? "
   : role === "senior_management" || role === "executive_director" ? "/reports" : "/purchase-orders";
 
 export function businessHttpAllowed(user: BusinessIdentity | null | undefined, method: string, path: string): boolean {
+  if (path.startsWith("/api/delegate-custody/")) return custodyHttpAllowed(user,method,path);
   if (!isBusinessGuardedRole(user?.role)) return true;
   if (user?.isActive !== 1) return false;
   if (method === "POST") return ["/api/upload", "/api/upload-url", "/api/export/html-to-pdf"].includes(path)

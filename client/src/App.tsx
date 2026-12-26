@@ -49,6 +49,7 @@ import TechnicianReport from "@/pages/reports/TechnicianReport";
 import MyItems from "@/pages/inventory/MyItems";
 import TranslationMonitor from "@/pages/admin/TranslationMonitor";
 import PurchaseCycle from "@/pages/purchase/PurchaseCycle";
+import DelegateCustody from "@/pages/purchase/DelegateCustody";
 import ExternalMaintenance from "@/pages/purchase/ExternalMaintenance";
 import DocumentsCenter from "@/pages/DocumentsCenter";
 import ItemTracker from "@/pages/inventory/ItemTracker";
@@ -128,6 +129,7 @@ function Router() {
             <Route path="/purchase-packages/:id" component={PurchaseBatchDetail} />
             <Route path="/purchase-orders/:id" component={PurchaseOrderDetail} />
             <Route path="/purchase-cycle" component={PurchaseCycle} />
+            <Route path="/delegate-custody" component={DelegateCustody} />
             <Route path="/external-maintenance" component={ExternalMaintenance} />
             <Route path="/documents" component={DocumentsCenter} />
             <Route path="/item-tracker" component={ItemTracker} />

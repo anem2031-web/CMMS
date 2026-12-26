@@ -1,3 +1,5 @@
+import { custodyScope } from "../../../shared/delegate-custody";
+import { custodyEnabled } from "../../services/delegate-custody/access";
 import { dailySessionLifetimeMs } from "../../../shared/daily-session";
 import { AUTH_TEMPORARILY_UNAVAILABLE_ERR_MSG, COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "../../_core/cookies";
@@ -20,7 +22,10 @@ export const authRouter = router({
         message: AUTH_TEMPORARILY_UNAVAILABLE_ERR_MSG,
       });
     }
-    return opts.ctx.user;
+    const user = opts.ctx.user;
+    if (user && custodyEnabled() && user.isActive === 1 && custodyScope(user.role) !== "none")
+      return { ...user, custodyCenterEnabled: true };
+    return user;
   }),
 
   logout: publicProcedure.mutation(({ ctx }) => {
