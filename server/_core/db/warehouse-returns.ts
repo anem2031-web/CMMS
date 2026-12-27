@@ -4,6 +4,8 @@
 // ============================================================
 import { eq, desc, asc, and, sql, count, sum, inArray, notInArray, like, or, gte, lte, lt, isNull, isNotNull, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/mysql2";
+import { getTableColumns } from "drizzle-orm";
+import { checkPriorLotUnit } from "../../services/inventory/future-issue-unit";
 import { alias } from "drizzle-orm/mysql-core";
 import mysql from "mysql2/promise";
 import {
@@ -813,6 +815,8 @@ export async function createRecipientWarehouseReturn(params: {
     const currentValue = roundTo(Number(currentInventory.totalCostValue || 0), 2);
     const originalIssueUnitCost = roundTo(Number(source.originalIssueUnitCost || 0), 4);
     const returnValue = calculateMovementTotal(returnedQuantity, originalIssueUnitCost);
+    await checkPriorLotUnit(tx, source.inventoryId, currentInventory.issueUnitApprovedAt,
+      currentInventory.issueUnit || currentInventory.unit, lotRows[0].issueUnit);
     const stockUnit = lotRows[0].issueUnit || currentInventory.issueUnit || currentInventory.unit;
     let stockQuantity = returnedQuantity;
     let stockUnitCost = originalIssueUnitCost;
@@ -966,7 +970,7 @@ export async function getInventoryPurchaseHistory(inventoryId: number) {
     .select({
       transactionId:      inventoryTransactions.id,
       quantity:           inventoryTransactions.quantity,
-      unitSnapshot:       inventoryTransactions.unitSnapshot,
+      unitSnapshot:       sql<string | null>`COALESCE(${inventoryTransactions.unitSnapshot}, NULLIF(TRIM(${inventoryLots.issueUnit}),''))`,
       transactionUnitCost: inventoryTransactions.unitCost,
       purchaseOrderItemId: inventoryTransactions.purchaseOrderItemId,
       createdAt:          inventoryTransactions.createdAt,
@@ -980,6 +984,7 @@ export async function getInventoryPurchaseHistory(inventoryId: number) {
       poNumber:           purchaseOrders.poNumber,
     })
     .from(inventoryTransactions)
+    .leftJoin(inventoryLots, eq(inventoryTransactions.lotId, inventoryLots.id))
     .leftJoin(warehouseReceipts, eq(inventoryTransactions.receiptId, warehouseReceipts.id))
     .leftJoin(catalogSuppliers, eq(warehouseReceipts.catalogSupplierId, catalogSuppliers.id))
     .leftJoin(purchaseOrderItems, eq(inventoryTransactions.purchaseOrderItemId, purchaseOrderItems.id))
@@ -1052,8 +1057,9 @@ export async function getInventoryLedger(inventoryId: number) {
   if (!db) return [];
 
   const transactions = await db
-    .select()
+    .select({ ...getTableColumns(inventoryTransactions), priorLotUnit: inventoryLots.issueUnit })
     .from(inventoryTransactions)
+    .leftJoin(inventoryLots, eq(inventoryTransactions.lotId, inventoryLots.id))
     .where(eq(inventoryTransactions.inventoryId, inventoryId))
     .orderBy(asc(inventoryTransactions.createdAt), asc(inventoryTransactions.id));
 
@@ -1087,14 +1093,15 @@ export async function getInventoryLedger(inventoryId: number) {
     .from(auditLogs).where(and(eq(auditLogs.entityType, "inventory"), eq(auditLogs.entityId, inventoryId),
       eq(auditLogs.action, "approve_inventory_issue_unit"))).orderBy(desc(auditLogs.id)).limit(1);
   const before = approval?.oldValues as { unit: string } | undefined;
-  const after = approval?.newValues as { unit: string; quantity: number; lastMovementId: number } | undefined;
+  const after = approval?.newValues as { unit: string; quantity: number; lastMovementId: number; futureOnly?: boolean } | undefined;
   const priorBalances = new Map<string | null, number>();
   let approvedBalance = Number(after?.quantity ?? 0);
   const ledger = transactions.map(tx => {
     const inQty  = tx.type === "in"  ? tx.quantity : 0;
     const outQty = tx.type === "out" ? tx.quantity : 0;
     const isAfterApproval = !!after && tx.id > after.lastMovementId;
-    const unit = tx.unitSnapshot ?? (isAfterApproval ? after.unit : before?.unit ?? null);
+    const priorUnit = after?.futureOnly ? tx.priorLotUnit?.trim() || before?.unit : before?.unit;
+    const unit = tx.unitSnapshot ?? (isAfterApproval ? after.unit : priorUnit ?? null);
     const balanceAfter = normalizeInventoryQuantity((isAfterApproval ? approvedBalance : priorBalances.get(unit) ?? 0) + inQty - outQty);
     if (isAfterApproval) approvedBalance = balanceAfter;
     else priorBalances.set(unit, balanceAfter);

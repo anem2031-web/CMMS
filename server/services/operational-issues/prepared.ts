@@ -149,7 +149,8 @@ export async function preparedSelection(
         }) as OperationalLine
     ),
     false,
-    warehouseId
+    warehouseId,
+    new Map(catalog.map(c => [Number(c.id), String(c.unit || "").trim()]))
   );
   const linked = await loadLinkedWork(db, catalogItemIds);
   return stock.map(item => ({ ...item, linkedWork: linked.get(item.itemId) || [] }));
@@ -216,7 +217,8 @@ export async function createPrepared(
           }) as OperationalLine
       ),
       false,
-      input.warehouseId
+      input.warehouseId,
+      new Map(catalog.map(c => [Number(c.id), String(c.unit || "").trim()]))
     );
     await assertNoLinkedWork(tx, input.items.map(item => item.catalogItemId));
     const prepared = input.items.map(item => {
@@ -235,7 +237,7 @@ export async function createPrepared(
       if (item.source === "inventory" && s.totalQuantity <= 0)
         invalid("اختر صنفًا له رصيد في المخزن أو استخدم اختيار الكتالوج المخوّل");
       if (s.totalQuantity > 0) { if (item.quantity <= s.totalQuantity) allocateOperationalFifo(s, item.quantity); }
-      else if (String(c.unit).trim() !== item.unit)
+      else if (s.unit !== item.unit)
         invalid("الوحدة لا تطابق وحدة الصنف");
       return {
         ...item,

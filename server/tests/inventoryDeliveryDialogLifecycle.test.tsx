@@ -307,6 +307,7 @@ it("requires a fresh, unblocked preview before one explicit approval", async () 
   issueUnitAction().onClick({ stopPropagation() {} });
   render();
   expect(confirmIssueUnit().disabled).toBe(true);
+  expect(state.inputs.some(input => input.id === "inventory-issue-future")).toBe(false);
   state.selects.find(select => select.children[0]?.props.id === "inventory-issue-unit").onValueChange("صندوق");
   state.inputs.find(input => input.id === "inventory-issue-factor").onChange({ target: { value: "0.5" } });
   render();
@@ -334,6 +335,35 @@ it("requires a fresh, unblocked preview before one explicit approval", async () 
   state.issueUnitApprovedAt = "2026-11-11 10:00:00";
   render();
   expect(issueUnitAction()).toBeUndefined();
+});
+
+it("offers future-only approval on a zero book record and invalidates the preview on switching modes", async () => {
+  render();
+  state.selects[0].onValueChange("1");
+  render();
+  renderToStaticMarkup(<>{state.book.renderIssueUnitActions({ id: 9, itemName: "خشب", quantity: "0.000", unit: "قطعة", issueUnitApprovedAt: null })}</>);
+  issueUnitAction().onClick({ stopPropagation() {} });
+  expect(render()).toContain("اعتماد من اليوم");
+  const changeMode = (checked: boolean) => state.inputs.find(i => i.id === "inventory-issue-future").onChange({ target: { checked } });
+  changeMode(true);
+  render();
+  expect(state.inputs.some(i => i.id === "inventory-issue-factor")).toBe(false);
+  state.selects.find(s => s.children[0]?.props.id === "inventory-issue-unit").onValueChange("م3");
+  state.previewConversion.mockResolvedValue({ before: { quantity: 0, unit: "قطعة" }, after: { quantity: 0, unit: "م3" },
+    confirmationToken: "only-from-now", requests: [], blockers: [], futureOnly: true, previousLots: 2 });
+  render();
+  await buttonWithText("معاينة الاعتماد").onClick();
+  expect(render()).toContain("وقت التأكيد");
+  changeMode(false);
+  render();
+  expect(confirmIssueUnit().disabled).toBe(true);
+  changeMode(true);
+  render();
+  expect(buttonWithText("تأكيد الاعتماد من الآن").disabled).toBe(true);
+  await buttonWithText("معاينة الاعتماد").onClick();
+  render();
+  await buttonWithText("تأكيد الاعتماد من الآن").onClick();
+  expect(state.approveConversion).toHaveBeenCalledWith({ inventoryId: 9, issueUnit: "م3", factor: 1, futureOnly: true, confirmationToken: "only-from-now" });
 });
 
 it("shows all linked stock, blocks unsafe previews and submits only the server-bound confirmation", async () => {

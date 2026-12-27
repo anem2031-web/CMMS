@@ -36,6 +36,7 @@ type IssueUnitInput = {
   inventoryId: number;
   issueUnit: string;
   factor: number;
+  futureOnly?: true;
 };
 
 type Preview = Awaited<
@@ -69,6 +70,7 @@ export function InventoryIssueUnitDialog({
   const utils = trpc.useUtils();
   const [issueUnit, setIssueUnit] = useState("");
   const [factorText, setFactorText] = useState("");
+  const [futureOnly, setFutureOnly] = useState(false);
   const [preview, setPreview] = useState<{
     input: IssueUnitInput;
     result: Preview;
@@ -81,7 +83,7 @@ export function InventoryIssueUnitDialog({
   const approve = trpc.inventory.approveIssueUnitConversion.useMutation();
   const match = trpc.inventory.matchCatalogIssueUnit.useMutation();
   const currentUnit = item.issueUnit?.trim() || item.unit?.trim();
-  const factor = Number(factorText);
+  const factor = futureOnly ? 1 : Number(factorText);
   const isPending = pending !== null;
 
   const resetPreview = () => {
@@ -90,12 +92,13 @@ export function InventoryIssueUnitDialog({
   };
 
   const loadPreview = async () => {
-    const input = { inventoryId: item.id, issueUnit, factor };
+    const input: IssueUnitInput = { inventoryId: item.id, issueUnit, factor, ...(futureOnly ? { futureOnly: true as const } : {}) };
     resetPreview();
     setPending("preview");
     try {
       const result =
         await utils.client.inventory.previewIssueUnitConversion.query(input);
+      if (Boolean(result.futureOnly) !== futureOnly) throw new Error("تغيّر نوع الاعتماد. حدّث الصفحة وأعد المعاينة.");
       setPreview({ input, result });
     } catch (cause) {
       setError(
@@ -142,7 +145,7 @@ export function InventoryIssueUnitDialog({
           utils.inventory.invalidate(),
           utils.inventoryCount.invalidate(),
         ]);
-        toast.success("تم اعتماد وحدة الصرف");
+        toast.success(futureOnly ? "اعتُمدت وحدة الصرف من الآن للحركات الجديدة" : "تم اعتماد وحدة الصرف");
       }
       onClose();
     } catch (cause) {
@@ -183,7 +186,29 @@ export function InventoryIssueUnitDialog({
               الرصيد الحالي{" "}
               <strong>{formatQuantity(item.quantity, currentUnit)}</strong>
             </p>
-            <div className="grid gap-3 sm:grid-cols-2">
+            {Number(item.quantity) === 0 && (
+              <label className="flex items-start gap-2 rounded-md border p-3 text-sm">
+                <Input
+                  id="inventory-issue-future"
+                  type="checkbox"
+                  className="mt-1 size-4 shrink-0"
+                  checked={futureOnly}
+                  disabled={isPending}
+                  onChange={event => {
+                    setFutureOnly(event.target.checked);
+                    setFactorText("");
+                    resetPreview();
+                  }}
+                />
+                <span>
+                  <strong>اعتماد من اليوم للحركات الجديدة فقط</strong>
+                  <span className="mt-1 block text-muted-foreground">
+                    يسري من لحظة التأكيد. تبقى الدفعات والسندات والطلبات السابقة بوحداتها وكمياتها.
+                  </span>
+                </span>
+              </label>
+            )}
+            <div className={futureOnly ? "grid gap-3" : "grid gap-3 sm:grid-cols-2"}>
               <div className="space-y-2">
                 <Label htmlFor="inventory-issue-unit">وحدة الصرف</Label>
                 <Select
@@ -206,7 +231,7 @@ export function InventoryIssueUnitDialog({
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
+              {!futureOnly && <div className="space-y-2">
                 <Label htmlFor="inventory-issue-factor">معامل التحويل</Label>
                 <Input
                   id="inventory-issue-factor"
@@ -220,12 +245,12 @@ export function InventoryIssueUnitDialog({
                     resetPreview();
                   }}
                 />
-              </div>
+              </div>}
             </div>
-            <p className="text-sm text-muted-foreground">
+            {!futureOnly && <p className="text-sm text-muted-foreground">
               أدخل عدد وحدات الصرف في كل {currentUnit || "وحدة حالية"}. استخدم 1
               إذا بقيت الوحدة نفسها أو كنت تصحح المسمى دون تغيير الكمية.
-            </p>
+            </p>}
             {units.error && (
               <p role="alert" className="text-sm text-destructive">
                 تعذّر تحميل وحدات الصرف.
@@ -234,7 +259,7 @@ export function InventoryIssueUnitDialog({
             {preview && (
               <div className="space-y-3 rounded-md border p-3 text-sm">
                 <p>
-                  الرصيد قبل التحويل{" "}
+                  {futureOnly ? "الرصيد الحالي " : "الرصيد قبل التحويل "}
                   <strong>
                     {formatQuantity(
                       preview.result.before.quantity,
@@ -243,7 +268,7 @@ export function InventoryIssueUnitDialog({
                   </strong>
                 </p>
                 <p>
-                  الرصيد بعد التحويل{" "}
+                  {futureOnly ? "الرصيد عند الاعتماد " : "الرصيد بعد التحويل "}
                   <strong>
                     {formatQuantity(
                       preview.result.after.quantity,
@@ -251,6 +276,13 @@ export function InventoryIssueUnitDialog({
                     )}
                   </strong>
                 </p>
+                {preview.result.futureOnly && !preview.result.blockers.length && (
+                  <p role="status" className="rounded-md bg-muted p-2">
+                    ستُعتمد وحدة «{preview.result.after.unit}» من وقت التأكيد بتوقيت الرياض.
+                    عدد الدفعات السابقة التي ستبقى كما هي {preview.result.previousLots}.
+                    راجع أي طلب مفتوح بوحدة مختلفة قبل الصرف، وحدد معامل كل دفعة جديدة عند الاستلام.
+                  </p>
+                )}
                 {preview.result.linkedStock && (
                 <div className="space-y-2 rounded-md border p-3">
                   <p className="font-medium">المخازن المرتبطة بالدفعات نفسها</p>
@@ -364,7 +396,7 @@ export function InventoryIssueUnitDialog({
             >
               {pending === "preview"
                 ? "جارٍ تحميل المعاينة…"
-                : "معاينة التحويل"}
+                : futureOnly ? "معاينة الاعتماد" : "معاينة التحويل"}
             </Button>
           )}
           <Button
@@ -378,7 +410,7 @@ export function InventoryIssueUnitDialog({
             onClick={confirm}
           >
             {mode === "approve"
-              ? preview?.result.linkedStock
+              ? futureOnly ? "تأكيد الاعتماد من الآن" : preview?.result.linkedStock
                 ? "تأكيد اعتماد الوحدة لجميع السجلات"
                 : "تأكيد اعتماد وحدة الصرف"
               : "تأكيد تحديث الكتالوج"}

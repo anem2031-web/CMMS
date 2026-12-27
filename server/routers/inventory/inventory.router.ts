@@ -18,6 +18,7 @@ import { approveIssueUnitConversion, matchCatalogIssueUnit, previewIssueUnitConv
 
 const issueUnitConversionInput = z.object({
   inventoryId: z.number().int().positive(),
+  futureOnly: z.literal(true).optional(),
   issueUnit: z.string().trim().min(1).max(50),
   factor: z.number().finite().min(0.0001).max(999999.9999)
     .refine(value => Math.abs(value * 10_000 - Math.round(value * 10_000)) < 0.000002,

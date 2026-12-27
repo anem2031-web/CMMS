@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { approvedEmptyStock } from "../inventory/future-issue-unit";
 import { TRPCError } from "@trpc/server";
 import { DEFAULT_PURCHASE_DELIVERY_DAYS } from "../../../shared/purchaseItemNeedDate";
 import type { OperationalActor, OperationalLine, OperationalOrder, OperationalPurchaseLink, OperationalStock } from "../../../shared/operational-issues";
@@ -43,10 +44,11 @@ export async function operationalPurchaseLinks(tx: any, orderId: number, context
 }
 
 /** Aggregate stock and physical lots separately, so joining lots never multiplies inventory totals. */
-export async function loadOperationalStock(tx: any, lines: OperationalLine[], lock = false, warehouseId?: number): Promise<OperationalStock[]> {
+export async function loadOperationalStock(tx: any, lines: OperationalLine[], lock = false, warehouseId?: number, newLineUnits?: Map<number, string>): Promise<OperationalStock[]> {
   if (!lines.length) return [];
   const catalogIds = sql.join(lines.map(line => sql`${Number(line.catalogItemId)}`), sql`, `);
   const inventories = await rows(tx, sql`SELECT i.id,i.linkedItemId,i.quantity,COALESCE(NULLIF(i.issueUnit,''),i.unit) AS unit,
+    ${newLineUnits ? sql`${approvedEmptyStock} AS approvedZero,` : sql``}
     w.id AS warehouseId,w.nameAr AS warehouseNameAr,w.nameEn AS warehouseNameEn
     FROM inventory i INNER JOIN warehouses w ON (w.id=i.warehouseId OR (i.warehouseId IS NULL AND w.id=(SELECT MIN(m.id) FROM warehouses m WHERE m.type='main' AND m.isActive=1)))
     WHERE i.linkedItemId IN (${catalogIds}) AND i.isFrozen=0 AND w.isActive=1 ${warehouseId ? sql`AND w.id=${warehouseId}` : sql``} ORDER BY i.id ${lock ? sql`FOR UPDATE` : sql``}`);
@@ -93,7 +95,15 @@ export async function loadOperationalStock(tx: any, lines: OperationalLine[], lo
       identities.set(key, (identities.get(key) || 0) + 1);
     }
     if (choices.some(choice => identities.get(`${choice.warehouseId}:${choice.trackingToken}`)! > 1)) needsReview = true;
-    return { itemId: Number(line.id), unit: line.unit,
+    // Only a new line can take its default unit from a prospective approval.
+    // Keep the requested unit on existing orders, even after the stock is exhausted.
+    let unit = line.unit;
+    if (newLineUnits && !stock.length) {
+      const zeroUnits = new Set<string>(itemInventories.filter(i => Number(i.approvedZero) === 1).map(i => String(i.unit).trim()));
+      if (zeroUnits.size > 1) needsReview = true;
+      unit = zeroUnits.size === 1 ? Array.from(zeroUnits)[0] : newLineUnits.get(Number(line.catalogItemId)) ?? line.unit;
+    }
+    return { itemId: Number(line.id), unit,
       totalQuantity: Number(Math.max(0, stock.filter(i => String(i.unit || "").trim() === line.unit.trim()).reduce((sum, i) => sum + Number(i.quantity), 0) - specificationHeldQuantity).toFixed(3)),
       lots: choices.filter(choice => identities.get(`${choice.warehouseId}:${choice.trackingToken}`) === 1), needsReview, purchase: null };
   });

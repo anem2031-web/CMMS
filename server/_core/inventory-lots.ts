@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { checkPriorLotUnit } from "../services/inventory/future-issue-unit";
 import { and, eq, gte, or, sql } from "drizzle-orm";
 import {
   inventory,
@@ -738,6 +739,9 @@ export async function resolveInventoryLotForCount(params: {
   const rows = await params.tx
     .select({
       lotId: inventoryLots.id,
+      lotUnit: inventoryLots.issueUnit,
+      stockUnit: inventory.issueUnit,
+      approvedAt: inventory.issueUnitApprovedAt,
       lotCode: inventoryLots.lotCode,
       trackingToken: inventoryLots.trackingToken,
       sourceType: inventoryLots.sourceType,
@@ -766,6 +770,9 @@ export async function resolveInventoryLotForCount(params: {
   }
 
   const row: any = rows[0];
+  if (Number(row.balanceQuantity) === 0) {
+    await checkPriorLotUnit(params.tx, Number(row.inventoryId), row.approvedAt, row.stockUnit, row.lotUnit);
+  }
   const lotCatalogItemId = row.catalogItemId == null ? null : Number(row.catalogItemId);
   const inventoryCatalogItemId = row.inventoryCatalogItemId == null
     ? null
@@ -827,6 +834,8 @@ export async function applyInventoryLotCountAdjustment(params: {
 
   const invRows = await params.tx.select({
     quantity: inventory.quantity,
+    stockUnit: inventory.issueUnit,
+    approvedAt: inventory.issueUnitApprovedAt,
   }).from(inventory).where(eq(inventory.id, params.inventoryId)).limit(1);
   if (!invRows[0]) throw new Error("سجل المخزون المرتبط بالدفعة غير موجود");
   const currentInventoryQuantity = normalizeInventoryQuantity(Number(invRows[0].quantity || 0));
@@ -840,6 +849,7 @@ export async function applyInventoryLotCountAdjustment(params: {
   }
 
   const lotRows = await params.tx.select({
+    lotUnit: inventoryLots.issueUnit,
     remainingQuantity: inventoryLots.remainingQuantity,
     specificationStatus: inventoryLots.specificationStatus,
     availableQuantity: specificationAvailableSql("inventory_lots", sql`${params.inventoryId}`, sql`${currentBalance}`),
@@ -858,6 +868,9 @@ export async function applyInventoryLotCountAdjustment(params: {
   // The discrepancy belongs to the finalized count reference, not to the current
   // balance at settlement time. Apply only that frozen variance to current stock.
   const diff = normalizeInventoryQuantity(counted - expected);
+  if (diff > 0) {
+    await checkPriorLotUnit(params.tx, params.inventoryId, invRows[0].approvedAt, invRows[0].stockUnit, lotRows[0].lotUnit);
+  }
   if (diff < 0 && (lotRows[0] as any).specificationStatus === "partial" &&
     -diff > Number((lotRows[0] as any).availableQuantity || 0)) {
     throw new Error("فرق الجرد يمس كمية مرفوضة محجوزة؛ عالج مرتجع المطابقة قبل تخفيض هذا الرصيد");

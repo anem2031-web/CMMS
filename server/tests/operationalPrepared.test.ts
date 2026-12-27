@@ -798,6 +798,28 @@ describe("Creation/source/central capability and bounded reads", () => {
     expect(f.queries).toHaveLength(3);
     expect(f.queries[0].p).toContain("%changed%");
   });
+  it("uses the prospective stock unit on new zero-stock lines without rewriting approved lines", async () => {
+    const f = fixture();
+    await f.ready();
+    const oldLine = structuredClone(f.state().items[0]);
+    Object.assign(f.state().inventories[0], { quantity: 0, unit: "شفرة", approvedZero: 1 });
+    f.state().lots = f.state().lots.filter((l: any) => l.inventoryId !== 1);
+    const [selection] = await preparedSelection(f.ports, warehouse, 1, [5]);
+    expect(selection).toMatchObject({ unit: "شفرة", totalQuantity: 0 });
+    expect(f.state().items[0]).toEqual(oldLine);
+  });
+  it("rejects stale catalog units for a new order and accepts the approved issue unit", async () => {
+    const f = fixture(), actor = { ...warehouse, role: "owner" };
+    f.state().users[0].role = actor.role;
+    Object.assign(f.state().inventories[0], { quantity: 0, unit: "شفرة", approvedZero: 1 });
+    f.state().lots = f.state().lots.filter((l: any) => l.inventoryId !== 1);
+    const input = makeInput();
+    input.items[0].source = "catalog" as any;
+    await expect(createPrepared(f.ports, actor, input)).rejects.toThrow("الوحدة");
+    input.items[0].unit = "شفرة";
+    await expect(createPrepared(f.ports, actor, input)).resolves.toHaveProperty("id");
+    expect(f.state().items[0].unit).toBe("شفرة");
+  });
   it("batches repeated IDs and twenty selected lines in constant queries", async () => {
     const f = fixture();
     await preparedSelection(f.ports, warehouse, 1, Array(20).fill(5));

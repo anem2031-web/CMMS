@@ -11,7 +11,7 @@ import { groupReadRows, readScopeChunks, READ_SCOPE_CHUNK_SIZE } from "../../_co
 import { loadSharedUnits, type SharedUnitScope } from "./issue-unit-shared";
 import { checkIssueUnitReturns } from "./issue-unit-returns";
 
-type UnitApprovalInput = { inventoryId: number; issueUnit: string; factor: number };
+type UnitApprovalInput = { inventoryId: number; issueUnit: string; factor: number; futureOnly?: true };
 export type InventoryRow = Pick<typeof inventory.$inferSelect,
   "id" | "unit" | "issueUnit" | "issueUnitApprovedAt" | "quantity" | "averageCost" |
   "totalCostValue" | "minQuantity" | "conversionFactor" | "isFrozen" | "linkedItemId" | "warehouseId">;
@@ -144,6 +144,10 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "معامل التحويل لنفس الوحدة يجب أن يكون 1" });
   }
   const changed = fromUnit !== toUnit || input.factor !== 1;
+  const futureOnly = input.futureOnly === true;
+  if (futureOnly && input.factor !== 1) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "الاعتماد من الآن لا يحوّل الكميات السابقة." });
+  }
   const after = { quantity: convertIssueQuantity(row.quantity, input.factor), unit: toUnit };
   const before = { quantity: Number(row.quantity), unit: fromUnit };
   const blockers: string[] = [];
@@ -159,7 +163,26 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
   let shared: SharedUnitScope | undefined;
   let history: Awaited<ReturnType<typeof checkIssueUnitReturns>>["history"] = [];
   let correctUnitOnly = false;
-  if (changed) {
+  if (futureOnly) {
+    if (!isInventoryLotsEnabled()) blockers.push("يتطلب الاعتماد من الآن تفعيل تتبع الدفعات.");
+    if (scaled(row.quantity, 3) !== zero || scaled(row.totalCostValue, 2) !== zero ||
+        lots.some(lot => scaled(lot.quantity, 3) !== zero || scaled(lot.remainingQuantity, 3) !== zero)) {
+      blockers.push("يلزم أن يكون رصيد الصنف وقيمته ورصيد كل دفعة والمتبقي منها صفرًا.");
+    }
+    if (changed && Number(row.minQuantity || 0) !== 0) {
+      blockers.push("راجع الحد الأدنى للمخزون بوحدته السابقة قبل الاعتماد من الآن.");
+    }
+    if (lots.some(lot => Number(lot.specificationRejectedRemainingQuantity || 0) !== 0)) {
+      blockers.push("توجد كمية مرفوضة لم تُسوّ بعد.");
+    }
+    if (lots.length !== balances.length || new Set(lotIds).size !== lotIds.length ||
+        lots.some(lot => lot.catalogItemId != null && row.linkedItemId != null && lot.catalogItemId !== row.linkedItemId)) {
+      blockers.push("راجع هوية الدفعات وروابطها بالصنف قبل الاعتماد.");
+    }
+    const others = await readScopeChunks(lotIds, ids => read(tx, sql`SELECT id FROM inventory_lot_balances
+      WHERE lotId IN (${numberList(ids)}) AND inventoryId<>${row.id} LIMIT 1 ${lockSql}`));
+    if (others.length) blockers.push("توجد دفعة مشتركة مع سجل مخزون آخر. راجعها قبل الاعتماد.");
+  } else if (changed) {
     if (lots.some(partiallyRejected)) {
       blockers.push("لا يمكن تحويل وحدة دفعة سبق رفض جزء منها في مطابقة المواصفات؛ يجب حفظ كمية الرفض بوحدتها الأصلية.");
     }
@@ -215,6 +238,8 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
         if (reason) blockers.push(reason);
       }
     }
+  }
+  if (changed || futureOnly) {
     const [count] = await readScopeChunks(shared?.members.map(m => m.id) ?? [row.id], ids =>
       read<{ operationNumber: string }>(tx, sql`SELECT o.operationNumber
       FROM inventory_count_operations o
@@ -232,14 +257,14 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
   }
 
   const source = shared?.members.find(m => m.warehouseType === "main") ?? row;
-  const requestPlan = changed ? await planIssueUnitRequests(tx, {
+  const requestPlan = changed && !futureOnly ? await planIssueUnitRequests(tx, {
     inventoryId: source.id, catalogItemId: row.linkedItemId, warehouseId: source.warehouseId,
     sharedInventoryIds: shared?.members.map(m => m.id),
     fromUnit, toUnit, factor: input.factor,
   }, { lock }) : null;
   if (requestPlan) blockers.push(...requestPlan.blockers);
 
-  const stock = changed && !shared && !correctUnitOnly && !history.length && blockers.length === 0 ? {
+  const stock = changed && !futureOnly && !shared && !correctUnitOnly && !history.length && blockers.length === 0 ? {
     averageCost: convertCost(row.averageCost, input.factor, row.quantity, after.quantity),
     minQuantity: row.minQuantity == null ? null : convertIssueQuantity(row.minQuantity, input.factor),
     conversionFactor: combinedFactor(row.conversionFactor, input.factor),
@@ -253,14 +278,15 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
     }),
   } : null;
   const requestState = requestPlan?.changes.map(({ effect, oldValues }) => ({ effect, oldValues }));
-  const confirmationToken = createHash("sha256").update(JSON.stringify({ row, toUnit, factor: input.factor, balances, shared, correctUnitOnly, requestState, history, blockers })).digest("hex");
+  const confirmationToken = createHash("sha256").update(JSON.stringify({ row, toUnit, factor: input.factor, futureOnly, balances, shared, correctUnitOnly, requestState, history, blockers })).digest("hex");
   const preservedReturns = history.map(({ row, unit }) => ({ returnNumber: row.returnNumber, lotId: row.lotId,
     inventoryId: row.inventoryId, quantity: row.returnedQuantity, unit }));
-  return { row, before, after, stock, shared, correctUnitOnly, lotIds, requestPlan, preservedReturns, blockers, confirmationToken };
+  return { row, before, after, stock, shared, correctUnitOnly, lotIds, requestPlan, preservedReturns, blockers, confirmationToken, futureOnly };
 }
 
 function previewResult(plan: Awaited<ReturnType<typeof makePlan>>) {
   return { before: plan.before, after: plan.after, requests: plan.requestPlan?.affected || [],
+    ...(plan.futureOnly ? { futureOnly: true as const, previousLots: plan.lotIds.length } : {}),
     ...(plan.preservedReturns.length ? { preservedReturns: plan.preservedReturns } : {}),
     ...(plan.shared ? { linkedStock: plan.shared.members.map(m => ({
       id: m.id, warehouse: m.warehouseName, quantity: Number(m.quantity), unit: plan.before.unit,
@@ -347,7 +373,7 @@ export async function approveIssueUnitConversion(tx: any, input: UnitApprovalInp
   const { row, before, after, stock, lotIds } = plan;
   const [lastMovement] = await read<{ id: number }>(tx, sql`SELECT id FROM inventory_transactions
     WHERE inventoryId=${row.id} ORDER BY id DESC LIMIT 1 FOR UPDATE`);
-  if (stock || row.unit !== after.unit || row.issueUnit !== after.unit) {
+  if (!plan.futureOnly && (stock || row.unit !== after.unit || row.issueUnit !== after.unit)) {
     const priorUnit = sql`COALESCE(NULLIF(TRIM(l.issueUnit),''),NULLIF(TRIM(i.issueUnit),''),i.unit,'')`;
     const historicalLots = stock && lotIds.length
       ? sql`OR t.lotId IN (${sql.join(lotIds.map(id => sql`${id}`), sql`, `)})` : sql``;
@@ -376,7 +402,7 @@ export async function approveIssueUnitConversion(tx: any, input: UnitApprovalInp
       conversionFactor: stock.conversionFactor }) }).where(eq(inventory.id, row.id));
   await tx.insert(auditLogs).values({ userId: actorId, action: "approve_inventory_issue_unit", entityType: "inventory", entityId: row.id,
     oldValues: { ...before, averageCost: row.averageCost, totalCostValue: row.totalCostValue },
-    newValues: { ...after, factor: input.factor, averageCost: stock?.averageCost ?? row.averageCost,
+    newValues: { ...after, ...(plan.futureOnly ? { futureOnly: true } : { factor: input.factor }), averageCost: stock?.averageCost ?? row.averageCost,
       totalCostValue: row.totalCostValue, lastMovementId: lastMovement?.id ?? 0,
       ...(plan.preservedReturns.length ? { preservedReturns: plan.preservedReturns } : {}),
       ...(plan.correctUnitOnly ? { correctUnitOnly: true } : {}), lotIds, requests: plan.requestPlan?.affected || [] } });

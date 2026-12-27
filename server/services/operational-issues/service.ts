@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { approvedEmptyStock } from "../inventory/future-issue-unit";
 import { assertNoLinkedWork } from "../inventory/linked-work";
 import { allocateOperationalFifo } from "../../../shared/operational-dispatch";
 import type { WarehouseLotSelection } from "../../../shared/warehouse-lot-selection";
@@ -94,7 +95,7 @@ export class OperationalIssueService {
     });
   }
   private async stockUnit(tx: any, catalogItemId: number, catalogUnit: string): Promise<string> {
-    const units = await rows(tx, sql`SELECT DISTINCT COALESCE(NULLIF(i.issueUnit,''),i.unit) AS unit FROM inventory i INNER JOIN warehouses w ON w.id=i.warehouseId WHERE i.linkedItemId=${catalogItemId} AND i.quantity>0 AND w.isActive=1`);
+    const units = await rows(tx, sql`SELECT DISTINCT COALESCE(NULLIF(i.issueUnit,''),i.unit) AS unit FROM inventory i INNER JOIN warehouses w ON w.id=i.warehouseId WHERE i.linkedItemId=${catalogItemId} AND (i.quantity>0 OR ${approvedEmptyStock}) AND w.isActive=1`);
     const names = Array.from(new Set<string>(units.map(row => String(row.unit || "").trim()).filter(Boolean)));
     if (names.length > 1) throw new TRPCError({ code: "CONFLICT", message: "للصنف أرصدة بوحدات صرف مختلفة؛ يلزم توحيد وحدته قبل إنشاء أمر الصرف" });
     return names[0] || catalogUnit.trim();

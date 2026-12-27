@@ -3,13 +3,15 @@ import { MySqlDialect } from "drizzle-orm/mysql-core";
 import { getTableName } from "drizzle-orm";
 import { approveIssueUnitConversion, matchCatalogIssueUnit, previewIssueUnitConversion } from "../services/inventory/issue-unit-approval";
 import { checkIssueUnitReturns } from "../services/inventory/issue-unit-returns";
+import { checkPriorLotUnit } from "../services/inventory/future-issue-unit";
+import { applyIssueUnitRequests, planIssueUnitRequests } from "../services/inventory/issue-unit-request-conversion";
 import { businessRpcAllowed } from "../../shared/business-role-policy";
 
 vi.mock("../_core/catalog-unit-governance", () => ({ getActiveCatalogUnitCanonicalName: async (name: string) => name }));
 vi.mock("../_core/inventory-lots", () => ({ isInventoryLotsEnabled: () => true }));
 vi.mock("../services/inventory/issue-unit-request-conversion", () => ({
-  planIssueUnitRequests: async () => ({ affected: [], changes: [], blockers: [] }),
-  applyIssueUnitRequests: async () => {},
+  planIssueUnitRequests: vi.fn(async () => ({ affected: [], changes: [], blockers: [] })),
+  applyIssueUnitRequests: vi.fn(async () => {}),
 }));
 
 const input = { inventoryId: 10, issueUnit: "حبة", factor: 20 };
@@ -147,6 +149,83 @@ describe("supplier returns during warehouse unit correction", () => {
     const result = await checkIssueUnitReturns(db, [...lots, ...lots], 1, false);
     expect(result.history).toHaveLength(501);
     expect(sizes).toEqual([500, 1, 500, 1]);
+  });
+});
+
+describe("prospective approval at zero stock", () => {
+  const next = { inventoryId: 10, issueUnit: "قطعة", factor: 1, futureOnly: true as const };
+  function empty(opts: Parameters<typeof fixture>[0] = {}) {
+    const f = fixture(opts);
+    Object.assign(f.item, { quantity: "0.000", totalCostValue: "0.00", minQuantity: "0.000" });
+    Object.assign(f.lots[0], { quantity: "0.000", remainingQuantity: "0.000" });
+    return f;
+  }
+  it.each([
+    ["علبة", "قطعة", ["علبة", "علبة"]],
+    ["علبة", "قطعة", ["قطعة", "علبة", "علبة"]],
+    ["قطعة", "شفرة", ["قطعة"]],
+    ["متر", "قطعة", ["متر", ...Array(19).fill("piece"), ...Array(4).fill("قطعة")]],
+    ["قطعة", "م3", ["قطعة", "م3"]],
+  ] as [string, string, string[]][])("leaves all history intact for %s to %s", async (from, to, units) => {
+    const f = empty();
+    Object.assign(f.item, { unit: from, issueUnit: from });
+    const base = f.lots[0];
+    f.lots.splice(0, 1, ...units.map((issueUnit, i) => ({
+      ...base, issueUnit, balanceId: i + 1, lotId: i + 1, lotCode: "LOT-" + i,
+    })));
+    vi.mocked(planIssueUnitRequests).mockClear();
+    vi.mocked(applyIssueUnitRequests).mockClear();
+    const action = { ...next, issueUnit: to };
+    const preview = await previewIssueUnitConversion(f.db, action);
+    expect(preview).toMatchObject({ futureOnly: true, previousLots: units.length, requests: [], blockers: [] });
+    expect(f.writes).toEqual([]);
+    await approveIssueUnitConversion(f.db, { ...action, confirmationToken: preview.confirmationToken }, 9);
+    expect(planIssueUnitRequests).not.toHaveBeenCalled();
+    expect(applyIssueUnitRequests).not.toHaveBeenCalled();
+    expect(f.writes.map(w => w.table)).toEqual(["inventory", "audit_logs"]);
+    expect(f.writes[0].values).toEqual({ issueUnit: to, unit: to, issueUnitApprovedAt: expect.anything() });
+    expect(dialect.sqlToQuery(f.writes[0].values.issueUnitApprovedAt).sql).toBe("CURRENT_TIMESTAMP(3)");
+    expect(f.writes[1].values.newValues).toMatchObject({ unit: to, futureOnly: true, quantity: 0, requests: [] });
+    expect(f.writes[1].values.newValues).not.toHaveProperty("factor");
+  });
+
+  it("rejects preview reuse for a historical conversion and vice versa", async () => {
+    const f = empty();
+    const normal = { ...next, futureOnly: undefined };
+    for (const [a, b] of [[normal, next], [next, normal]]) {
+      const preview = await previewIssueUnitConversion(f.db, a);
+      await expect(approveIssueUnitConversion(f.db, { ...b, confirmationToken: preview.confirmationToken }, 1))
+        .rejects.toMatchObject({ code: "CONFLICT" });
+    }
+    expect(f.writes).toEqual([]);
+  });
+  it("rechecks each lot even when opposite quantities sum to zero", async () => {
+    const f = empty();
+    const preview = await previewIssueUnitConversion(f.db, next);
+    f.lots[0].quantity = "1.000";
+    f.lots.push({ ...f.lots[0], balanceId: 2, lotId: 56, quantity: "-1.000" });
+    await expect(approveIssueUnitConversion(f.db, { ...next, confirmationToken: preview.confirmationToken }, 1))
+      .rejects.toMatchObject({ code: "CONFLICT" });
+    expect((await previewIssueUnitConversion(f.db, next)).blockers.join()).toContain("صفر");
+    expect(f.writes).toEqual([]);
+  });
+  it("blocks a nonzero record, a remaining lot, a shared balance, a count or a conversion factor", async () => {
+    const left = empty();
+    left.lots[0].remainingQuantity = "0.001";
+    for (const f of [fixture(), left, empty({ shared: true }), empty({ counting: true })]) {
+      const p = await previewIssueUnitConversion(f.db, next);
+      expect(p.blockers.length).toBeGreaterThan(0);
+      await expect(approveIssueUnitConversion(f.db, { ...next, confirmationToken: p.confirmationToken }, 9)).rejects.toThrow();
+      expect(f.writes).toEqual([]);
+    }
+    await expect(previewIssueUnitConversion(empty().db, { ...next, factor: 10 })).rejects.toThrow("لا يحوّل");
+  });
+  it("stops returns or count gains in an incompatible previous unit without affecting normal approvals", async () => {
+    const tx = { execute: vi.fn().mockResolvedValueOnce([[{ futureOnly: 1 }]]).mockResolvedValueOnce([[{ futureOnly: 0 }]]) };
+    await checkPriorLotUnit(tx, 10, "now", "قطعة", "قطعة");
+    expect(tx.execute).not.toHaveBeenCalled();
+    await expect(checkPriorLotUnit(tx, 10, "now", "قطعة", "علبة")).rejects.toThrow("وحدة الدفعة السابقة");
+    await checkPriorLotUnit(tx, 10, "now", "قطعة", "علبة");
   });
 });
 
