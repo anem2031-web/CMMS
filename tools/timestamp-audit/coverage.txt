@@ -257,6 +257,7 @@ activity mutation notifications.markAllRead
 activity mutation notifications.markRead
 transaction mutation operationalIssues.addToPurchaseDraft
 transaction mutation operationalIssues.approve
+transaction mutation operationalIssues.cancel
 transaction mutation operationalIssues.create
 transaction mutation operationalIssues.createPrepared
 transaction mutation operationalIssues.issue

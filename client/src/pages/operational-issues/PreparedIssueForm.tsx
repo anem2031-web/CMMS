@@ -58,15 +58,14 @@ export function PreparedIssueForm() {
       warehouseId: Number(warehouseId),
       catalogItemIds: items.map(i => i.catalogItemId),
     },
-    { enabled: !!warehouseId && items.length > 0, retry: false }
+    { enabled: !!warehouseId && items.length > 0, retry: false, refetchOnWindowFocus: "always" }
   );
   const create = trpc.operationalIssues.createPrepared.useMutation();
   const stockFor = (id: number) => selected.data?.find(s => s.itemId === id);
   const fifoFor = (item: DraftLine) => {
     const stock = stockFor(item.catalogItemId);
-    if (!stock || (item.source === "catalog" && stock.totalQuantity === 0))
-      return { label: "", error: "" };
-    if(stock.totalQuantity<item.quantity)return {label:language==="ar"?`المتاح ${stock.totalQuantity} ${stock.unit} — ينتظر تغطية عجز ${item.quantity-stock.totalQuantity} قبل الصرف`:`Shortage: ${item.quantity-stock.totalQuantity} ${stock.unit}; full issue waits for coverage`,error:""};
+    if (!stock || stock.totalQuantity === 0) return { label: "", error: "" };
+    if (!item.quantity || stock.totalQuantity < item.quantity) return { label: "", error: t.overLimit };
     try {
       return {
         label: allocateOperationalFifo(stock, item.quantity)
@@ -84,8 +83,10 @@ export function PreparedIssueForm() {
   const add = async (id: number, name: string, source: DraftLine["source"]) => {
     try {
       const current = await utils.client.operationalIssues.preparedSelection.query({ warehouseId: Number(warehouseId), catalogItemIds: [id] });
-      const links = current.find(item => item.itemId === id)?.linkedWork || [];
+      const choice = current.find(item => item.itemId === id);
+      const links = choice?.linkedWork || [];
       if (links.length) { toast.error(linkedWorkMessage(links)); return; }
+      if (!choice || choice.totalQuantity < 1) { toast.error(t.noStock); return; }
     } catch (error) { toast.error(error instanceof Error ? error.message : text.error); return; }
     setItems(old =>
       old.length >= 20 || old.some(i => i.catalogItemId === id)
@@ -127,7 +128,7 @@ export function PreparedIssueForm() {
         !stock.needsReview &&
         !stock.linkedWork?.length &&
         !fifoFor(i).error &&
-        ((i.source === "catalog" && stock.totalQuantity === 0) || stock.totalQuantity > 0)
+        i.quantity <= stock.totalQuantity
       );
     });
   if (options.isLoading) return <p>{text.load}</p>;
@@ -202,7 +203,7 @@ export function PreparedIssueForm() {
             )}
           </div>
         )}
-        <p className="text-sm text-muted-foreground">{t.fifo}</p>
+        <p className="text-sm text-muted-foreground">{t.holdHint}</p>
         {items.map((item, index) => (
           <fieldset
             key={item.catalogItemId}
@@ -231,12 +232,15 @@ export function PreparedIssueForm() {
                   id={`qty-${item.catalogItemId}`}
                   type="number"
                   min={1}
-                  max={2147483647}
+                  max={Math.floor(stockFor(item.catalogItemId)?.totalQuantity ?? 0)}
                   step={1}
-                  value={item.quantity}
-                  onChange={e =>
-                    change(index, { quantity: Number(e.target.value) })
-                  }
+                  disabled={(stockFor(item.catalogItemId)?.totalQuantity ?? 0) < 1}
+                  value={item.quantity && item.quantity <= (stockFor(item.catalogItemId)?.totalQuantity ?? 0) ? item.quantity : ""}
+                  onChange={e => {
+                    const value = e.target.valueAsNumber;
+                    const limit = stockFor(item.catalogItemId)?.totalQuantity ?? 0;
+                    change(index, { quantity: Number.isSafeInteger(value) && value > 0 && value <= limit ? value : 0 });
+                  }}
                 />
               </div>
               <div>
@@ -305,6 +309,9 @@ export function PreparedIssueForm() {
                 />
               </div>
             </div>
+            {stockFor(item.catalogItemId)?.physicalQuantity != null && <p className="text-sm text-muted-foreground">
+              {t.physical}: {stockFor(item.catalogItemId)?.physicalQuantity} · {t.reserved}: {stockFor(item.catalogItemId)?.reservedQuantity} {stockFor(item.catalogItemId)?.unit}
+            </p>}
             {!!stockFor(item.catalogItemId)?.linkedWork?.length && (
               <p role="alert" className="text-sm text-destructive">{linkedWorkMessage(stockFor(item.catalogItemId)!.linkedWork)}</p>
             )}
@@ -360,9 +367,11 @@ export function PreparedIssueForm() {
               setReason("");
               operation.current = null;
               toast.success(text.saved);
-              await utils.operationalIssues.list.invalidate();
+              await Promise.all([utils.operationalIssues.list.invalidate(), utils.operationalIssues.preparedSelection.invalidate(),
+                utils.operationalIssues.stockChoices.invalidate(), utils.operationalIssues.availability.invalidate()]);
             } catch (e) {
               toast.error(e instanceof Error ? e.message : text.error);
+              void selected.refetch();
             } finally {
               busy.current = false;
             }
@@ -448,7 +457,7 @@ function InventoryPicker({
             disabled={
               data.isFetching ||
               item.stock.needsReview ||
-              item.stock.totalQuantity <= 0
+              item.stock.totalQuantity < 1
             }
             onClick={() =>
               onSelect(

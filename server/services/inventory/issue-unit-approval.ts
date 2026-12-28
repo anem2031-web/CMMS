@@ -16,6 +16,7 @@ export type InventoryRow = Pick<typeof inventory.$inferSelect,
   "id" | "unit" | "issueUnit" | "issueUnitApprovedAt" | "quantity" | "averageCost" |
   "totalCostValue" | "minQuantity" | "conversionFactor" | "isFrozen" | "linkedItemId" | "warehouseId">;
 export type LotRow = {
+  operationalReserved?: number | string;
   balanceId: number; lotId: number; lotCode: string | null; catalogItemId: number | null; quantity: string;
   originalQuantity: string; remainingQuantity: string; issueUnit: string | null;
   issueUnitCost: string; conversionFactor: string;
@@ -152,11 +153,12 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
   const before = { quantity: Number(row.quantity), unit: fromUnit };
   const blockers: string[] = [];
   const lockSql = lock ? sql`FOR UPDATE` : sql``;
-  const balances = await read<LotRow>(tx, sql`SELECT b.id AS balanceId,b.lotId,b.quantity,l.lotCode,l.catalogItemId,
+  const balances = await read<LotRow>(tx, sql`SELECT b.id AS balanceId,b.lotId,b.quantity,b.operationalReserved,l.lotCode,l.catalogItemId,
     l.originalQuantity,l.remainingQuantity,l.issueUnit,l.issueUnitCost,l.conversionFactor,
     l.specificationStatus,l.specificationRejectedQuantity,l.specificationRejectedRemainingQuantity
     FROM inventory_lot_balances b LEFT JOIN inventory_lots l ON l.id=b.lotId
     WHERE b.inventoryId=${row.id} ORDER BY b.lotId,b.id ${lockSql}`);
+  if (balances.some(lot => Number(lot.operationalReserved) > 0)) blockers.push("يوجد حجز صرف تشغيلي على الصنف، لا يمكن تغيير الوحدة.");
   const lots = balances.filter(lot => lot.lotCode != null);
   const lotIds = lots.map(lot => Number(lot.lotId));
 

@@ -35,6 +35,7 @@ export interface InventoryLotIssueResolution extends InventoryLotIdentity {
   balanceQuantity: number;
   remainingQuantity: number;
   availableQuantity?: number;
+  reservedQuantity?: number;
 }
 
 export interface InventoryLotSupplierReturnResolution extends InventoryLotIssueResolution {
@@ -315,6 +316,7 @@ export async function resolveInventoryLotForIssue(params: {
       remainingQuantity: inventoryLots.remainingQuantity,
       balanceId: inventoryLotBalances.id,
       balanceQuantity: inventoryLotBalances.quantity,
+      reservedQuantity: inventoryLotBalances.operationalReserved,
       availableQuantity: specificationAvailableSql("inventory_lots", sql`${inventoryLotBalances.inventoryId}`, sql`${inventoryLotBalances.quantity}`),
     })
     .from(inventoryLots)
@@ -366,7 +368,8 @@ export async function resolveInventoryLotForIssue(params: {
     balanceId: Number(row.balanceId),
     balanceQuantity,
     remainingQuantity,
-    availableQuantity: Number(row.availableQuantity ?? Math.min(balanceQuantity, remainingQuantity)),
+    reservedQuantity: Number(row.reservedQuantity ?? 0),
+    availableQuantity: Math.max(0, Number((Number(row.availableQuantity ?? Math.min(balanceQuantity, remainingQuantity)) - Number(row.reservedQuantity ?? 0)).toFixed(3))),
   };
 }
 
@@ -485,6 +488,7 @@ export async function resolveInventoryLotForWarehouseTransfer(params: {
       remainingQuantity: inventoryLots.remainingQuantity,
       balanceId: inventoryLotBalances.id,
       balanceQuantity: inventoryLotBalances.quantity,
+      reservedQuantity: inventoryLotBalances.operationalReserved,
       availableQuantity: specificationAvailableSql("inventory_lots", sql`${inventoryLotBalances.inventoryId}`, sql`${inventoryLotBalances.quantity}`, "transfer"),
       inventoryId: inventory.id,
       warehouseId: inventory.warehouseId,
@@ -532,7 +536,8 @@ export async function resolveInventoryLotForWarehouseTransfer(params: {
     balanceId: Number(row.balanceId),
     balanceQuantity,
     remainingQuantity,
-    availableQuantity: Number(row.availableQuantity ?? Math.min(balanceQuantity, remainingQuantity)),
+    reservedQuantity: Number(row.reservedQuantity ?? 0),
+    availableQuantity: Math.max(0, Number((Number(row.availableQuantity ?? Math.min(balanceQuantity, remainingQuantity)) - Number(row.reservedQuantity ?? 0)).toFixed(3))),
     inventoryId: Number(row.inventoryId),
     warehouseId: Number(row.warehouseId),
     inventoryCatalogItemId,
@@ -589,6 +594,9 @@ export async function moveInventoryLotBalanceForTransfer(params: {
   if (lot.catalogItemId != null && toCatalogItemId != null && lot.catalogItemId !== toCatalogItemId) {
     throw new Error("هوية الكتالوج للدفعة لا تطابق هوية الصنف في المخزن الهدف");
   }
+  if (lot.reservedQuantity && quantity > (lot.availableQuantity ?? 0)) {
+    throw new Error("جزء من رصيد الدفعة محجوز لصرف تشغيلي، اختر كمية متاحة أو دفعة أخرى");
+  }
   if (quantity > lot.balanceQuantity) {
     throw new Error(`الكمية المطلوبة (${quantity}) أكبر من رصيد الدفعة في المخزن المصدر (${lot.balanceQuantity})`);
   }
@@ -603,7 +611,7 @@ export async function moveInventoryLotBalanceForTransfer(params: {
       eq(inventoryLotBalances.id, lot.balanceId),
       eq(inventoryLotBalances.lotId, lot.lotId),
       eq(inventoryLotBalances.inventoryId, params.fromInventoryId),
-      gte(inventoryLotBalances.quantity, quantity),
+      gte(sql`${inventoryLotBalances.quantity} - ${inventoryLotBalances.operationalReserved}`, quantity),
     ));
   if (Number(sourceResult?.[0]?.affectedRows ?? 0) !== 1) {
     throw new Error("رصيد الدفعة تغيّر أثناء التحويل؛ أعد مسح QR أو إدخال رقم اللوت وحاول مرة أخرى");
@@ -653,6 +661,7 @@ export async function resolveInventoryLotForDisposal(params: {
       remainingQuantity: inventoryLots.remainingQuantity,
       balanceId: inventoryLotBalances.id,
       balanceQuantity: inventoryLotBalances.quantity,
+      reservedQuantity: inventoryLotBalances.operationalReserved,
       availableQuantity: specificationAvailableSql("inventory_lots", sql`${inventoryLotBalances.inventoryId}`, sql`${inventoryLotBalances.quantity}`, "disposal"),
       inventoryId: inventory.id,
       warehouseId: inventory.warehouseId,
@@ -713,7 +722,8 @@ export async function resolveInventoryLotForDisposal(params: {
     balanceId: Number(row.balanceId),
     balanceQuantity,
     remainingQuantity,
-    availableQuantity: Number(row.availableQuantity ?? Math.min(balanceQuantity, remainingQuantity)),
+    reservedQuantity: Number(row.reservedQuantity ?? 0),
+    availableQuantity: Math.max(0, Number((Number(row.availableQuantity ?? Math.min(balanceQuantity, remainingQuantity)) - Number(row.reservedQuantity ?? 0)).toFixed(3))),
     inventoryId: Number(row.inventoryId),
     warehouseId: Number(row.warehouseId),
     inventoryCatalogItemId,
@@ -822,6 +832,7 @@ export async function applyInventoryLotCountAdjustment(params: {
   const balanceRows = await params.tx.select({
     id: inventoryLotBalances.id,
     quantity: inventoryLotBalances.quantity,
+    reserved: inventoryLotBalances.operationalReserved,
   }).from(inventoryLotBalances).where(and(
     eq(inventoryLotBalances.lotId, params.lotId),
     eq(inventoryLotBalances.inventoryId, params.inventoryId),
@@ -872,7 +883,7 @@ export async function applyInventoryLotCountAdjustment(params: {
     await checkPriorLotUnit(params.tx, params.inventoryId, invRows[0].approvedAt, invRows[0].stockUnit, lotRows[0].lotUnit);
   }
   if (diff < 0 && (lotRows[0] as any).specificationStatus === "partial" &&
-    -diff > Number((lotRows[0] as any).availableQuantity || 0)) {
+    -diff > Number((lotRows[0] as any).availableQuantity || 0) - Number(balanceRows[0].reserved || 0)) {
     throw new Error("فرق الجرد يمس كمية مرفوضة محجوزة؛ عالج مرتجع المطابقة قبل تخفيض هذا الرصيد");
   }
   if (diff === 0) {
@@ -899,6 +910,8 @@ export async function applyInventoryLotCountAdjustment(params: {
     .where(and(
       eq(inventoryLotBalances.id, balanceRows[0].id),
       eq(inventoryLotBalances.quantity, currentBalance.toFixed(3)),
+      eq(inventoryLotBalances.operationalReserved, String(balanceRows[0].reserved ?? 0)),
+      sql`${inventoryLotBalances.operationalReserved} <= ${afterLotQuantity.toFixed(3)}`,
     ));
   if (Number(balanceResult?.[0]?.affectedRows ?? 0) !== 1) {
     throw new Error("رصيد الدفعة تغيّر أثناء تطبيق التسوية؛ أعد المحاولة");
@@ -974,6 +987,7 @@ export async function resolveInventoryLotForSupplierReturn(params: {
       balanceId: inventoryLotBalances.id,
       inventoryId: inventoryLotBalances.inventoryId,
       balanceQuantity: inventoryLotBalances.quantity,
+      reservedQuantity: inventoryLotBalances.operationalReserved,
       availableQuantity: specificationAvailableSql("inventory_lots", sql`${inventoryLotBalances.inventoryId}`, sql`${inventoryLotBalances.quantity}`, "supplier_return"),
       warehouseId: inventory.warehouseId,
     })
@@ -1040,7 +1054,10 @@ export async function resolveInventoryLotForSupplierReturn(params: {
     warehouseId: Number(row.warehouseId),
     balanceQuantity,
     remainingQuantity,
-    availableQuantity: Number(row.availableQuantity ?? Math.min(balanceQuantity, remainingQuantity)),
+    reservedQuantity: Number(row.reservedQuantity ?? 0),
+    // Supplier returns can use rejected stock, which never forms part of an operational hold.
+    availableQuantity: Math.max(0, Math.min(Number(row.availableQuantity ?? remainingQuantity),
+      Number((balanceQuantity - Number(row.reservedQuantity ?? 0)).toFixed(3)))),
   };
 }
 
@@ -1074,6 +1091,12 @@ export async function consumeInventoryLotForIssue(params: {
     actionLabel,
   });
 
+  const unreserved = params.specificationMovementKind === "supplier_return"
+    ? Number((lot.balanceQuantity - (lot.reservedQuantity ?? 0)).toFixed(3))
+    : lot.availableQuantity;
+  if (lot.reservedQuantity && quantity > (unreserved ?? 0)) {
+    throw new Error("جزء من رصيد الدفعة محجوز لصرف تشغيلي، اختر كمية متاحة أو دفعة أخرى");
+  }
   if (quantity > lot.balanceQuantity) {
     throw new Error(`الكمية المطلوبة (${quantity}) أكبر من رصيد الدفعة الممسوحة (${lot.balanceQuantity})`);
   }
@@ -1090,7 +1113,7 @@ export async function consumeInventoryLotForIssue(params: {
       eq(inventoryLotBalances.id, lot.balanceId),
       eq(inventoryLotBalances.lotId, lot.lotId),
       eq(inventoryLotBalances.inventoryId, params.inventoryId),
-      gte(inventoryLotBalances.quantity, quantity),
+      gte(sql`${inventoryLotBalances.quantity} - ${inventoryLotBalances.operationalReserved}`, quantity),
     ));
   if (Number(balanceResult?.[0]?.affectedRows ?? 0) !== 1) {
     throw new Error(`رصيد الدفعة تغيّر أثناء عملية ${actionLabel}؛ أعد مسح QR وحاول مرة أخرى`);

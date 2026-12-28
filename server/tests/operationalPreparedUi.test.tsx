@@ -290,6 +290,17 @@ describe("Operational UI", () => {
       ).toBeTruthy();
     }
   );
+  it("prevents typing or pasting above the available quantity and blocks submission", () => {
+    state.hookMode = true;
+    state.states = ["1","سبب",[{catalogItemId:5, name:"صنف", quantity:2, siteId:"1",sectionId:"2",collectorId:"101",source:"inventory"}],false,false,false];
+    const qty = find(render(PreparedIssueForm), e => e.props.id === "qty-5");
+    expect(qty.props.max).toBe(10);
+    qty.props.onChange({target:{valueAsNumber:11}});
+    expect(state.states[2][0].quantity).toBe(0);
+    const node = render(PreparedIssueForm);
+    expect(find(node, e => e.props.id === "qty-5").props.value).toBe("");
+    expect(find(node, e => e.props.children === operationalDispatchText.ar.save).props.disabled).toBe(true);
+  });
   it("sends per-line selections and inventory units with a single save-and-send", async () => {
     state.hookMode = true;
     state.states = [

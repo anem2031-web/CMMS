@@ -69,11 +69,11 @@ export class OperationalIssueService {
   async availability(actor: OperationalActor, id: number) {
     this.actor(actor, "read");
     if (!canProcessOperationalIssue(actor.role) && actor.role !== "observer" && actor.role !== "senior_management") deny();
-    const db = await this.ports.database(); await this.order(db, actor, id);
+    const db = await this.ports.database(); const order = await this.order(db, actor, id);
     const lines = await rows(db, sql`SELECT * FROM operational_issue_items WHERE orderId=${id} ORDER BY id`) as OperationalLine[];
     const context = dispatchContext(lines[0]?.dispatchContext);
     const replacements = await loadOperationalReplacements(db, lines);
-    const ordinaryStock = await loadOperationalStock(db, lines, false, context?.warehouseId);
+    const ordinaryStock = await loadOperationalStock(db, lines, false, context?.warehouseId, undefined, order.status === "pending" || order.status === "approved");
     const substituteLines = replacementStockLines(replacements);
     const substituteStock: OperationalStock[] = [];
     for (let offset = 0; offset < substituteLines.length; offset += 500)

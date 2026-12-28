@@ -243,6 +243,23 @@ function fixture() {
             (l: any) => p.includes(l.catalogItemId) && l.quantity > 0
           )
         );
+      if (q.startsWith("UPDATE inventory_lot_balances SET operationalReserved")) {
+        const lot = state.lots.find((l: any) => l.inventoryId === p[1] && l.lotId === p[2]);
+        const delta = (q.includes("operationalReserved+") ? 1 : -1) * Number(p[0]);
+        const next = Number(lot?.operationalReserved || 0) + delta;
+        if (!lot || next < 0 || next > lot.quantity) return [{ affectedRows: 0 }];
+        lot.operationalReserved = next;
+        return [{ affectedRows: 1 }];
+      }
+      if (q.startsWith("SELECT d.id FROM operational_issue_deliveries"))
+        return result(state.deliveries.filter((d: any) => state.items.some((i: any) => i.orderId === p[0] && i.id === d.orderItemId)));
+      if (q.startsWith("SELECT * FROM operational_issue_items WHERE orderId="))
+        return result(state.items.filter((i: any) => i.orderId === p[0]));
+      if (q.startsWith("UPDATE operational_issue_orders SET status='cancelled'")) {
+        const order = state.orders.find((o: any) => o.id === p[2]);
+        Object.assign(order, { status: "cancelled", revision: order.revision + 1, cancelledById: p[0], cancelReason: p[1] });
+        return [{ affectedRows: 1 }];
+      }
       if (q.startsWith("INSERT INTO operational_issue_orders")) {
         const id = state.orders.length + 1;
         state.orders.push({
@@ -483,14 +500,14 @@ beforeEach(() => vi.stubEnv("OPERATIONAL_ISSUES_ENABLED", "true"));
 afterEach(() => vi.unstubAllEnvs());
 describe("Prepared operational issues through the canonical physical writer", () => {
   it("issues legacy operational lines through the same full multi-lot writer and retries without duplicate stock changes",async()=>{
-    const f=fixture();await f.ready();f.state().items.forEach((line:any)=>{line.dispatchContext=null;});const service=new OperationalIssueService(f.ports);
+    const f=fixture();await f.ready();f.state().items.forEach((line:any)=>{line.dispatchContext=null;});f.state().lots.forEach((lot:any)=>{lot.operationalReserved=0;});const service=new OperationalIssueService(f.ports);
     const input={orderId:1,itemId:1,warehouseId:1,quantity:3,operationKey:"legacy-full",selection:{mode:"manual" as const,lots:[{lotId:11,quantity:1},{lotId:12,quantity:2}]}};
     const result=await service.issue(warehouse,input);await service.issue(warehouse,input);
     expect(result.documents).toHaveLength(2);expect(f.state().documents).toHaveLength(2);expect(f.state().lots.map((l:any)=>l.quantity)).toEqual([1,6,10]);
     await expect(service.issue(warehouse,{...input,selection:{mode:"manual",lots:[{lotId:12,quantity:3}]}})).rejects.toMatchObject({code:"CONFLICT"});
   });
   it("rolls back a legacy multi-lot choice when the second physical document fails",async()=>{
-    const f=fixture();await f.ready();f.state().items.forEach((line:any)=>{line.dispatchContext=null;});f.flags.failDocument=2;
+    const f=fixture();await f.ready();f.state().items.forEach((line:any)=>{line.dispatchContext=null;});f.state().lots.forEach((lot:any)=>{lot.operationalReserved=0;});f.flags.failDocument=2;
     await expect(new OperationalIssueService(f.ports).issue(warehouse,{orderId:1,itemId:1,warehouseId:1,quantity:3,operationKey:"legacy-failure",selection:{mode:"manual",lots:[{lotId:11,quantity:1},{lotId:12,quantity:2}]}})).rejects.toThrow("failed");
     expect(f.state().documents).toEqual([]);expect(f.state().lots.map((l:any)=>l.quantity)).toEqual([2,8,10]);
   });
@@ -563,6 +580,7 @@ describe("Prepared operational issues through the canonical physical writer", ()
       [3, 4, "60.00"],
     ]);
     expect(f.state().orders[0].status).toBe("completed");
+    expect(f.state().lots.map((l:any) => l.operationalReserved)).toEqual([0, 0, 0]);
     expect(f.state().movements.every((m: any) => m.unitCost === "5.0000")).toBe(
       true
     );
@@ -591,6 +609,7 @@ describe("Prepared operational issues through the canonical physical writer", ()
       ])
         expect(f.state()[key]).toHaveLength(0);
       expect(f.state().orders[0].status).toBe("approved");
+      expect(f.state().lots.map((l:any) => l.operationalReserved)).toEqual([2, 1, 2]);
     }
   );
   it("serializes concurrent retries and denies changed/new replay keys", async () => {
@@ -678,6 +697,85 @@ describe("Prepared operational issues through the canonical physical writer", ()
     expect(f.ports.issue).not.toHaveBeenCalled();
   });
 });
+describe("Operational lot reservations", () => {
+  const cancel = { id: 1, revision: 0, reason: "تكرار الطلب" };
+  const held = (f: ReturnType<typeof fixture>) => f.state().lots.map((l:any) => l.operationalReserved || 0);
+  it("serializes two competing submissions and never reserves the other lines partially", async () => {
+    const f = fixture(), input = makeInput();
+    input.items[1].quantity = 7;
+    const results = await Promise.allSettled(["first","second"].map(operationKey =>
+      createPrepared(f.ports, warehouse, { ...input, operationKey })));
+    expect(results.map(r=>r.status)).toEqual(["fulfilled","rejected"]);
+    expect(f.state().orders).toHaveLength(1);
+    expect(held(f)).toEqual([2,1,7]);
+    expect(f.queries.some(({q}:any) => q.includes("FROM inventory_lot_balances b") && q.includes("FOR UPDATE"))).toBe(true);
+    const free = await preparedSelection(f.ports, warehouse, 1, [5,6]);
+    expect(free.map(s=>s.totalQuantity)).toEqual([7,3]);
+    expect(free[0]).toMatchObject({physicalQuantity:10,reservedQuantity:3});
+  });
+  it.each(["owner","admin","senior_management"])("allows %s to release just this pending order once", async role => {
+    const f = fixture();
+    await createPrepared(f.ports, warehouse, makeInput());
+    await createPrepared(f.ports, warehouse, {...makeInput(), operationKey:"second"});
+    const actor = {...warehouse, role};
+    f.state().users[0].role = role;
+    const rpc = f.caller(actor).operationalIssues;
+    await rpc.cancel(cancel);
+    expect(held(f)).toEqual([0,3,2]);
+    expect(f.state().lots.map((l:any)=>l.quantity)).toEqual([2,8,10]);
+    expect(f.state().orders[0]).toMatchObject({status:"cancelled",cancelReason:cancel.reason,revision:1});
+    await expect(rpc.cancel(cancel)).rejects.toMatchObject({code:"CONFLICT"});
+    expect(held(f)).toEqual([0,3,2]);
+  });
+  it("keeps the full order reserved when a release fails mid-transaction", async () => {
+    const f = fixture(); await f.ready();
+    f.state().users[0].role = "admin";
+    f.state().lots[2].operationalReserved = 0;
+    await expect(f.caller({...warehouse,role:"admin"}).operationalIssues.cancel({...cancel, revision:1})).rejects.toMatchObject({code:"CONFLICT"});
+    expect(f.state().orders[0].status).toBe("approved");
+    expect(held(f)).toEqual([2,1,0]);
+  });
+  it("rechecks the authenticated role and active status before releasing stock", async () => {
+    const f = fixture(); await f.ready();
+    const api = f.caller({...warehouse,role:"admin"}).operationalIssues;
+    await expect(api.cancel({...cancel,revision:1})).rejects.toMatchObject({code:"FORBIDDEN"});
+    Object.assign(f.state().users[0],{role:"admin",isActive:0});
+    await expect(api.cancel({...cancel,revision:1})).rejects.toMatchObject({code:"FORBIDDEN"});
+    expect(held(f)).toEqual([2,1,2]);
+  });
+  it("allows cancellation after approval but blocks issuing afterwards",async()=>{
+    const f = fixture(); await f.ready();
+    const admin = {...warehouse,role:"admin"}; f.state().users[0].role = admin.role;
+    await f.caller(admin).operationalIssues.cancel({...cancel,revision:1});
+    expect(held(f)).toEqual([0,0,0]);
+    await expect(issuePrepared(f.ports,admin,issueInput())).rejects.toThrow();
+    expect(f.state().documents).toHaveLength(0);
+  });
+  it("blocks non-management, stale, partial and completed cancellation", async () => {
+    const f = fixture(); await f.ready();
+    const input = {...cancel,revision:1};
+    await expect(f.caller(warehouse).operationalIssues.cancel(input)).rejects.toMatchObject({code:"FORBIDDEN"});
+    const admin = {...warehouse, role:"admin"};
+    f.state().users[0].role = admin.role;
+    const rpc = f.caller(admin).operationalIssues;
+    await expect(rpc.cancel(cancel)).rejects.toMatchObject({code:"CONFLICT"});
+    f.state().deliveries.push({orderItemId:1,quantity:1});
+    await expect(rpc.cancel(input)).rejects.toMatchObject({code:"CONFLICT"});
+    f.state().orders[0].status="completed";
+    await expect(rpc.cancel(input)).rejects.toMatchObject({code:"CONFLICT"});
+    expect(held(f)).toEqual([2,1,2]);
+  });
+  it("cancels an old order without touching newer reservations",async()=>{
+    const f = fixture(); await f.ready();
+    f.state().items.forEach((line:any)=>{const ctx=JSON.parse(line.dispatchContext); delete ctx.reservedLots; line.dispatchContext=ctx;});
+    f.state().lots.forEach((lot:any)=>{lot.operationalReserved=0;});
+    await createPrepared(f.ports, warehouse, {...makeInput(),operationKey:"second"});
+    f.state().users[0].role = "owner";
+    await f.caller({...warehouse,role:"owner"}).operationalIssues.cancel({...cancel,revision:1});
+    expect(held(f)).toEqual([2,1,2]);
+  });
+});
+
 describe("Creation/source/central capability and bounded reads", () => {
   it.each([
     "warehouse",
@@ -733,7 +831,7 @@ describe("Creation/source/central capability and bounded reads", () => {
     }
   );
   it.each(["owner", "admin"])(
-    "allows %s to request catalog items without stock",
+    "blocks %s from requesting catalog items without stock",
     async role => {
       const f = fixture(),
         actor = { ...warehouse, role };
@@ -744,7 +842,7 @@ describe("Creation/source/central capability and bounded reads", () => {
       input.items.forEach(i => (i.source = "catalog" as any));
       await expect(
         f.caller(actor).operationalIssues.createPrepared(input)
-      ).resolves.toHaveProperty("id");
+      ).rejects.toThrow("المتاح");
     }
   );
   it("denies mismatched section and inactive planned technician", async () => {
@@ -808,7 +906,7 @@ describe("Creation/source/central capability and bounded reads", () => {
     expect(selection).toMatchObject({ unit: "شفرة", totalQuantity: 0 });
     expect(f.state().items[0]).toEqual(oldLine);
   });
-  it("rejects stale catalog units for a new order and accepts the approved issue unit", async () => {
+  it("rejects stale units and zero stock even with the approved issue unit", async () => {
     const f = fixture(), actor = { ...warehouse, role: "owner" };
     f.state().users[0].role = actor.role;
     Object.assign(f.state().inventories[0], { quantity: 0, unit: "شفرة", approvedZero: 1 });
@@ -817,8 +915,8 @@ describe("Creation/source/central capability and bounded reads", () => {
     input.items[0].source = "catalog" as any;
     await expect(createPrepared(f.ports, actor, input)).rejects.toThrow("الوحدة");
     input.items[0].unit = "شفرة";
-    await expect(createPrepared(f.ports, actor, input)).resolves.toHaveProperty("id");
-    expect(f.state().items[0].unit).toBe("شفرة");
+    await expect(createPrepared(f.ports, actor, input)).rejects.toThrow("المتاح");
+    expect(f.state().items).toHaveLength(0);
   });
   it("batches repeated IDs and twenty selected lines in constant queries", async () => {
     const f = fixture();

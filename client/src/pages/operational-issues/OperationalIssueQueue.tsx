@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { canProcessOperationalIssue, type OperationalDelivery } from "@shared/operational-issues";
+import { canCancelOperationalIssue, canProcessOperationalIssue, type OperationalDelivery } from "@shared/operational-issues";
 import { operationalIssueText } from "@/i18n/operationalIssues";
 import { OperationalStockPanel } from "./OperationalStockPanel";
 import { PreparedDispatchPanel } from "./PreparedDispatchPanel";
@@ -47,6 +47,9 @@ export function OperationalIssueQueue({ process = false, returnsOnly = false, se
   }, [process, paged]);
   const detail = trpc.operationalIssues.detail.useQuery({ id: id || 0 }, { enabled: Boolean(id && list.data?.enabled), retry: false });
   const approve = trpc.operationalIssues.approve.useMutation();
+  const cancel = trpc.operationalIssues.cancel.useMutation();
+  const [cancelReason, setCancelReason] = useState<string | null>(null);
+  useEffect(() => setCancelReason(null), [id]);
   const canProcess = process && canProcessOperationalIssue(user?.role);
   const canSeeStock = !returnsOnly && (canProcess || user?.role === "observer" || user?.role === "senior_management");
   const stock = trpc.operationalIssues.availability.useQuery({ id: id || 0 }, { enabled: Boolean(id && list.data?.enabled && canSeeStock), retry: false });
@@ -83,12 +86,33 @@ export function OperationalIssueQueue({ process = false, returnsOnly = false, se
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg border p-3 text-sm">
         <p>{text.totalCost}: {detail.data.cost.issued.toFixed(2)} {text.currency}</p><p>{text.returned}: {detail.data.cost.returned.toFixed(2)} {text.currency}</p><p className="font-semibold">{text.netCost}: {detail.data.cost.net.toFixed(2)} {text.currency}</p>
       </div>
-      {!returnsOnly && canProcess && detail.data.order.status === "pending" && <Button data-audit-action="approve" data-audit-target="operational_issue" data-audit-id={id} data-audit-reference={detail.data.order.orderNumber} disabled={approve.isPending} onClick={() => void run(() => approve.mutateAsync({ id: Number(id), revision: Number(detail.data!.order.revision) }))}>{text.approve}</Button>}
+      {detail.data.order.status === "cancelled" && <p role="status">{text.cancelled} · {text.cancelReason}: {detail.data.order.cancelReason}</p>}
+      {process && !returnsOnly && canCancelOperationalIssue(user?.role) &&
+        ["pending", "approved"].includes(detail.data.order.status) && !detail.data.deliveries.length &&
+        detail.data.items.every(item => Number(item.issuedQuantity) === 0) &&
+        (cancelReason === null
+          ? <Button variant="destructive" disabled={approve.isPending} onClick={() => setCancelReason("")}>{text.cancelIssue}</Button>
+          : <div className="space-y-2 rounded-md border border-destructive p-3">
+              <label className="block">{text.cancelReason}
+                <textarea className="block w-full rounded border p-2" required maxLength={500} disabled={cancel.isPending}
+                  value={cancelReason} onChange={e => setCancelReason(e.target.value)} />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="destructive" data-audit-action="cancel" data-audit-target="operational_issue" data-audit-id={id}
+                  data-audit-reference={detail.data.order.orderNumber} disabled={cancel.isPending || !cancelReason.trim()}
+                  onClick={() => void run(async () => {
+                    await cancel.mutateAsync({ id: Number(id), revision: Number(detail.data!.order.revision), reason: cancelReason.trim() });
+                    setCancelReason(null);
+                  })}>{text.confirmCancel}</Button>
+                <Button variant="outline" disabled={cancel.isPending} onClick={() => setCancelReason(null)}>{text.backFromCancel}</Button>
+              </div>
+            </div>)}
+      {!returnsOnly && canProcess && cancelReason === null && detail.data.order.status === "pending" && <Button data-audit-action="approve" data-audit-target="operational_issue" data-audit-id={id} data-audit-reference={detail.data.order.orderNumber} disabled={approve.isPending} onClick={() => void run(() => approve.mutateAsync({ id: Number(id), revision: Number(detail.data!.order.revision) }))}>{text.approve}</Button>}
       {canSeeStock && stock.error && <p role="alert" className="text-destructive">{stock.error.message}</p>}
       {!returnsOnly && (detail.data.items.some(line => line.dispatchContext != null) ? <PreparedDispatchPanel key={id} order={detail.data.order} lines={detail.data.items} stocks={stock.data?.items}
-        canProcess={canProcess} loading={stock.isFetching} procurementReady={Boolean(stock.data?.procurementReady)} dispatch={detail.data.dispatch || []} refresh={refresh} /> : detail.data.items.map(line => <OperationalStockPanel key={`${id}:${line.id}`} line={line} stock={stock.data?.items.find(item => item.itemId === Number(line.id))}
+        canProcess={canProcess && cancelReason === null} loading={stock.isFetching} procurementReady={Boolean(stock.data?.procurementReady)} dispatch={detail.data.dispatch || []} refresh={refresh} /> : detail.data.items.map(line => <OperationalStockPanel key={`${id}:${line.id}`} line={line} stock={stock.data?.items.find(item => item.itemId === Number(line.id))}
         showStock={canSeeStock} loading={stock.isFetching} procurementReady={Boolean(stock.data?.procurementReady)}
-        approved={detail.data!.order.status === "approved"} canProcess={canProcess} orderId={Number(id)} refresh={refresh} />))}
+        approved={detail.data!.order.status === "approved"} canProcess={canProcess && cancelReason === null} orderId={Number(id)} refresh={refresh} />))}
       {returnsOnly && !detail.data.deliveries.length && <p className="text-sm text-muted-foreground">{language === "ar" ? "لا توجد سندات صرف لهذا الطلب لتسجيل مرتجع عليها." : language === "ur" ? "اس درخواست کی واپسی کے لیے کوئی اجرا رسید نہیں ہے۔" : "This request has no issue deliveries to return."}</p>}
       {detail.data.deliveries.map(delivery => <OperationalReturnPanel key={delivery.id} delivery={delivery} orderId={Number(id)} canProcess={canProcess} refresh={refresh} />)}
     </CardContent></Card>}

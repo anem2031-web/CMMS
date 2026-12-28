@@ -38,6 +38,7 @@ export const bindings: Readonly<Record<string, Binding>> = {
   "operationalIssues.create": operational,
   "operationalIssues.createPrepared": operational,
   "operationalIssues.approve": input("operational_issue"),
+  "operationalIssues.cancel": input("operational_issue"),
   "operationalIssues.issue": operationalOrder,
   "operationalIssues.issuePrepared": operationalOrder,
   "operationalIssues.returnMaterial": operationalOrder,

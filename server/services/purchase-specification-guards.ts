@@ -133,11 +133,12 @@ export async function filterSpecificationLots<T>(
 /** Disabling Lots cannot expose a held physical receipt through an aggregate-only writer. */
 export async function assertNoSpecificationAggregateBypass(tx: any, inventoryId: number): Promise<void> {
   const id = validId(inventoryId);
-  const lots = await readRows(tx, sql`SELECT l.id,l.specificationStatus,l.purchaseOrderItemId FROM inventory_lots l
+  const lots = await readRows(tx, sql`SELECT l.id,l.specificationStatus,l.purchaseOrderItemId,b.operationalReserved FROM inventory_lots l
     JOIN inventory_lot_balances b ON b.lotId=l.id
     WHERE b.inventoryId=${id} AND b.quantity>0
-      AND (l.purchaseOrderItemId IS NOT NULL OR l.specificationStatus IN ('pending','rejected','partial'))
+      AND (b.operationalReserved>0 OR l.purchaseOrderItemId IS NOT NULL OR l.specificationStatus IN ('pending','rejected','partial'))
     ORDER BY l.id FOR UPDATE`);
+  if (lots.some(lot => Number(lot.operationalReserved)>0)) throw new Error("يوجد حجز صرف تشغيلي، يلزم تفعيل تتبع الدفعات");
   if (lots.some(lot => ["pending", "rejected", "partial"].includes(lot.specificationStatus))) {
     throw new Error("يوجد رصيد خاضع لمطابقة المواصفات؛ يجب تفعيل تتبع اللوتات واختيار دفعة مسموحة قبل التصرف بالمخزون");
   }

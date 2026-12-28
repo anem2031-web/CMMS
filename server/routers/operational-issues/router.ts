@@ -6,7 +6,8 @@ import { router, protectedProcedure, warehouseProcedure } from "../_shared/proce
 import { OperationalIssueService, type OperationalPorts } from "../../services/operational-issues/service";
 import { canReadOperationalIssue, type OperationalActor } from "../../../shared/operational-issues";
 import { executionRows } from "../../services/operational-issues/issue-reference";
-import { canUseOperationalCatalog, preparedCreateSchema, preparedIssueSchema } from "../../../shared/operational-dispatch";
+import { cancelOperationalIssue } from "../../services/operational-issues/reservations";
+import { preparedCreateSchema, preparedIssueSchema } from "../../../shared/operational-dispatch";
 import { createPrepared, issuePrepared, preparedActor, preparedReady, preparedStockChoices, preparedSelection } from "../../services/operational-issues/prepared";
 import { operationalQueueInputSchema, type OperationalListResponse } from "../../../shared/operational-queue";
 const id = z.number().int().positive();
@@ -47,7 +48,9 @@ export function createOperationalIssuesRouter(ports: OperationalPorts, enabled: 
       return { collectors: await executionRows(await ports.database(), sql`SELECT id,name FROM users WHERE isActive=1 AND role='technician' ORDER BY name`) as Array<{ id: number; name: string }> };
     }),
     create: protectedProcedure.input(z.object({ siteId: id, sectionId: id, collectorId: id, reason: z.string().trim().min(1).max(2000), operationKey: z.string().min(1).max(120), items: z.array(z.object({ catalogItemId: id, quantity, unit: z.string().trim().min(1).max(50) })).min(1).max(20) }))
-      .mutation(({ ctx, input }) => { available(); if (!canUseOperationalCatalog(ctx.user.role)) throw new TRPCError({ code: "FORBIDDEN", message: "استخدم نموذج الإنشاء من المخزون" }); return service.create(ctx.user, input); }),
+      .mutation(() => { available(); throw new TRPCError({ code: "FORBIDDEN", message: "حدّث الصفحة واختر المخزن لحجز الكميات عند الإرسال" }); }),
+    cancel: protectedProcedure.input(z.object({ id, revision: z.number().int().nonnegative(), reason: z.string().trim().min(1).max(500) }).strict())
+      .mutation(({ ctx, input }) => { available(); return cancelOperationalIssue(ports, ctx.authenticatedUser ?? ctx.user, input); }),
     approve: warehouseProcedure.input(z.object({ id, revision: z.number().int().nonnegative() })).mutation(({ ctx, input }) => { available(); return service.approve(ctx.user, input.id, input.revision); }),
     issue: warehouseProcedure.input(z.object({ orderId: id, itemId: id, warehouseId: id, lotTrackingToken: z.string().trim().min(1).optional(), quantity, operationKey: z.string().min(1).max(120), selection:warehouseLotSelectionSchema.optional() }))
       .mutation(({ ctx, input }) => { available(); return service.issue(ctx.user, input); }),

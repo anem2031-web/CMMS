@@ -60,7 +60,7 @@ export async function readOperationalIssueOperations(db: OperationsDatabase, act
   const groups = new Map<number, OperationalLine[]>();
   for (const line of lines) { const warehouseId = dispatchContext(line.dispatchContext)?.warehouseId || 0; const group = groups.get(warehouseId) || []; group.push(line); groups.set(warehouseId, group); }
   for (const [warehouseId, group] of Array.from(groups.entries())) {
-    const stock = await readScopeChunks(group.map(line => Number(line.id)), ids => loadOperationalStock(db, group.filter(line => ids.includes(Number(line.id))), false, warehouseId || undefined));
+    const stock = await readScopeChunks(group.map(line => Number(line.id)), ids => loadOperationalStock(db, group.filter(line => ids.includes(Number(line.id))), false, warehouseId || undefined, undefined, true));
     const groupIds = new Set(group.map(line => Number(line.id)));
     const groupReplacements = new Map(Array.from(replacements.entries()).filter(([lineId]) => groupIds.has(lineId)));
     const substitutes = replacementStockLines(groupReplacements), substituteStock: any[] = [];

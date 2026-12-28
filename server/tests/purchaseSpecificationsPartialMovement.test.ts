@@ -19,6 +19,17 @@ describe("Partial matching availability and atomic physical movement", () => {
     await expect(assertSpecificationLotMovement(f.db, { lotId: 1, kind, inventoryId: 2001, quantity: 12 })).rejects.toThrow(/الكمية/);
     expect(f.get("inventory_lots", 1)).toMatchObject({ remainingQuantity: 20, specificationRejectedRemainingQuantity: 9 });
   });
+  it("protects operational holds as well as rejected quantities across issue, transfer and supplier return", async () => {
+    f.memory.exec("UPDATE inventory_lot_balances SET operationalReserved=7 WHERE lotId=1");
+    expect(await resolveInventoryLotForIssue({ tx: f.db, trackingToken: "LOT-1", inventoryId: 2001 })).toMatchObject({ availableQuantity: 4 });
+    await expect(issue(5)).rejects.toThrow(/محجوز/);
+    await expect(issue(5,2001,"disposal")).rejects.toThrow(/محجوز/);
+    f.insert("inventory", { id: 9999, warehouseId: 2, linkedItemId: 9000, quantity: 0, unit: "قطعة" });
+    await expect(f.db.transaction((tx: any) => moveInventoryLotBalanceForTransfer({ tx, trackingToken: "LOT-1", fromWarehouseId: 1, fromInventoryId: 2001, toInventoryId: 9999, quantity: 5 }))).rejects.toThrow(/محجوز/);
+    await issue(4);
+    await issue(9,2001,"supplier_return");
+    expect(f.memory.prepare("SELECT quantity,operationalReserved FROM inventory_lot_balances WHERE lotId=1").get()).toEqual({quantity:7,operationalReserved:7});
+  });
   it("keeps physical resolution separate from the quantity available for issue or supplier return", async () => {
     expect(await resolveInventoryLotForIssue({ tx: f.db, trackingToken: "LOT-1", inventoryId: 2001 })).toMatchObject({ balanceQuantity: 20, remainingQuantity: 20, availableQuantity: 11 });
     expect(await resolveInventoryLotForSupplierReturn({ tx: f.db, trackingToken: "LOT-1", warehouseId: 1 })).toMatchObject({ balanceQuantity: 20, availableQuantity: 9 });

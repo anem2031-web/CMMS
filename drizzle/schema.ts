@@ -1419,6 +1419,7 @@ export const inventoryLots = mysqlTable("inventory_lots", {
 ]);
 
 export const inventoryLotBalances = mysqlTable("inventory_lot_balances", {
+	operationalReserved: decimal({ precision: 12, scale: 3 }).default('0.000').notNull(),
 	id: int().autoincrement().notNull(),
 	lotId: int().notNull(),
 	inventoryId: int().notNull(),

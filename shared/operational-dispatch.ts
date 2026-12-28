@@ -5,6 +5,7 @@ import { selectFullIssueLots, warehouseLotSelectionSchema, type WarehouseLotSele
 const id = z.number().int().positive();
 export const dispatchContextSchema = z.object({
   version: z.literal(1),
+  reservedLots: z.array(z.object({ inventoryId: id, lotId: id, quantity: z.number().positive() })).min(1).optional(),
   warehouseId: id,
   warehouseName: z.string(),
   siteId: id,

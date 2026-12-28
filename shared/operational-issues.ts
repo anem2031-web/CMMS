@@ -5,10 +5,14 @@ export const OPERATIONAL_WAREHOUSE_ROLES = ["warehouse", "owner", "admin"];
 export function canCreateOperationalIssue(role?: string | null) { return OPERATIONAL_CREATE_ROLES.includes(role || ""); }
 export function canProcessOperationalIssue(role?: string | null) { return OPERATIONAL_WAREHOUSE_ROLES.includes(role || ""); }
 export function canReadOperationalIssue(role?: string | null) { return canCreateOperationalIssue(role) || canProcessOperationalIssue(role) || role === "observer" || role === "senior_management"; }
+export function canCancelOperationalIssue(role?: string | null) {
+  return role === "owner" || role === "admin" || role === "senior_management";
+}
 export type OperationalOrder = {
   id: number; orderNumber: string; createdById: number; creatorName: string; collectorId: number; collectorName: string;
   siteId: number; siteName: string; sectionId: number; sectionName: string; reason: string;
-  status: "pending" | "approved" | "completed"; revision: number; createdAt: string;
+  cancelReason?: string | null; cancelledById?: number | null; cancelledAt?: string | null;
+  status: "pending" | "approved" | "completed" | "cancelled"; revision: number; createdAt: string;
 };
 export type OperationalLine = {
   dispatchContext?: unknown;
@@ -30,6 +34,7 @@ export type OperationalPurchaseLink = {
   status: string; itemStatus: string; quantity: number; unit: string; changed: boolean;
 };
 export type OperationalStock = {
+  physicalQuantity?: number; reservedQuantity?: number; ownReservedQuantity?: number;
   fulfillment?: { remainingOriginalQuantity: number; ready: boolean; allocations: OperationalLotChoice[];
     replacements: Array<{ planId: number; purchaseOrderId: number; itemName: string; quantity: number; unit: string }> };
   itemId: number; totalQuantity: number; unit: string; lots: OperationalLotChoice[];

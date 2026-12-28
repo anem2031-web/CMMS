@@ -82,7 +82,7 @@ export function PreparedDispatchPanel({
     }));
   return (
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">{t.fifo}</p>
+      {order.status === "approved" && <p className="text-sm text-muted-foreground">{t.fifo}</p>}
       {lines.map((line, index) => {
         const context = dispatchContext(line.dispatchContext);
         if (!context)
@@ -116,14 +116,12 @@ export function PreparedDispatchPanel({
                 {text.collector}: {context.collectorName}
               </p>
             </div>
-            {stock && (
-              <p>
-                {t.stock}: {stock.totalQuantity} {stock.unit}
-              </p>
-            )}
+            {stock && order.status !== "cancelled" && <p>{t.stock}: {stock.totalQuantity} {stock.unit}</p>}
+            {context.reservedLots && (order.status === "pending" || order.status === "approved") &&
+              <p className="text-sm text-muted-foreground">{t.own}: {Number(line.quantity)} {line.unit}</p>}
             {canProcess&&order.status==="approved"&&stock&&<WarehouseLotSelection lots={stock.lots} required={Number(line.quantity)} unit={line.unit}
               value={lotSelections[line.id]||{mode:"fifo"}} onChange={selection=>setLotSelections(old=>({...old,[line.id]:selection}))} disabled={disabled} language={language}/>}
-            {order.status !== "completed" && allocations[index] && (
+            {order.status !== "completed" && order.status !== "cancelled" && allocations[index] && (
               <p className="text-xs text-muted-foreground">
                 {t.current}:{" "}
                 {allocations[index]!.map(

@@ -19,6 +19,7 @@ import {
   type PreparedIssue,
 } from "../../../shared/operational-dispatch";
 import { executionRows as rows } from "./issue-reference";
+import { changeReservations, releaseOrderReservations } from "./reservations";
 import { loadOperationalStock } from "./stock-procurement";
 import type { OperationalPorts } from "./service";
 
@@ -216,7 +217,7 @@ export async function createPrepared(
             unit: i.unit,
           }) as OperationalLine
       ),
-      false,
+      true,
       input.warehouseId,
       new Map(catalog.map(c => [Number(c.id), String(c.unit || "").trim()]))
     );
@@ -234,16 +235,17 @@ export async function createPrepared(
         invalid(
           "يوجد اختلاف في وحدة الصنف أو أرصدة اللوت؛ حدّث الصنف وراجع المخزون"
         );
-      if (item.source === "inventory" && s.totalQuantity <= 0)
-        invalid("اختر صنفًا له رصيد في المخزن أو استخدم اختيار الكتالوج المخوّل");
-      if (s.totalQuantity > 0) { if (item.quantity <= s.totalQuantity) allocateOperationalFifo(s, item.quantity); }
-      else if (s.unit !== item.unit)
-        invalid("الوحدة لا تطابق وحدة الصنف");
+      if (s.unit !== item.unit) invalid("الوحدة لا تطابق وحدة الصنف");
+      if (item.quantity > s.totalQuantity)
+        invalid(`الكمية المطلوبة تتجاوز المتاح للصنف ${c.nameAr || c.nameEn} (${s.totalQuantity} ${s.unit})`);
+      const reservedLots = allocateOperationalFifo(s, item.quantity)
+        .map(({ inventoryId, lotId, quantity }) => ({ inventoryId, lotId, quantity }));
       return {
         ...item,
         name: c.nameAr || c.nameEn,
         context: {
           version: 1 as const,
+          reservedLots,
           warehouseId: input.warehouseId,
           warehouseName: warehouse.nameAr || warehouse.nameEn,
           siteId: item.siteId,
@@ -256,6 +258,7 @@ export async function createPrepared(
         },
       };
     });
+    await changeReservations(tx, prepared.flatMap(item => item.context.reservedLots), "hold");
     const first = prepared[0];
     const inserted = await tx.execute(
       sql`INSERT INTO operational_issue_orders (createdById,collectorId,siteId,sectionId,reason,operationKey,requestFingerprint,status) VALUES (${actor.id},${first.collectorId},${first.siteId},${first.sectionId},${input.reason},${input.operationKey},${fingerprint},'pending')`
@@ -373,7 +376,7 @@ export async function issuePrepared(
       tx,
       allStockLines,
       true,
-      contexts[0]!.warehouseId
+      contexts[0]!.warehouseId, undefined, true
     );
     const stock = applyOperationalReplacementStock(allStock.filter(s => s.itemId > 0), allStock.filter(s => s.itemId < 0), replacements);
     const allocations = lines.map(line =>
@@ -383,6 +386,8 @@ export async function issuePrepared(
         input.items.find(item=>item.itemId===Number(line.id))?.selection
       )
     );
+    // Within the same transaction, the physical writer can now use this order's lots only once.
+    await releaseOrderReservations(tx, lines);
     const persisted = recipients.map(r => ({
       ...r,
       actualCollectorName: people.find(

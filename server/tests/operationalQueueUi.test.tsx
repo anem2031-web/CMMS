@@ -213,6 +213,23 @@ describe("operational warehouse queue view", () => {
     f.cells = []; render(<OperationalWarehouseRequests/>); expect(listQuery().input).toBeUndefined(); expect(f.combos).toHaveLength(0);
   });
 
+  it.each(["owner","admin","senior_management","warehouse","observer"])("limits cancellation to eligible orders and roles in operations (%s)", role => {
+    f.role = role;
+    render(); button(operationalIssueText.ar.details).onClick(); render();
+    const detail = f.details.get(47);
+    const allowed = ["owner","admin","senior_management"].includes(role);
+    for (const status of ["pending","approved","completed","cancelled"]) {
+      detail.order.status = status;
+      render();
+      expect(!!button(operationalIssueText.ar.cancelIssue)).toBe(allowed && ["pending","approved"].includes(status));
+    }
+    detail.order.status = "approved";
+    detail.items = [{ id:1, issuedQuantity:1 }];
+    render(); expect(button(operationalIssueText.ar.cancelIssue)).toBeUndefined();
+    detail.items = [];
+    render(<OperationalIssueQueue/>); expect(button(operationalIssueText.ar.cancelIssue)).toBeUndefined();
+    render(<OperationalIssueQueue process returnsOnly/>); expect(button(operationalIssueText.ar.cancelIssue)).toBeUndefined();
+  });
   it("keeps the original warehouse approval identity and revision payload", async () => {
     render(); button(operationalIssueText.ar.details).onClick(); render();
     button(operationalIssueText.ar.approve).onClick();

@@ -97,6 +97,10 @@ describe("Available Lot filtering", () => {
 });
 
 describe("Aggregate-only writes cannot bypass held physical lots", () => {
+  it("blocks non-lot issuance of operationally reserved inventory", async () => {
+    f.memory.exec("UPDATE inventory_lot_balances SET operationalReserved=2 WHERE lotId=3");
+    await expect(assertNoSpecificationAggregateBypass(f.db, 13)).rejects.toThrow(/صرف تشغيلي/);
+  });
   it("blocks the aggregate containing a held lot but leaves an unrelated lot's physical operations available", async () => {
     await expect(assertNoSpecificationAggregateBypass(f.db, 10)).rejects.toThrow();
     await expect(assertSpecificationLotMovement(f.db, { lotId: 1, kind: "issue" })).resolves.toBeUndefined();

@@ -44,7 +44,7 @@ export async function operationalPurchaseLinks(tx: any, orderId: number, context
 }
 
 /** Aggregate stock and physical lots separately, so joining lots never multiplies inventory totals. */
-export async function loadOperationalStock(tx: any, lines: OperationalLine[], lock = false, warehouseId?: number, newLineUnits?: Map<number, string>): Promise<OperationalStock[]> {
+export async function loadOperationalStock(tx: any, lines: OperationalLine[], lock = false, warehouseId?: number, newLineUnits?: Map<number, string>, includeOwn = false): Promise<OperationalStock[]> {
   if (!lines.length) return [];
   const catalogIds = sql.join(lines.map(line => sql`${Number(line.catalogItemId)}`), sql`, `);
   const inventories = await rows(tx, sql`SELECT i.id,i.linkedItemId,i.quantity,COALESCE(NULLIF(i.issueUnit,''),i.unit) AS unit,
@@ -52,11 +52,13 @@ export async function loadOperationalStock(tx: any, lines: OperationalLine[], lo
     w.id AS warehouseId,w.nameAr AS warehouseNameAr,w.nameEn AS warehouseNameEn
     FROM inventory i INNER JOIN warehouses w ON (w.id=i.warehouseId OR (i.warehouseId IS NULL AND w.id=(SELECT MIN(m.id) FROM warehouses m WHERE m.type='main' AND m.isActive=1)))
     WHERE i.linkedItemId IN (${catalogIds}) AND i.isFrozen=0 AND w.isActive=1 ${warehouseId ? sql`AND w.id=${warehouseId}` : sql``} ORDER BY i.id ${lock ? sql`FOR UPDATE` : sql``}`);
-  const lots = await rows(tx, sql`SELECT b.inventoryId,b.quantity,l.id AS lotId,l.catalogItemId,l.lotCode,l.trackingToken,
+  const lots = await rows(tx, sql`SELECT b.inventoryId,b.quantity,b.operationalReserved,l.id AS lotId,l.catalogItemId,l.lotCode,l.trackingToken,
     l.issueUnit,l.issueUnitCost,l.remainingQuantity,l.createdAt AS receivedAt,l.specificationStatus,l.purchaseOrderItemId,
     ${specificationAvailableSql("l", sql`b.inventoryId`, sql`b.quantity`)} AS specificationAvailableQuantity
     FROM inventory_lot_balances b INNER JOIN inventory_lots l ON l.id=b.lotId
-    INNER JOIN inventory i ON i.id=b.inventoryId WHERE i.linkedItemId IN (${catalogIds}) AND b.quantity>0 ORDER BY l.createdAt,l.id,b.inventoryId`);
+    INNER JOIN inventory i ON i.id=b.inventoryId WHERE i.linkedItemId IN (${catalogIds}) AND b.quantity>0
+    ${warehouseId ? sql`AND (i.warehouseId=${warehouseId} OR i.warehouseId IS NULL)` : sql``}
+    ORDER BY l.createdAt,l.id,b.inventoryId ${lock ? sql`FOR UPDATE` : sql``}`);
   const holds = await loadEmergencyHolds(tx, lots.map(lot => Number(lot.purchaseOrderItemId)));
   return lines.map(line => {
     const itemInventories = inventories.filter(i => Number(i.linkedItemId) === Number(line.catalogItemId));
@@ -65,15 +67,23 @@ export async function loadOperationalStock(tx: any, lines: OperationalLine[], lo
       || (Number(i.quantity) > 0 && String(i.unit || "").trim() !== line.unit.trim())
       || (Number(i.quantity) <= 0 && lots.some(lot => Number(lot.inventoryId) === Number(i.id))));
     const choices: OperationalStock["lots"] = [];
-    let specificationHeldQuantity = 0;
+    let specificationHeldQuantity = 0, reservedQuantity = 0, ownReservedQuantity = 0;
+    const allocation = new Map((includeOwn ? dispatchContext(line.dispatchContext)?.reservedLots ?? [] : [])
+      .map(lot => [`${lot.inventoryId}:${lot.lotId}`, lot.quantity] as const));
     for (const inventory of stock) {
       const balances = lots.filter(lot => Number(lot.inventoryId) === Number(inventory.id));
       let covered = 0;
       for (const lot of balances) {
         covered += Number(lot.quantity);
-        const available = holds.has(Number(lot.purchaseOrderItemId)) || ["pending", "rejected"].includes(lot.specificationStatus)
+        let available = holds.has(Number(lot.purchaseOrderItemId)) || ["pending", "rejected"].includes(lot.specificationStatus)
           ? 0 : Number(lot.specificationAvailableQuantity);
         if (String(inventory.unit || "").trim() === line.unit.trim()) specificationHeldQuantity += Math.max(0, Number(lot.quantity) - available);
+        const reserved = Number(lot.operationalReserved ?? 0);
+        const own = allocation.get(`${inventory.id}:${lot.lotId}`) ?? 0;
+        if (!Number.isFinite(reserved) || reserved < own || reserved > Number(lot.quantity)) needsReview = true;
+        reservedQuantity += reserved;
+        ownReservedQuantity += own;
+        available = Number(Math.max(0, available - reserved + own).toFixed(3));
         if (!(available > 0)) continue;
         const valid = Number(lot.catalogItemId) === Number(line.catalogItemId)
           && String(lot.issueUnit || inventory.unit || "").trim() === line.unit.trim()
@@ -104,7 +114,9 @@ export async function loadOperationalStock(tx: any, lines: OperationalLine[], lo
       unit = zeroUnits.size === 1 ? Array.from(zeroUnits)[0] : newLineUnits.get(Number(line.catalogItemId)) ?? line.unit;
     }
     return { itemId: Number(line.id), unit,
-      totalQuantity: Number(Math.max(0, stock.filter(i => String(i.unit || "").trim() === line.unit.trim()).reduce((sum, i) => sum + Number(i.quantity), 0) - specificationHeldQuantity).toFixed(3)),
+      physicalQuantity: Number(stock.reduce((sum, i) => sum + Number(i.quantity), 0).toFixed(3)),
+      reservedQuantity: Number(reservedQuantity.toFixed(3)), ownReservedQuantity: Number(ownReservedQuantity.toFixed(3)),
+      totalQuantity: Number(Math.max(0, stock.filter(i => String(i.unit || "").trim() === line.unit.trim()).reduce((sum, i) => sum + Number(i.quantity), 0) - specificationHeldQuantity - reservedQuantity + ownReservedQuantity).toFixed(3)),
       lots: choices.filter(choice => identities.get(`${choice.warehouseId}:${choice.trackingToken}`) === 1), needsReview, purchase: null };
   });
 }
@@ -124,7 +136,7 @@ export async function addOperationalPurchaseDraft(tx: any, ports: OperationalPur
   if (existing) return { ...existing, existing: true };
   const remaining = Number(line.quantity) - Number(line.issuedQuantity);
   if (order.status !== "approved" || remaining <= 0 || !Number.isInteger(remaining)) throw new TRPCError({ code: "CONFLICT", message: "يلزم أمر معتمد وكمية متبقية صحيحة" });
-  const [stock] = await loadOperationalStock(tx, [line], true, context?.warehouseId);
+  const [stock] = await loadOperationalStock(tx, [line], true, context?.warehouseId, undefined, true);
   const shortage = Math.max(0, remaining - Math.floor(stock.totalQuantity));
   if (shortage <= 0 || stock.needsReview) throw new TRPCError({ code: "CONFLICT", message: "لا يوجد عجز غير مغطى أو أن الأرصدة تحتاج مراجعة" });
   const [catalog] = await rows(tx, sql`SELECT id,nameAr,nameEn,unit FROM catalog_items WHERE id=${Number(line.catalogItemId)} AND isActive=1`);

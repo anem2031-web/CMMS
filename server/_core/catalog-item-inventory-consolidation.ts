@@ -42,6 +42,9 @@ async function lockInventoryRow(tx: any, inventoryId: number): Promise<void> {
 }
 
 async function moveLotBalances(tx: any, sourceInventoryId: number, targetInventoryId: number): Promise<void> {
+  const [reserved] = await tx.execute(sql`SELECT id FROM inventory_lot_balances
+    WHERE inventoryId IN (${sourceInventoryId},${targetInventoryId}) AND operationalReserved>0 LIMIT 1 FOR UPDATE`);
+  if (reserved.length) throw new Error("تعذر دمج أرصدة محجوزة لطلب صرف تشغيلي");
   const sourceBalances = await tx.select({
     id: inventoryLotBalances.id,
     lotId: inventoryLotBalances.lotId,
