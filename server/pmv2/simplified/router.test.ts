@@ -64,6 +64,17 @@ describe("simplified PMV2 API access",()=>{
     await expect(caller("owner").list()).rejects.toMatchObject({ code: "PRECONDITION_FAILED" });
     expect(state.execute).not.toHaveBeenCalled();
   });
+  it("accepts only distinct weekly or monthly dates matching the requested count", async () => {
+    const fields = {planId:1,titleAr:"فحص",titleEn:"Inspect",titleUr:"معائنہ"};
+    const owner=caller("owner");
+    for (const [unit,count,days] of [["day",1,[1]],["week",2,[1,1]],["week",1,[7]],["month",2,[5]],["month",1,[3,8]],["month",1,[32]]]) {
+      const input = {...fields,recurrence:{kind:"custom",unit,count,days,startDate:"2026-11-01"}} as any;
+      await expect(owner.addItem(input)).rejects.toMatchObject({code:"BAD_REQUEST"});
+      await expect(owner.updateItem({...input,itemId:2})).rejects.toMatchObject({code:"BAD_REQUEST"});
+    }
+    expect(state.addItem).not.toHaveBeenCalled();
+    expect(state.updateItem).not.toHaveBeenCalled();
+  });
   it("guards all of the new editing actions with the existing PMV2 management scope", async () => {
     const plan = { planId: 1, title: "فحص", titleEn: "Inspect", titleUr: "معائنہ", siteId: 1, sectionId: 2, teamId: 3 };
     const item = { planId: 1, itemId: 2, titleAr: "فحص", titleEn: "Inspect", titleUr: "معائنہ", recurrence: { kind: "daily" as const, startDate: "2026-11-22" } };

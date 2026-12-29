@@ -323,6 +323,51 @@ describe("PMV2 changes preserve execution history", () => {
     return { ...f, setup, scheduler, caller, setDate: (date: string) => { today = date; } };
   }
 
+  it("round-trips selected dates and generates one execution per selected date, including after editing", async () => {
+    const f = revisionFixture();
+    try {
+      f.db.exec("ALTER TABLE sites ADD COLUMN name TEXT; ALTER TABLE sections ADD COLUMN name TEXT;");
+      const { id: planId } = await f.caller.create({ ...base, titleEn:"Inspection", titleUr:"معائنہ" });
+      const week = {kind:"custom" as const,unit:"week" as const,startDate:"2026-11-03",count:3,days:[6,2,3]};
+      const {id:itemId} = await f.caller.addItem({ ...subtask, planId, recurrence:week });
+      expect((await f.caller.get({id:planId})).items[0].recurrence).toEqual({...week,days:[2,3,6]});
+      await f.caller.activate({planId});
+      async function generate(day:number) {
+        const date = "2026-11-" + String(day).padStart(2,"0");
+        f.setDate(date);
+        for (let n=0; n<2; n++) expect((await f.scheduler.runForDate(date)).failed).toBe(0);
+      }
+      for (let i=2;i<=10;i++) await generate(i);
+      const dates = () => f.db.prepare("SELECT scheduledDate FROM pmv2_task_items WHERE sourceChecklistItemId=? ORDER BY scheduledDate").all(itemId).map(r=>r.scheduledDate);
+      const original = ["2026-11-03","2026-11-04","2026-11-07","2026-11-10"];
+      expect(dates()).toEqual(original);
+      f.setDate("2026-11-11");
+      const month = {kind:"custom" as const,unit:"month" as const,startDate:"2026-11-01",count:4,days:[5,12,15,25]};
+      await f.caller.updateItem({ ...subtask, planId,itemId,recurrence:month });
+      expect((await f.caller.get({id:planId})).items[0].recurrence).toEqual(month);
+      for(let i=11;i<=26;i++) await generate(i);
+      expect(dates()).toEqual([...original,"2026-11-12","2026-11-15","2026-11-25"]);
+      expect(f.count("pmv2_checklist_items")).toBe(1);
+      expect(f.count("pmv2_tasks")).toBe(7);
+    } finally { f.db.close(); }
+  });
+
+  it("keeps a historical interval until replaced and rejects creating an interval from the new form", async () => {
+    const f = revisionFixture();
+    try {
+      f.db.exec("ALTER TABLE sites ADD COLUMN name TEXT; ALTER TABLE sections ADD COLUMN name TEXT;");
+      const { id: planId } = await f.caller.create({ ...base, titleEn:"Inspection", titleUr:"معائنہ" });
+      const legacy = {kind:"custom" as const,unit:"day" as const,startDate:"2026-11-01",interval:5};
+      await expect(f.caller.addItem({ ...subtask, planId, recurrence:legacy } as any)).rejects.toThrow();
+      const {id:itemId} = await f.setup.addItem(actor,planId,{...subtask,recurrence:legacy});
+      await f.caller.updateItem({...subtask,planId,itemId,titleAr:"تعديل الاسم",recurrence:legacy});
+      expect((await f.caller.get({id:planId})).items[0].recurrence).toEqual(legacy);
+      await expect(f.caller.updateItem({...subtask,planId,itemId,recurrence:{...legacy, interval:3}})).rejects.toThrow();
+      await f.caller.updateItem({...subtask,planId,itemId,recurrence:{kind:"custom",startDate:legacy.startDate,unit:"week",count:2,days:[2,6]}});
+      expect((await f.caller.get({id:planId})).items[0].recurrence).toMatchObject({days:[2,6]});
+    } finally { f.db.close(); }
+  });
+
   it("keeps the issued group and translations while issuing new same-day work once and carrying edits forward", async () => {
     const f = revisionFixture();
     try {

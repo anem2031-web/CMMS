@@ -1,4 +1,6 @@
 import React, { useRef, useState } from "react";
+import { validSelectedDates, type SelectedDates, type LegacyInterval } from "@shared/pmv2-custom-recurrence";
+import { CustomRecurrencePicker } from "./CustomRecurrencePicker";
 import type { SupportedLanguage } from "@/contexts/LanguageContext";
 import {
   AlertDialog,
@@ -17,7 +19,7 @@ export type SimplifiedRecurrence =
   | { kind: "daily"; startDate: string }
   | { kind: "weekly"; startDate: string; weekday: number }
   | { kind: "monthly"; startDate: string; monthDay: number }
-  | { kind: "custom"; startDate: string; interval: number; unit: "day" | "week" | "month" };
+  | SelectedDates | LegacyInterval;
 type Titles = { titleAr: string; titleEn: string; titleUr: string };
 export type SimplifiedSubtask = Titles & { recurrence: SimplifiedRecurrence };
 type SavedSubtask = SimplifiedSubtask & { id: number; isActive: boolean };
@@ -105,12 +107,16 @@ type ItemEditor = Titles & {
   startDate: string;
   weekday: string;
   monthDay: string;
-  unit: "day" | "week" | "month";
-  interval: string;
+  unit: SelectedDates["unit"] | "";
+  count: number;
+  days: number[];
+  legacy?: LegacyInterval;
 };
 
 function itemEditor(item?: SavedSubtask): ItemEditor {
   const recurrence = item?.recurrence;
+  const custom = recurrence?.kind === "custom" ? recurrence : undefined;
+  const selected = custom && "days" in custom ? custom : undefined;
   return {
     itemId: item?.id ?? null,
     titleAr: item?.titleAr ?? "",
@@ -120,8 +126,10 @@ function itemEditor(item?: SavedSubtask): ItemEditor {
     startDate: recurrence?.startDate ?? "",
     weekday: recurrence?.kind === "weekly" ? String(recurrence.weekday) : "0",
     monthDay: recurrence?.kind === "monthly" ? String(recurrence.monthDay) : "1",
-    unit: recurrence?.kind === "custom" ? recurrence.unit : "day",
-    interval: recurrence?.kind === "custom" ? String(recurrence.interval) : "1",
+    unit: selected?.unit ?? "",
+    count: selected?.count ?? 0,
+    days: selected?.days ?? [],
+    legacy: custom && "interval" in custom ? custom : undefined,
   };
 }
 
@@ -131,7 +139,10 @@ function recurrenceOf(editor: ItemEditor): SimplifiedRecurrence {
     case "daily": return { kind, startDate };
     case "weekly": return { kind, startDate, weekday: Number(editor.weekday) };
     case "monthly": return { kind, startDate, monthDay: Number(editor.monthDay) };
-    case "custom": return { kind, startDate, interval: Number(editor.interval), unit: editor.unit };
+    case "custom":
+      if (editor.legacy) return { ...editor.legacy, startDate };
+      if (!editor.unit) throw new Error("اختر وحدة التكرار");
+      return { kind, startDate, count: editor.count, unit: editor.unit, days: editor.days };
   }
 }
 
@@ -142,8 +153,8 @@ function validItem(editor: ItemEditor) {
     return Number.isInteger(day) && day >= 1 && day <= 31;
   }
   if (editor.kind === "custom") {
-    const interval = Number(editor.interval);
-    return Number.isSafeInteger(interval) && interval >= 1 && interval <= 3650;
+    return !!editor.legacy || (!!editor.unit &&
+      validSelectedDates({ unit: editor.unit, count: editor.count, days: editor.days }));
   }
   return true;
 }
@@ -387,22 +398,15 @@ export function SimplifiedPlanForm(props: SimplifiedPlanFormProps) {
           <input className={inputClass} type="number" min={1} max={31} value={editor.monthDay} disabled={busy}
             onChange={e => setEditor({ ...editor, monthDay: e.target.value })} />
         </label>}
-        {editor.kind === "custom" && <div className="grid gap-3 md:grid-cols-2">
-          <label className={fieldClass}>
-            {p("يتكرر كل")}
-            <input className={inputClass} type="number" min={1} max={3650} value={editor.interval} disabled={busy}
-              onChange={e => setEditor({ ...editor, interval: e.target.value })} />
-          </label>
-          <label className={fieldClass}>
-            {p("وحدة التكرار")}
-            <select className={inputClass} value={editor.unit} disabled={busy}
-              onChange={e => setEditor({ ...editor, unit: e.target.value as ItemEditor["unit"] })}>
-              <option value="day">{p("يوم")}</option>
-              <option value="week">{p("أسبوع")}</option>
-              <option value="month">{p("شهر")}</option>
-            </select>
-          </label>
-        </div>}
+        {editor.kind === "custom" && (editor.legacy
+          ? <div className="flex flex-wrap items-center gap-3 text-sm">
+              <span>{p("التكرار السابق")} · {p("يتكرر كل")} {editor.legacy.interval} {p({day:"يوم",week:"أسبوع",month:"شهر"}[editor.legacy.unit])}</span>
+              <button type="button" className={outlineButton} disabled={busy}
+                onClick={() => setEditor({ ...editor, legacy: undefined })}>{p("اختيار مواعيد جديدة")}</button>
+            </div>
+          : <CustomRecurrencePicker label={p} language={props.language} weekdays={weekdays} disabled={busy}
+              unit={editor.unit} count={editor.count} days={editor.days} startDate={editor.startDate}
+              onChange={selection => setEditor({ ...editor, ...selection })} />)}
         {!completeTitles(editor) && <p className="text-sm text-muted-foreground">{p("أكمل عنوان المهمة باللغات الثلاث للحفظ.")}</p>}
         <div className="flex flex-wrap gap-2">
           <button type="button" className={buttonClass} disabled={busy || !validItem(editor)}

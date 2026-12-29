@@ -23,6 +23,7 @@ export interface Pmv2ScheduleConfigV1 {
   startDate: string | null;
   weekdays: number[];
   monthDays: Pmv2DaySpec[];
+  exactMonthDays?: true;
   quarterDates: Pmv2QuarterDateSpec[];
   halfYearDates: Pmv2HalfYearDateSpec[];
   yearDates: Pmv2YearDateSpec[];
@@ -200,6 +201,7 @@ export function parsePmv2ScheduleConfigJson(value: unknown): Pmv2ScheduleConfigV
     startDate: optionalDate(raw.startDate),
     weekdays: uniqueSortedIntegers(raw.weekdays, 0, 6, "أيام الأسبوع"),
     monthDays: normalizeDaySpecs(raw.monthDays, "أيام الشهر"),
+    ...(raw.unit === "month" && raw.exactMonthDays === true ? { exactMonthDays: true as const } : {}),
     quarterDates: normalizeQuarterDates(raw.quarterDates),
     halfYearDates: normalizeHalfYearDates(raw.halfYearDates),
     yearDates: normalizeYearDates(raw.yearDates),
@@ -290,7 +292,9 @@ export function isPmv2ScheduleConfigDueOnDate(config: Pmv2ScheduleConfigV1, date
   }
 
   if (config.unit === "month") {
-    if (!config.monthDays.some((spec) => daySpecMatches(target, spec))) return false;
+    // Only explicitly selected calendar dates skip missing days. Preserve legacy month-end rules.
+    if (!config.monthDays.some(spec => config.exactMonthDays && spec !== "last"
+      ? spec === target.getUTCDate() : daySpecMatches(target, spec))) return false;
     if (config.interval === 1) return true;
     if (!start) return false;
     const months = monthIndex(target) - monthIndex(start);

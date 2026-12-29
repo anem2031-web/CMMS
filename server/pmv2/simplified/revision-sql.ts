@@ -63,13 +63,13 @@ export async function createSimplifiedRevisionSql(
 
 async function lockActiveSimplifiedItem(tx: SetupSqlTx, planId: number, itemId: number) {
   const [item] = setupRows(await tx.execute(sql`
-    SELECT i.id FROM pmv2_simplified_plans s
+    SELECT i.id,i.frequency,i.frequencyValue,i.scheduleConfigJson,m.kind FROM pmv2_simplified_plans s
     INNER JOIN pmv2_programs p ON p.id=s.programId
     INNER JOIN pmv2_checklist_items i ON i.checklistId=p.checklistId
     INNER JOIN pmv2_simplified_item_modes m ON m.checklistItemId=i.id
     WHERE s.programId=${planId} AND i.id=${itemId} AND i.isActive=1
     FOR UPDATE`));
-  return Boolean(item);
+  return item;
 }
 
 export async function updateSimplifiedItemSql(
@@ -81,7 +81,12 @@ export async function updateSimplifiedItemSql(
   effectiveOn: string,
   actorId: number,
 ): Promise<boolean> {
-  if (!await lockActiveSimplifiedItem(tx, planId, itemId)) return false;
+  const stored = await lockActiveSimplifiedItem(tx, planId, itemId);
+  if (!stored) return false;
+  // An existing interval can survive a title edit, but cannot be created via update.
+  if (item.recurrence.kind === "custom" && "interval" in item.recurrence &&
+      (stored.kind !== "custom" || stored.scheduleConfigJson || stored.frequency !== schedule.frequency ||
+       Number(stored.frequencyValue ?? 1) !== schedule.frequencyValue)) return false;
   await tx.execute(sql`UPDATE pmv2_checklist_items
     SET title=${item.titleAr}, frequency=${schedule.frequency}, frequencyValue=${schedule.frequencyValue},
         weekday=${schedule.weekday}, monthDay=${schedule.monthDay}, anchorDate=${schedule.anchorDate},

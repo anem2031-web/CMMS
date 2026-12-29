@@ -10,6 +10,8 @@ import { SimplifiedSetupService, type SetupActor } from "../../pmv2/simplified/s
 import { SimplifiedSqlRepository } from "../../pmv2/simplified/setup-repository";
 import { getRiyadhDateOnly } from "../../pmv2/scheduler/utils";
 import type { SimplifiedScheduleInput } from "../../pmv2/checklists/simplified-recurrence";
+import { parsePmv2ScheduleConfigJson } from "../../pmv2/checklists/schedule-config";
+import { validSelectedDates } from "../../../shared/pmv2-custom-recurrence";
 
 type Db = { execute(query: SQL): Promise<unknown>; transaction<T>(work: (tx: any) => Promise<T>): Promise<T> };
 type Deps = { enabled: () => boolean; db: () => Promise<Db>; service: SimplifiedSetupService };
@@ -34,6 +36,13 @@ function taskRecurrence(row: any): SimplifiedScheduleInput {
   if (kind === "daily") return { kind, startDate };
   if (kind === "weekly") return { kind, startDate, weekday: Number(row.weekday) };
   if (kind === "monthly") return { kind, startDate, monthDay: Number(row.monthDay) };
+  const config = parsePmv2ScheduleConfigJson(row.scheduleConfigJson);
+  if (config) {
+    if (config.interval !== 1 || (config.unit !== "week" && config.unit !== "month") ||
+        config.monthDays.includes("last")) throw new Error("تعذر قراءة التكرار المخصص");
+    const days = config.unit === "week" ? config.weekdays : config.monthDays.map(Number);
+    return { kind: "custom", startDate: config.startDate ?? startDate, unit: config.unit, count: days.length, days };
+  }
   const unit = row.frequency === "daily" ? "day" : row.frequency === "weekly" ? "week" : "month";
   return { kind: "custom", startDate, unit, interval: Number(row.frequencyValue ?? 1) };
 }
@@ -45,12 +54,16 @@ const planFields = {
   teamId: z.number().int().positive(),
 };
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const recurrence = z.discriminatedUnion("kind", [
+const recurrence = z.union([
   z.object({ kind: z.literal("daily"), startDate: date }).strict(),
   z.object({ kind: z.literal("weekly"), startDate: date, weekday: z.number().int().min(0).max(6) }).strict(),
   z.object({ kind: z.literal("monthly"), startDate: date, monthDay: z.number().int().min(1).max(31) }).strict(),
-  z.object({ kind: z.literal("custom"), startDate: date, interval: z.number().int().min(1).max(3650), unit: z.enum(["day","week","month"]) }).strict(),
+  z.object({ kind: z.literal("custom"), startDate: date, unit: z.enum(["week", "month"]),
+    count: z.number().int().min(1).max(31), days: z.array(z.number().int()).min(1).max(31) })
+    .strict().refine(validSelectedDates, "يجب أن يطابق عدد الأيام المختارة عدد مرات التكرار"),
 ]);
+const legacyInterval = z.object({ kind: z.literal("custom"), startDate: date,
+  interval: z.number().int().min(1).max(3650), unit: z.enum(["day","week","month"]) }).strict();
 
 const subtaskFields = {
   titleAr: z.string().trim().min(1).max(300),
@@ -207,7 +220,7 @@ export function createPmv2SimplifiedRouter(deps: Deps) {
       const plans = resultRows(await db.execute(planRowsSql(sql`AND programId=${input.id}`, 1)));
       if (!plans[0]) throw new TRPCError({ code: "NOT_FOUND", message: "المهمة الرئيسية غير موجودة" });
       const plan = plans[0];
-      const items = resultRows(await db.execute(sql`SELECT i.id,i.title,i.isActive,m.kind,i.frequency,i.frequencyValue,i.weekday,i.monthDay,DATE_FORMAT(i.anchorDate,'%Y-%m-%d') AS anchorDate
+      const items = resultRows(await db.execute(sql`SELECT i.id,i.title,i.isActive,m.kind,i.frequency,i.frequencyValue,i.weekday,i.monthDay,i.scheduleConfigJson,DATE_FORMAT(i.anchorDate,'%Y-%m-%d') AS anchorDate
         FROM pmv2_checklist_items i INNER JOIN pmv2_simplified_item_modes m ON m.checklistItemId=i.id
         WHERE i.checklistId=${Number(plan.checklistId)} ORDER BY i.sortOrder,i.id`));
       const ids = items.map(row => Number(row.id));
@@ -265,7 +278,8 @@ export function createPmv2SimplifiedRouter(deps: Deps) {
         }
       }),
     updateItem: pmv2ManagementProcedure
-      .input(z.object({ planId: z.number().int().positive(), itemId: z.number().int().positive(), ...subtaskFields }).strict())
+      .input(z.object({ planId: z.number().int().positive(), itemId: z.number().int().positive(), ...subtaskFields,
+        recurrence: z.union([recurrence, legacyInterval]) }).strict())
       .mutation(async ({ ctx, input }) => {
         const actor = auth(ctx);
         enabled();

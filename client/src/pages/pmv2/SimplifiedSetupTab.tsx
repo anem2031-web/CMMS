@@ -132,7 +132,9 @@ export function SimplifiedSetupTab({ canDelete }: { canDelete: boolean }) {
         translate={async title => translate.mutateAsync({title})}
         updatePlan={async (planId, input) => { await updatePlan.mutateAsync({ planId, ...input }); await changed(planId); }}
         addSubtask={async (planId, input) => {
-          const result = await add.mutateAsync({ planId, ...input });
+          const { recurrence } = input;
+          if (recurrence.kind === "custom" && "interval" in recurrence) throw new Error("اختر مواعيد التكرار");
+          const result = await add.mutateAsync({ planId, ...input, recurrence });
           await changed(planId);
           return result;
         }}
