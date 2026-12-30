@@ -513,23 +513,26 @@ export default function Inventory() {
   const openDelete = (item: any) => { setSelectedItem(item); setDeleteOpen(true); };
 
   const isWarehouse = user?.role === "warehouse" || user?.role === "admin" || user?.role === "owner";
-  const canManageIssueUnit = Number(authenticatedUser?.isActive) === 1 && (
+  const canEditConversion = authenticatedUser?.role === "senior_management" && Number(authenticatedUser.isActive) === 1 &&
+    user?.role === "senior_management" && user.id === authenticatedUser.id;
+  const canMatchCatalog = Number(authenticatedUser?.isActive) === 1 && (
     authenticatedUser?.role === "warehouse" || isOwnerOrAdminRole(authenticatedUser?.role)
   );
 
+  const canManageIssueUnit = canEditConversion || canMatchCatalog;
   const renderIssueUnitActions = (item: InventoryIssueUnitItem) => {
     if (!canManageIssueUnit || Number(item.isFrozen) || item.issueUnitApprovedAt === undefined) return null;
     const issueUnit = item.issueUnit?.trim() || item.unit?.trim();
-    const canMatch = !!item.linkedItemId && item.catalogUnit !== undefined && !!issueUnit && item.catalogUnit?.trim() !== issueUnit;
-    if (item.issueUnitApprovedAt && !canMatch) return null;
+    const canMatch = canMatchCatalog && !!item.linkedItemId && item.catalogUnit !== undefined && !!issueUnit && item.catalogUnit?.trim() !== issueUnit;
+    if (!canEditConversion && !canMatch) return null;
     return (
       <div className="flex flex-wrap gap-1">
-        {item.issueUnitApprovedAt === null && (
+        {canEditConversion && (
           <Button type="button" variant="outline" size="sm" className="h-7" onClick={event => {
             event.stopPropagation();
             setIssueUnitAction({ item, mode: "approve" });
           }}>
-            اعتماد وحدة الصرف
+            {item.issueUnitApprovedAt ? `تعديل وحدة الصرف · ${issueUnit} × ${Number(item.conversionFactor ?? 1)}` : "اعتماد وحدة الصرف"}
           </Button>
         )}
         {canMatch && (
@@ -1062,7 +1065,7 @@ export default function Inventory() {
         </DialogContent>
       </Dialog>
 
-      {canManageIssueUnit && issueUnitAction && (
+      {issueUnitAction && (issueUnitAction.mode === "approve" ? canEditConversion : canMatchCatalog) && (
         <InventoryIssueUnitDialog
           key={`${issueUnitAction.item.id}:${issueUnitAction.mode}`}
           item={issueUnitAction.item}
@@ -1080,7 +1083,7 @@ export default function Inventory() {
             <div className="space-y-2"><Label>{t.common.description}</Label><Input value={editForm.description} onChange={e => setEditForm(f => ({ ...f, description: e.target.value }))} /></div>
             <div className="grid grid-cols-3 gap-3">
               <div className="space-y-2"><Label>{t.inventory.currentStock}</Label><Input type="number" min={0} step={0.001} value={editForm.quantity} onChange={e => setEditForm(f => ({ ...f, quantity: parseFloat(e.target.value) || 0 }))} /></div>
-              <div className="space-y-2"><Label>{t.inventory.unit}</Label><Input value={editForm.unit} readOnly={!!selectedItem?.issueUnitApprovedAt} onChange={e => setEditForm(f => ({ ...f, unit: e.target.value }))} /></div>
+              <div className="space-y-2"><Label>{t.inventory.unit}</Label><Input value={editForm.unit} readOnly /></div>
               <div className="space-y-2"><Label>{t.inventory.minStock}</Label><Input type="number" min={0} step={0.001} value={editForm.minQuantity} onChange={e => setEditForm(f => ({ ...f, minQuantity: parseFloat(e.target.value) || 0 }))} /></div>
             </div>
             <div className="space-y-2"><Label>{t.inventory.location}</Label><Input value={editForm.location} onChange={e => setEditForm(f => ({ ...f, location: e.target.value }))} /></div>
@@ -1089,8 +1092,8 @@ export default function Inventory() {
             <Button variant="outline" onClick={() => setEditOpen(false)}>{t.common.cancel}</Button>
             <Button onClick={() => {
               if (!editForm.itemName) { toast.error(t.inventory.itemName); return; }
-              const { unit, ...details } = editForm;
-              updateMut.mutate({ id: selectedItem.id, ...details, ...(selectedItem.issueUnitApprovedAt ? {} : { unit }) });
+              const { unit: _displayUnit, ...details } = editForm;
+              updateMut.mutate({ id: selectedItem.id, ...details });
             }} disabled={updateMut.isPending}>
               {updateMut.isPending ? t.common.saving : t.common.save}
             </Button>

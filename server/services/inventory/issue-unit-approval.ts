@@ -13,10 +13,11 @@ import { checkIssueUnitReturns } from "./issue-unit-returns";
 
 type UnitApprovalInput = { inventoryId: number; issueUnit: string; factor: number; futureOnly?: true };
 export type InventoryRow = Pick<typeof inventory.$inferSelect,
-  "id" | "unit" | "issueUnit" | "issueUnitApprovedAt" | "quantity" | "averageCost" |
+  "id" | "purchaseUnit" | "unit" | "issueUnit" | "issueUnitApprovedAt" | "quantity" | "averageCost" |
   "totalCostValue" | "minQuantity" | "conversionFactor" | "isFrozen" | "linkedItemId" | "warehouseId">;
 export type LotRow = {
   operationalReserved?: number | string;
+  purchaseUnit?: string | null;
   balanceId: number; lotId: number; lotCode: string | null; catalogItemId: number | null; quantity: string;
   originalQuantity: string; remainingQuantity: string; issueUnit: string | null;
   issueUnitCost: string; conversionFactor: string;
@@ -63,18 +64,19 @@ function correctionBlocker(row: InventoryRow, lots: LotRow[]): string | null {
   return null;
 }
 
-function convertIssueQuantity(quantity: number | string, factor: number): number {
+function convertIssueQuantity(quantity: number | string, factor: number, previous = 1): number {
+  const divisor = scaled(previous, 4);
   const quantityMillis = scaled(quantity, 3);
   const product = quantityMillis * scaled(factor, 4);
-  if (product < zero || product % fourDecimalScale !== zero || product / fourDecimalScale > BigInt(999_999_999_999)) {
+  if (product < zero || product % divisor !== zero || product / divisor > BigInt(999_999_999_999)) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "الكمية بعد التحويل خارج الدقة المدعومة (ثلاث منازل عشرية)" });
   }
-  return Number(product / fourDecimalScale) / 1000;
+  return Number(product / divisor) / 1000;
 }
 
-function convertCost(cost: string, factor: number, before: string | number, after: number): string {
+function convertCost(cost: string, factor: number, before: string | number, after: number, previous = 1): string {
   const oldCost = scaled(cost, 4);
-  const newCost = roundedDivision(oldCost * fourDecimalScale, scaled(factor, 4));
+  const newCost = roundedDivision(oldCost * scaled(previous, 4), scaled(factor, 4));
   const beforeCents = roundedDivision(oldCost * scaled(before, 3), quantityCostToCents);
   const afterCents = roundedDivision(newCost * scaled(after, 3), quantityCostToCents);
   if (oldCost < zero || newCost > BigInt(999_999_999_999) || beforeCents !== afterCents) {
@@ -94,7 +96,7 @@ function combinedFactor(existing: string, factor: number) {
 async function readInventory(tx: any, id: number, lock: boolean) {
   const lockSql = lock ? sql`FOR UPDATE` : sql``;
   const statement = sql`SELECT id,unit,issueUnit,issueUnitApprovedAt,quantity,averageCost,totalCostValue,minQuantity,
-    conversionFactor,isFrozen,linkedItemId,warehouseId FROM inventory WHERE id=${id}`;
+    purchaseUnit,conversionFactor,isFrozen,linkedItemId,warehouseId FROM inventory WHERE id=${id}`;
   if (lock) {
     const [identity] = await read<InventoryRow>(tx, statement);
     if (identity?.linkedItemId) await read(tx, sql`SELECT id FROM catalog_items WHERE id=${identity.linkedItemId} FOR UPDATE`);
@@ -135,26 +137,35 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
   const row = await readInventory(tx, input.inventoryId, lock);
   if (!row) throw new TRPCError({ code: "NOT_FOUND", message: "الصنف غير موجود في المخزون" });
   if (Number(row.isFrozen)) throw new TRPCError({ code: "BAD_REQUEST", message: "السجل التاريخي المجمّد لا يقبل تحويل الوحدة" });
-  if (row.issueUnitApprovedAt) throw new TRPCError({ code: "CONFLICT", message: "سبق اعتماد وحدة الصرف لهذا الصنف" });
+  const editing = !!row.issueUnitApprovedAt;
+  if (editing && input.futureOnly) throw new TRPCError({ code: "CONFLICT", message: "سبق اعتماد الوحدة. استخدم معاينة تعديل المعامل." });
 
   const fromUnit = (row.issueUnit || "").trim() || (row.unit || "").trim();
   const toUnit = await getActiveCatalogUnitCanonicalName(input.issueUnit, tx);
   if (!toUnit) throw new TRPCError({ code: "BAD_REQUEST", message: "اختر وحدة صرف فعّالة" });
   const sourceCanonical = await getActiveCatalogUnitCanonicalName(fromUnit, tx) || fromUnit;
-  if (sourceCanonical === toUnit && input.factor !== 1) {
+  // Revisions are absolute pack sizes. Never round the ratio (e.g. 1/12).
+  const previous = editing ? Number(row.conversionFactor) : 1;
+  const purchaseUnit = row.purchaseUnit?.trim() || fromUnit;
+  if (!(previous > 0) || (editing && !row.purchaseUnit?.trim() && previous !== 1)) {
+    throw new TRPCError({ code: "CONFLICT", message: "راجع وحدة الشراء ومعامل التحويل السابق قبل التعديل." });
+  }
+  const basis = editing ? await getActiveCatalogUnitCanonicalName(purchaseUnit, tx) || purchaseUnit : sourceCanonical;
+  if (basis === toUnit && input.factor !== 1) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "معامل التحويل لنفس الوحدة يجب أن يكون 1" });
   }
-  const changed = fromUnit !== toUnit || input.factor !== 1;
+  const changed = fromUnit !== toUnit || input.factor !== previous;
+  if (editing && !changed) throw new TRPCError({ code: "BAD_REQUEST", message: "الوحدة والمعامل مطابقان للاعتماد الحالي" });
   const futureOnly = input.futureOnly === true;
   if (futureOnly && input.factor !== 1) {
     throw new TRPCError({ code: "BAD_REQUEST", message: "الاعتماد من الآن لا يحوّل الكميات السابقة." });
   }
-  const after = { quantity: convertIssueQuantity(row.quantity, input.factor), unit: toUnit };
+  const after = { quantity: convertIssueQuantity(row.quantity, input.factor, previous), unit: toUnit };
   const before = { quantity: Number(row.quantity), unit: fromUnit };
   const blockers: string[] = [];
   const lockSql = lock ? sql`FOR UPDATE` : sql``;
   const balances = await read<LotRow>(tx, sql`SELECT b.id AS balanceId,b.lotId,b.quantity,b.operationalReserved,l.lotCode,l.catalogItemId,
-    l.originalQuantity,l.remainingQuantity,l.issueUnit,l.issueUnitCost,l.conversionFactor,
+    l.purchaseUnit,l.originalQuantity,l.remainingQuantity,l.issueUnit,l.issueUnitCost,l.conversionFactor,
     l.specificationStatus,l.specificationRejectedQuantity,l.specificationRejectedRemainingQuantity
     FROM inventory_lot_balances b LEFT JOIN inventory_lots l ON l.id=b.lotId
     WHERE b.inventoryId=${row.id} ORDER BY b.lotId,b.id ${lockSql}`);
@@ -185,6 +196,11 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
       WHERE lotId IN (${numberList(ids)}) AND inventoryId<>${row.id} LIMIT 1 ${lockSql}`));
     if (others.length) blockers.push("توجد دفعة مشتركة مع سجل مخزون آخر. راجعها قبل الاعتماد.");
   } else if (changed) {
+    if (editing && lots.some(lot => Number(lot.conversionFactor) !== previous ||
+        (lot.purchaseUnit?.trim() && lot.purchaseUnit.trim() !== purchaseUnit) ||
+        (lot.catalogItemId != null && row.linkedItemId != null && lot.catalogItemId !== row.linkedItemId))) {
+      blockers.push("تختلف وحدة الشراء أو معامل التحويل أو هوية الصنف بين الدفعات. راجعها قبل التعديل.");
+    }
     if (lots.some(partiallyRejected)) {
       blockers.push("لا يمكن تحويل وحدة دفعة سبق رفض جزء منها في مطابقة المواصفات؛ يجب حفظ كمية الرفض بوحدتها الأصلية.");
     }
@@ -205,7 +221,7 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
       return !!unit && unit !== fromUnit && lotUnits.get(unit) !== sourceCanonical;
     });
     // Never relabel a mix of units or infer the basis of an unlabelled lot.
-    correctUnitOnly = !!mixed && !!fromUnit && input.factor === 1 && lots.length > 0 &&
+    correctUnitOnly = !editing && !!mixed && !!fromUnit && input.factor === 1 && lots.length > 0 &&
       lots.every(lot => lot.issueUnit?.trim() === toUnit);
     if (correctUnitOnly) {
       const blocker = correctionBlocker(row, lots);
@@ -217,7 +233,7 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
       const otherBalances = await readScopeChunks(lotIds, ids => read(tx, sql`SELECT id FROM inventory_lot_balances
         WHERE lotId IN (${numberList(ids)}) AND inventoryId<>${row.id} LIMIT 1 ${lockSql}`));
       if (otherBalances.length) {
-        if (input.factor !== 1 || blockers.length) {
+        if (editing || input.factor !== 1 || blockers.length) {
           blockers.push("أحد اللوتات مرتبط بسجل مخزون آخر. يلزم تطابق الأرصدة ومعامل 1 لتصحيح الوحدة معًا.");
         } else {
           const scope = await loadSharedUnits(tx, row, fromUnit, toUnit, lock);
@@ -235,6 +251,7 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
         shared?.balances ?? lots.map(lot => ({ ...lot, inventoryId: row.id })), input.factor, lock);
       blockers.push(...checked.blockers);
       history = checked.history;
+      if (editing && history.length) blockers.push("توجد مرتجعات مرتبطة بالدفعات. راجعها قبل تعديل الاعتماد.");
       if (history.length && !shared && !correctUnitOnly) {
         const reason = correctionBlocker(row, lots);
         if (reason) blockers.push(reason);
@@ -262,21 +279,25 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
   const requestPlan = changed && !futureOnly ? await planIssueUnitRequests(tx, {
     inventoryId: source.id, catalogItemId: row.linkedItemId, warehouseId: source.warehouseId,
     sharedInventoryIds: shared?.members.map(m => m.id),
-    fromUnit, toUnit, factor: input.factor,
+    fromUnit, toUnit, factor: editing ? 1 : input.factor,
+    ...(editing && { checkOpenRequests: true }),
   }, { lock }) : null;
   if (requestPlan) blockers.push(...requestPlan.blockers);
+  if (editing && requestPlan?.affected.length) {
+    blockers.push("يوجد طلب مفتوح مرتبط بالصنف. أكمل معالجته قبل تعديل الوحدة أو المعامل.");
+  }
 
   const stock = changed && !futureOnly && !shared && !correctUnitOnly && !history.length && blockers.length === 0 ? {
-    averageCost: convertCost(row.averageCost, input.factor, row.quantity, after.quantity),
-    minQuantity: row.minQuantity == null ? null : convertIssueQuantity(row.minQuantity, input.factor),
-    conversionFactor: combinedFactor(row.conversionFactor, input.factor),
+    averageCost: convertCost(row.averageCost, input.factor, row.quantity, after.quantity, previous),
+    minQuantity: row.minQuantity == null ? null : convertIssueQuantity(row.minQuantity, input.factor, previous),
+    conversionFactor: editing ? input.factor.toFixed(4) : combinedFactor(row.conversionFactor, input.factor),
     lots: lots.map(lot => {
-      const remainingQuantity = convertIssueQuantity(lot.remainingQuantity, input.factor);
-      const issueUnitCost = convertCost(lot.issueUnitCost, input.factor, lot.remainingQuantity, remainingQuantity);
+      const remainingQuantity = convertIssueQuantity(lot.remainingQuantity, input.factor, previous);
+      const issueUnitCost = convertCost(lot.issueUnitCost, input.factor, lot.remainingQuantity, remainingQuantity, previous);
       return { ...lot, remainingQuantity, issueUnitCost,
-        quantity: convertIssueQuantity(lot.quantity, input.factor),
-        originalQuantity: convertIssueQuantity(lot.originalQuantity, input.factor),
-        conversionFactor: combinedFactor(lot.conversionFactor, input.factor) };
+        quantity: convertIssueQuantity(lot.quantity, input.factor, previous),
+        originalQuantity: convertIssueQuantity(lot.originalQuantity, input.factor, previous),
+        conversionFactor: editing ? input.factor.toFixed(4) : combinedFactor(lot.conversionFactor, input.factor) };
     }),
   } : null;
   const requestState = requestPlan?.changes.map(({ effect, oldValues }) => ({ effect, oldValues }));
@@ -287,7 +308,7 @@ async function makePlan(tx: any, input: UnitApprovalInput, lock: boolean) {
 }
 
 function previewResult(plan: Awaited<ReturnType<typeof makePlan>>) {
-  return { before: plan.before, after: plan.after, requests: plan.requestPlan?.affected || [],
+  return { before: plan.before, after: plan.after, requests: plan.row.issueUnitApprovedAt ? [] : plan.requestPlan?.affected || [],
     ...(plan.futureOnly ? { futureOnly: true as const, previousLots: plan.lotIds.length } : {}),
     ...(plan.preservedReturns.length ? { preservedReturns: plan.preservedReturns } : {}),
     ...(plan.shared ? { linkedStock: plan.shared.members.map(m => ({
@@ -398,12 +419,13 @@ export async function approveIssueUnitConversion(tx: any, input: UnitApprovalInp
         .where(eq(inventoryLotBalances.id, lot.balanceId));
     }
   }
-  if (plan.requestPlan) await applyIssueUnitRequests(tx, plan.requestPlan);
+  if (!row.issueUnitApprovedAt && plan.requestPlan) await applyIssueUnitRequests(tx, plan.requestPlan);
   await tx.update(inventory).set({ unit: after.unit, issueUnit: after.unit, issueUnitApprovedAt: sql`CURRENT_TIMESTAMP(3)`,
+    ...(stock && !row.purchaseUnit?.trim() && { purchaseUnit: before.unit }),
     ...(stock && { quantity: after.quantity, averageCost: stock.averageCost, minQuantity: stock.minQuantity,
       conversionFactor: stock.conversionFactor }) }).where(eq(inventory.id, row.id));
   await tx.insert(auditLogs).values({ userId: actorId, action: "approve_inventory_issue_unit", entityType: "inventory", entityId: row.id,
-    oldValues: { ...before, averageCost: row.averageCost, totalCostValue: row.totalCostValue },
+    oldValues: { ...before, factor: Number(row.conversionFactor), purchaseUnit: row.purchaseUnit, averageCost: row.averageCost, totalCostValue: row.totalCostValue },
     newValues: { ...after, ...(plan.futureOnly ? { futureOnly: true } : { factor: input.factor }), averageCost: stock?.averageCost ?? row.averageCost,
       totalCostValue: row.totalCostValue, lastMovementId: lastMovement?.id ?? 0,
       ...(plan.preservedReturns.length ? { preservedReturns: plan.preservedReturns } : {}),

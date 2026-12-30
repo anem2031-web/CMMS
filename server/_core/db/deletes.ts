@@ -139,10 +139,11 @@ export async function getSiteById(id: number) {
   return result.length > 0 ? result[0] : null;
 }
 
-export async function getInventoryItemById(id: number, tx?: any) {
+export async function getInventoryItemById(id: number, tx?: any, lock = false) {
   const db = tx || await getDb();
   if (!db) return null;
-  const result = await db.select().from(inventory).where(eq(inventory.id, id)).limit(1);
+  const query = db.select().from(inventory).where(eq(inventory.id, id)).limit(1);
+  const result = await (lock ? query.for("update") : query);
   return result.length > 0 ? result[0] : null;
 }
 

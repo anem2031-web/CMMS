@@ -2,7 +2,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { warehouseProcedure } from "../_shared/procedures";
 import { getPurchaseReceiptContext } from "../../services/inventory/purchaseReceiptEligibility";
-import { lastReceiptFactors, purchaseCatalogUnits } from "../../services/inventory/purchaseReceiptUnits";
+import { lastReceiptFactors, purchaseCatalogUnits, purchaseStockSettings } from "../../services/inventory/purchaseReceiptUnits";
 
 // Dependency injection keeps the actual auth/input boundary executable in tests
 // without opening a production database connection.
@@ -13,6 +13,7 @@ export function createPurchaseReceiptContextProcedure(getDatabase: () => Promise
       invoiceNumber: z.string().max(100).optional(),
       purchaseOrderIds: z.array(z.number().int().positive()).min(1).max(500).optional(),
       includeCatalogUnits: z.boolean().optional(),
+      includeStockSettings: z.boolean().optional(),
       // Present only on review. PO-linked IDs are derived from the current eligible rows.
       reviewAdditionalCatalogIds: z.array(z.number().int().positive()).max(500).optional(),
     }))
@@ -22,6 +23,13 @@ export function createPurchaseReceiptContextProcedure(getDatabase: () => Promise
       const context = await getPurchaseReceiptContext(database, input.purchaseOrderId, input.invoiceNumber, input.purchaseOrderIds);
       if (!input.includeCatalogUnits && !input.reviewAdditionalCatalogIds) return context;
       const ids = context.items.map((i: any) => Number(i.catalogItemId)).filter((id: number) => id > 0);
+      if (input.includeStockSettings) {
+        const extra = context.items.length && input.reviewAdditionalCatalogIds?.length
+          ? await purchaseCatalogUnits(database, input.reviewAdditionalCatalogIds, true) : [];
+        const allIds = [...ids, ...extra.map(row => row.id)];
+        return { ...context, catalogUnits: await purchaseCatalogUnits(database, ids),
+          stockSettings: await purchaseStockSettings(database, allIds) };
+      }
       if (input.reviewAdditionalCatalogIds) {
         if (!context.items.length || !lotsEnabled()) return { ...context, receiptFactors: [] };
         // As at receipt, additional catalog links (e.g. OCR) must be active.

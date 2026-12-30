@@ -4,6 +4,7 @@ import { readScopeChunks } from "../../_core/authz/read-batch";
 export type IssueUnitRequestInput = {
   inventoryId: number;
   // Only supplied by the server after validating the complete shared lot group.
+  checkOpenRequests?: boolean;
   sharedInventoryIds?: readonly number[];
   catalogItemId: number | null;
   warehouseId: number | null;
@@ -119,7 +120,7 @@ export async function planIssueUnitRequests(
   if (input.sharedInventoryIds && (factor !== 1 || !catalogItemId || !members.has(inventoryId) || members.size < 2))
     throw new Error("تعذّر تحديد نطاق اعتماد الوحدة المشتركة");
   const plan: IssueUnitRequestPlan = { affected: [], changes: [], blockers: [] };
-  if (!fromUnit || (fromUnit === toUnit && factor === 1)) return plan;
+  if (!fromUnit || (!input.checkOpenRequests && fromUnit === toUnit && factor === 1)) return plan;
   const locking = lock ? sql` FOR UPDATE` : sql``;
   const record = (kind: IssueUnitRequestEffect["kind"], id: number, reference: string, beforeQuantity: number,
     afterQuantity: number, queries: SQL[], oldValues: unknown, preservePurchaseUnit = false) => {

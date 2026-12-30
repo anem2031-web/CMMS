@@ -278,10 +278,10 @@ const buttonWithText = (label: string) => state.buttons.find(button => button.ch
 const issueUnitAction = () => buttonWithText("اعتماد وحدة الصرف");
 const confirmIssueUnit = () => buttonWithText("تأكيد اعتماد وحدة الصرف");
 
-it.each([["warehouse", 1, true], ["admin", 1, true], ["owner", 1, true], ["observer", 1, false], ["warehouse", 0, false]])(
-  "offers unit approval only to the active authenticated warehouse role %s with status %i",
+it.each([["senior_management", 1, true], ["senior_management", 0, false], ["warehouse", 1, false], ["admin", 1, false], ["owner", 1, false], ["observer", 1, false], ["warehouse", 0, false]])(
+  "offers unit approval only to the active authenticated senior management role %s with status %i",
   (role, isActive, allowed) => {
-    state.role = "owner"; // Includes an observer's projected owner view.
+    state.role = role === "observer" ? "senior_management" : role;
     state.authenticatedRole = role;
     state.isActive = isActive;
     state.issueUnitApprovedAt = null;
@@ -291,6 +291,7 @@ it.each([["warehouse", 1, true], ["admin", 1, true], ["owner", 1, true], ["obser
 );
 
 it("requires a fresh, unblocked preview before one explicit approval", async () => {
+  state.role = "senior_management";
   state.issueUnitApprovedAt = null;
   const stockPreview = {
     before: { quantity: 10, unit: "حبة" },
@@ -338,6 +339,7 @@ it("requires a fresh, unblocked preview before one explicit approval", async () 
 });
 
 it("offers future-only approval on a zero book record and invalidates the preview on switching modes", async () => {
+  state.role = "senior_management";
   render();
   state.selects[0].onValueChange("1");
   render();
@@ -367,6 +369,7 @@ it("offers future-only approval on a zero book record and invalidates the previe
 });
 
 it("shows all linked stock, blocks unsafe previews and submits only the server-bound confirmation", async () => {
+  state.role = "senior_management";
   state.issueUnitApprovedAt = null;
   const shared = {
     before: { quantity: 10, unit: "حبة" }, after: { quantity: 10, unit: "صندوق" },
@@ -427,10 +430,23 @@ it("requires separate confirmation before matching the linked catalog unit", asy
 });
 
 it("exposes the unit action on an active book record within the warehouse screen", () => {
+  state.role = "senior_management";
   render();
   state.selects[0].onValueChange("1");
   render();
   const record = { id: 9, itemName: "سجل مخزون", quantity: 4, issueUnitApprovedAt: null };
   expect(renderToStaticMarkup(<>{state.book.renderIssueUnitActions(record)}</>)).toContain("اعتماد وحدة الصرف");
   expect(state.book.renderIssueUnitActions({ ...record, isFrozen: 1 })).toBeNull();
+});
+
+it("offers a second approval for senior management with the current pack size on the book", () => {
+  state.role = "senior_management";
+  render();
+  state.selects[0].onValueChange("1");
+  render();
+  const record = { id: 9, itemName: "سجل مخزون", quantity: 96, issueUnitApprovedAt: "2026-12-30",
+    issueUnit: "قطعة", purchaseUnit: "كرتون", conversionFactor: "12.0000" };
+  const html = renderToStaticMarkup(<>{state.book.renderIssueUnitActions(record)}</>);
+  expect(html).toContain("تعديل وحدة الصرف");
+  expect(html).toContain("قطعة × 12");
 });

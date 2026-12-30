@@ -137,7 +137,7 @@ export async function readInventoryBookPages(
   const limit = Math.min(50, Math.max(1, input.limit || 25));
   const records = await rows(
     db,
-    sql`SELECT i.id,i.itemName,COALESCE(NULLIF(TRIM(i.issueUnit),''),i.unit) AS unit,i.issueUnit,i.issueUnitApprovedAt,i.unit AS storedUnit,i.quantity,i.isFrozen,i.warehouseId,i.createdAt
+    sql`SELECT i.id,i.itemName,COALESCE(NULLIF(TRIM(i.issueUnit),''),i.unit) AS unit,i.issueUnit,i.issueUnitApprovedAt,i.purchaseUnit,i.conversionFactor,i.unit AS storedUnit,i.quantity,i.isFrozen,i.warehouseId,i.createdAt
     FROM inventory i WHERE i.linkedItemId=${input.catalogItemId} AND ${warehouseScope(input.warehouseId)}
     AND i.id>${input.afterId || 0} ORDER BY i.id LIMIT ${limit + 1}`
   );

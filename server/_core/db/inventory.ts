@@ -70,7 +70,7 @@ export async function getInventoryMatchesByCatalogItemAndWarehouse(
   warehouseId: number,
   tx?: any,
   issueUnit?: string,
-  options?: { enforceApprovedIssueUnit?: boolean },
+  options?: { enforceApprovedIssueUnit?: boolean; useWarehouseSetting?: boolean },
 ) {
   const db = tx || await getDb();
   if (!db) return [];
@@ -93,9 +93,9 @@ export async function getInventoryMatchesByCatalogItemAndWarehouse(
     const [approved] = await tx.select({
       ...identity, quantity: inventory.quantity, issueUnit: inventory.issueUnit, unit: inventory.unit, matchesUnit,
     }).from(inventory).where(and(active, isNotNull(inventory.issueUnitApprovedAt)))
-      .orderBy(desc(matchesUnit), desc(positive), asc(inventory.id)).limit(1).for("update");
+      .orderBy(...(options.useWarehouseSetting ? [] : [desc(matchesUnit)]), desc(positive), asc(inventory.id)).limit(1).for("update");
 
-    if (approved && !Number(approved.matchesUnit)) {
+    if (approved && !options.useWarehouseSetting && !Number(approved.matchesUnit)) {
       throw new TRPCError({ code: "CONFLICT", message: `وحدة الصرف المعتمدة لهذا الصنف في المستودع هي «${approved.issueUnit || approved.unit}». اختر هذه الوحدة وأدخل معامل الدفعة.` });
     }
 

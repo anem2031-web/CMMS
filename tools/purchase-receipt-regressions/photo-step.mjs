@@ -12,7 +12,7 @@ const mocks = {
   "@/lib/printReceiptDocument": "export const printReceiptDocument=()=>{}",
   "@/lib/mediaUrl": "export const mediaUrl=()=>''",
   "@/lib/trpc": `
-    const po = { id:1, poNumber:'PR-A', receiptFactors:[], items:[
+    const po = { id:1, poNumber:'PR-A', stockSettings:[{catalogItemId:1,purchaseUnit:"قطعة",issueUnit:"حبة",conversionFactor:2}], items:[
       {id:1,catalogItemId:1,itemName:'صنف',quantity:1950,unit:'قطعة',actualUnitCost:'2.17'}
     ] };
     const none = {useQuery:()=>({data:[]})}, mutation = {useMutation:()=>({})};
@@ -25,7 +25,7 @@ const mocks = {
         receiveFromPurchaseV2:{useMutation:()=>({mutate:data=>window.submitted=data})}
       },
       warehouseReceipts:{incrementPrint:mutation},
-      catalog:{units:{list:{useQuery:()=>({data:[{nameAr:'قطعة'}]})}},
+      catalog:{units:{list:{useQuery:()=>({data:[{nameAr:'قطعة'},{nameAr:'حبة'}]})}},
         items:{list:none},suppliers:{match:none},itemSuppliers:{matchInvoiceItems:mutation}}
     };
   `,
@@ -104,6 +104,8 @@ try {
   });
   await click("مراجعة الأصناف");
   await wait("أصناف الفاتورة (1)");
+  await wait("3900 حبة");
+  assert.equal(await page.$('[aria-label="وحدة الصرف"], [aria-label="معامل التحويل"]'),null);
   await click("رجوع");
   await wait("بيانات الفاتورة");
   assert.doesNotMatch(await text(),/UPLOAD|الصور|رجوع/);
@@ -114,6 +116,8 @@ try {
   await page.waitForFunction(()=>window.submitted);
   const data = await page.evaluate(()=>window.submitted);
   assert.equal(data.items.length,1);
+  assert.equal(data.items[0].issueUnit,"حبة");
+  assert.equal(data.items[0].conversionFactor,2);
   assert.equal(data.invoiceNumber,"2264");
   assert.equal(data.invoiceDiscount,0.2);
   assert.equal(data.subtotal,4231.3);

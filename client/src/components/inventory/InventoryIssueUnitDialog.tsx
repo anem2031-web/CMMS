@@ -26,6 +26,8 @@ export type InventoryIssueUnitItem = {
   quantity: number | string;
   unit?: string | null;
   issueUnit?: string | null;
+  purchaseUnit?: string | null;
+  conversionFactor?: string | number | null;
   issueUnitApprovedAt?: string | Date | null;
   linkedItemId?: number | null;
   catalogUnit?: string | null;
@@ -68,8 +70,10 @@ export function InventoryIssueUnitDialog({
   onClose: () => void;
 }) {
   const utils = trpc.useUtils();
-  const [issueUnit, setIssueUnit] = useState("");
-  const [factorText, setFactorText] = useState("");
+  const editing = !!item.issueUnitApprovedAt;
+  const basis = (editing && item.purchaseUnit?.trim()) || item.issueUnit?.trim() || item.unit?.trim();
+  const [issueUnit, setIssueUnit] = useState(editing ? item.issueUnit?.trim() || item.unit?.trim() || "" : "");
+  const [factorText, setFactorText] = useState(editing ? String(Number(item.conversionFactor ?? 1)) : "");
   const [futureOnly, setFutureOnly] = useState(false);
   const [preview, setPreview] = useState<{
     input: IssueUnitInput;
@@ -170,7 +174,7 @@ export function InventoryIssueUnitDialog({
       >
         <DialogHeader className="sm:text-right">
           <DialogTitle>
-            {mode === "approve" ? "اعتماد وحدة الصرف" : "تحديث وحدة الكتالوج"}
+            {mode === "approve" ? (editing ? "تعديل وحدة الصرف ومعامل التحويل" : "اعتماد وحدة الصرف") : "تحديث وحدة الكتالوج"}
           </DialogTitle>
           <DialogDescription>{item.itemName}</DialogDescription>
         </DialogHeader>
@@ -186,7 +190,7 @@ export function InventoryIssueUnitDialog({
               الرصيد الحالي{" "}
               <strong>{formatQuantity(item.quantity, currentUnit)}</strong>
             </p>
-            {Number(item.quantity) === 0 && (
+            {!editing && Number(item.quantity) === 0 && (
               <label className="flex items-start gap-2 rounded-md border p-3 text-sm">
                 <Input
                   id="inventory-issue-future"
@@ -215,6 +219,7 @@ export function InventoryIssueUnitDialog({
                   value={issueUnit}
                   onValueChange={value => {
                     setIssueUnit(value);
+                    if (editing) setFactorText(value === basis ? "1" : "");
                     resetPreview();
                   }}
                   disabled={isPending || units.isLoading}
@@ -237,7 +242,8 @@ export function InventoryIssueUnitDialog({
                   id="inventory-issue-factor"
                   type="number"
                   min="0"
-                  step="any"
+                  step="0.0001"
+                  readOnly={editing && issueUnit === basis}
                   value={factorText}
                   disabled={isPending}
                   onChange={event => {
@@ -248,8 +254,8 @@ export function InventoryIssueUnitDialog({
               </div>}
             </div>
             {!futureOnly && <p className="text-sm text-muted-foreground">
-              أدخل عدد وحدات الصرف في كل {currentUnit || "وحدة حالية"}. استخدم 1
-              إذا بقيت الوحدة نفسها أو كنت تصحح المسمى دون تغيير الكمية.
+              أدخل عدد وحدات الصرف في كل {basis || "وحدة حالية"}.
+              {editing ? " يُحسب الرصيد من معامل الشراء السابق إلى الجديد مع الحفاظ على قيمته." : " استخدم 1 لتصحيح المسمى فقط."}
             </p>}
             {units.error && (
               <p role="alert" className="text-sm text-destructive">
@@ -280,7 +286,7 @@ export function InventoryIssueUnitDialog({
                   <p role="status" className="rounded-md bg-muted p-2">
                     ستُعتمد وحدة «{preview.result.after.unit}» من وقت التأكيد بتوقيت الرياض.
                     عدد الدفعات السابقة التي ستبقى كما هي {preview.result.previousLots}.
-                    راجع أي طلب مفتوح بوحدة مختلفة قبل الصرف، وحدد معامل كل دفعة جديدة عند الاستلام.
+                    راجع أي طلب مفتوح بوحدة مختلفة قبل الصرف، وراجع معامل التحويل قبل التوريد التالي.
                   </p>
                 )}
                 {preview.result.linkedStock && (

@@ -6,7 +6,7 @@ import { router, inventoryReadProcedure, warehouseProcedure } from "../_shared/p
 import * as db from "../../_core/db";
 import { syncPathBTicketFromPurchaseOrder } from "../purchase/ticket-purchase-workflow";
 import { isInventoryLotsEnabled, resolveInventoryLotForIssue } from "../../_core/inventory-lots";
-import { catalogSuppliers, inventory, inventoryLotBalances, inventoryLots, warehouseReceipts } from "../../../drizzle/schema";
+import { users, catalogSuppliers, inventory, inventoryLotBalances, inventoryLots, warehouseReceipts } from "../../../drizzle/schema";
 import { and, desc, eq, gt, or, sql } from "drizzle-orm";
 import { issueCostAllocationsSchema } from "./issue-cost-allocation.schema";
 import { isItTeamRole, MAINTENANCE_RESPONSIBLE_DEPARTMENT } from "@shared/roles";
@@ -25,7 +25,16 @@ const issueUnitConversionInput = z.object({
       "معامل التحويل يدعم أربع منازل عشرية"),
 }).strict();
 
-const issueUnitProcedure = warehouseProcedure.use(({ ctx, next }) => {
+const issueUnitProcedure = inventoryReadProcedure.use(({ ctx, next }) => {
+  const actor = ctx.authenticatedUser ?? ctx.user;
+  if (actor.role !== "senior_management" || ctx.user.role !== actor.role ||
+      actor.id !== ctx.user.id || Number(actor.isActive) !== 1 || Number(ctx.user.isActive) !== 1) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "اعتماد وحدة الصرف ومعامل التحويل متاح للإدارة العليا فقط" });
+  }
+  return next({ ctx: { issueUnitActorId: actor.id } });
+});
+
+const catalogMatchProcedure = warehouseProcedure.use(({ ctx, next }) => {
   const actor = ctx.authenticatedUser ?? ctx.user;
   if (Number(actor.isActive) !== 1 || !["warehouse", "admin", "owner"].includes(actor.role)) {
     throw new TRPCError({ code: "FORBIDDEN", message: "هذا الإجراء متاح للمستودع فقط" });
@@ -43,8 +52,14 @@ export const inventoryRouter = router({
   }),
   approveIssueUnitConversion: issueUnitProcedure.input(issueUnitConversionInput.extend({
     confirmationToken: z.string().regex(/^[a-f0-9]{64}$/), confirmShared: z.literal(true).optional(),
-  })).mutation(({ input, ctx }) => db.withTransaction(tx => approveIssueUnitConversion(tx, input, ctx.issueUnitActorId))),
-  matchCatalogIssueUnit: issueUnitProcedure.input(z.object({
+  })).mutation(({ input, ctx }) => db.withTransaction(async tx => {
+    const [activeManager] = await tx.select({ id: users.id }).from(users)
+      .where(and(eq(users.id, ctx.issueUnitActorId), eq(users.role, "senior_management"), eq(users.isActive, 1)))
+      .limit(1).for("update");
+    if (!activeManager) throw new TRPCError({ code: "FORBIDDEN", message: "لم تعد صلاحية اعتماد وحدة الصرف متاحة" });
+    return approveIssueUnitConversion(tx, input, ctx.issueUnitActorId);
+  })),
+  matchCatalogIssueUnit: catalogMatchProcedure.input(z.object({
     inventoryId: z.number().int().positive(),
     expectedCatalogUnit: z.string().max(50).nullable(),
   }).strict()).mutation(({ input, ctx }) => db.withTransaction(tx => matchCatalogIssueUnit(tx, input, ctx.issueUnitActorId))),
@@ -168,7 +183,10 @@ export const inventoryRouter = router({
     const item = await db.getInventoryItemById(input.id);
     if (!item) throw new TRPCError({ code: "NOT_FOUND", message: "الصنف غير موجود" });
     const { id, ...updateData } = input;
-    if (updateData.unit === item.unit) delete updateData.unit;
+    if (updateData.unit !== undefined && updateData.unit !== item.unit) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "تغيير وحدة الصرف متاح من إجراء اعتماد الوحدة للإدارة العليا فقط" });
+    }
+    delete updateData.unit;
     const oldValues = { itemName: item.itemName, description: item.description, unit: item.unit, minQuantity: item.minQuantity, location: item.location };
     await db.updateInventoryItem(id, updateData);
     await db.createAuditLog({ userId: ctx.user.id, action: "update_inventory", entityType: "inventory", entityId: id, oldValues, newValues: updateData });

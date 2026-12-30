@@ -8,7 +8,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { catalogAuditLogs, catalogItems, catalogUnits, catalogSupplierAliases, catalogSupplierItemAliases, catalogSupplierCandidates, warehouseReceipts, warehouses } from "../../../drizzle/schema";
-import { INVALID_CONVERSION_MESSAGE, receiptInOrderUnits } from "../../../shared/receipt-conversion";
+import { INVALID_CONVERSION_MESSAGE, purchaseStockConversion, receiptInOrderUnits } from "../../../shared/receipt-conversion";
 import { receiptVatActive, normalizeSupplierVat, purchaseHeaderError, purchaseReceiptReview, validSupplierVat } from "../../../shared/purchase-receipt-totals";
 import { reviewNewUntaxedSupplier, reviewPurchaseSupplier } from "../../services/inventory/purchaseReceiptSupplier";
 import { getActiveCatalogUnitCanonicalName } from "../../_core/catalog-unit-governance";
@@ -696,7 +696,9 @@ export const receiptsV2Router = router({
 
         for (let index = 0; index < input.items.length; index++) {
           const item = input.items[index];
-          const lineNet = input.invoiceDiscount ? review.netAmounts[index] : undefined;
+          // A converted unit price can be rounded. Use the invoice line's actual
+          // net value for the movement rather than multiplying the rounded price.
+          const lineNet = input.invoiceDiscount || item.conversionFactor !== 1 ? review.netAmounts[index] : undefined;
           const orderedItem = poItemsAll.find((candidate: any) => Number(candidate.id) === Number(item.purchaseOrderItemId));
           // Receipt header retains the entry PO for compatibility; each receipt
           // line, lot and movement keeps its actual source PO/item identity.
@@ -1180,6 +1182,8 @@ async function processReceiptItem(params: {
   const { item, receiptId, poNumber, receiptNumber, performedById, tx } = params;
   const sourceLabel = poNumber ? `طلب شراء ${poNumber}` : "استلام مستقل (بلا طلب شراء)";
   const receiptWarehouseId = await resolveReceiptWarehouseId(item, tx);
+  const purchase = params.purchaseOrderId != null;
+  const purchaseUnit = purchase ? (await getActiveCatalogUnitCanonicalName(item.purchaseUnit, tx)) || item.purchaseUnit.trim() : item.purchaseUnit;
   const [issueUnitRecord] = await tx.select({ id: catalogUnits.id }).from(catalogUnits)
     .where(and(eq(catalogUnits.nameAr, item.issueUnit), eq(catalogUnits.isActive, 1))).limit(1);
   if (!issueUnitRecord) throw new TRPCError({ code: "BAD_REQUEST", message: "اختر وحدة صرف فعالة من قائمة الوحدات" });
@@ -1195,8 +1199,8 @@ async function processReceiptItem(params: {
       Number(item.linkedItemId),
       receiptWarehouseId,
       tx,
-      isInventoryLotsEnabled() ? item.issueUnit : undefined,
-      { enforceApprovedIssueUnit: true },
+      purchase ? purchaseUnit : isInventoryLotsEnabled() ? item.issueUnit : undefined,
+      { enforceApprovedIssueUnit: true, ...(purchase && { useWarehouseSetting: true }) },
     );
 
     if (matches.length > 1) {
@@ -1209,6 +1213,36 @@ async function processReceiptItem(params: {
     if (matches[0]) {
       inventoryId = Number(matches[0].id);
     }
+  }
+
+  // Read the current row under a lock, even if the receipt was previewed before
+  // management changed its unit. The client's values are only a stale-preview check.
+  const existing = inventoryId ? await db.getInventoryItemById(inventoryId, tx, true) : null;
+  if (inventoryId && !existing) throw new TRPCError({ code: "NOT_FOUND", message: "سجل المخزون غير موجود" });
+  if (purchase) {
+    if (existing && !existing.issueUnitApprovedAt) {
+      throw new TRPCError({ code: "CONFLICT", message: "يلزم اعتماد وحدة الصرف للسجل السابق من شاشة المستودع قبل التوريد." });
+    }
+    if (!existing && item.linkedItemId) {
+      const [master] = await tx.select({ unit: catalogItems.unit }).from(catalogItems)
+        .where(eq(catalogItems.id, item.linkedItemId)).limit(1).for("update");
+      const base = (await getActiveCatalogUnitCanonicalName(master?.unit, tx)) || master?.unit?.trim();
+      if (!master || (base && base !== purchaseUnit)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "وحدة الاستلام لا تطابق وحدة الكتالوج. راجع وحدة الشراء قبل الاستلام الأول." });
+      }
+    }
+    const stored = existing?.issueUnit?.trim() || existing?.unit?.trim() || "";
+    const setting = existing ? {
+      issueUnit: (await getActiveCatalogUnitCanonicalName(stored, tx)) || stored,
+      purchaseUnit: (await getActiveCatalogUnitCanonicalName(existing.purchaseUnit, tx)) || existing.purchaseUnit,
+      conversionFactor: existing.conversionFactor,
+    } : undefined;
+    const expected = purchaseStockConversion(purchaseUnit, setting);
+    if (!expected || expected.issueUnit !== item.issueUnit || expected.conversionFactor !== item.conversionFactor) {
+      throw new TRPCError({ code: "BAD_REQUEST", message: "لا تتطابق بيانات التحويل مع اعتماد المستودع. حدّث الفاتورة وراجع وحدة الشراء." });
+    }
+    item.issueUnit = expected.issueUnit;
+    item.conversionFactor = expected.conversionFactor;
   }
 
   let isNew = false;
@@ -1224,10 +1258,7 @@ async function processReceiptItem(params: {
   let newAverageCost = issueUnitCost;
   let transactionReason = `استلام أول - ${sourceLabel} - فاتورة ${receiptNumber}`;
 
-  if (inventoryId) {
-    await tx.execute(sql`SELECT id FROM inventory WHERE id = ${inventoryId} FOR UPDATE`);
-    const existing = await db.getInventoryItemById(inventoryId, tx);
-    if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: `الصنف ${inventoryId} غير موجود` });
+  if (inventoryId && existing) {
     if (Number(existing.isFrozen) === 1) throw new TRPCError({ code: "CONFLICT", message: "سجل المخزون المحدد مجمّد" });
     if (existing.linkedItemId && item.linkedItemId && Number(existing.linkedItemId) !== Number(item.linkedItemId)) {
       throw new TRPCError({ code: "CONFLICT", message: "سجل المخزون المحدد مرتبط بصنف آخر في الكتالوج" });
@@ -1277,7 +1308,7 @@ async function processReceiptItem(params: {
       itemType:             item.itemType,
       quantity:             0,
       unit:                 item.issueUnit || item.purchaseUnit,
-      purchaseUnit:         item.purchaseUnit,
+      purchaseUnit,
       issueUnit:            item.issueUnit,
       issueUnitApprovedAt:  new Date().toISOString().slice(0, 23).replace("T", " "),
       conversionFactor:     item.conversionFactor.toString(),

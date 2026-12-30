@@ -80,3 +80,14 @@ describe("reuse of a warehouse inventory record when receiving an invoice", () =
       .resolves.toEqual([]);
   });
 });
+
+it("selects the active approved row for purchase even when receipt and issue units differ", async () => {
+  const {tx, selects} = receiptInventoryFixture({
+    approved: [{ ...identity, quantity:8, issueUnit:"قطعة", unit:"قطعة", matchesUnit:0 }],
+  });
+  const rows = await getInventoryMatchesByCatalogItemAndWarehouse(18, 5, tx, "كرتون",
+    { enforceApprovedIssueUnit:true, useWarehouseSetting:true });
+  expect(rows).toEqual([identity]);
+  expect(selects).toHaveLength(1);
+  expect(selects[0].lock).toBe("update");
+});

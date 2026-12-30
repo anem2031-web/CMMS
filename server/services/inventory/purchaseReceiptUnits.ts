@@ -9,6 +9,25 @@ export function purchaseCatalogUnits(db: any, ids: number[], activeOnly = false)
       .where(and(inArray(catalogItems.id, part), activeOnly ? eq(catalogItems.isActive, 1) : undefined)));
 }
 
+// The receipt editor posts to the active main warehouse. Do not infer the
+// current setting from the newest lot, which may have a different pack size.
+export function purchaseStockSettings(db: any, ids: number[]) {
+  return readScopeChunks<ReceiptFactor>(ids, async part => {
+    const result = await db.execute(sql`
+      SELECT i.linkedItemId AS catalogItemId, i.purchaseUnit,
+        COALESCE(NULLIF(TRIM(i.issueUnit),''),i.unit) AS issueUnit,i.conversionFactor
+      FROM inventory i JOIN warehouses w ON w.id=i.warehouseId
+      WHERE w.type='main' AND w.isActive=1 AND i.isFrozen=0 AND i.issueUnitApprovedAt IS NOT NULL
+        AND i.linkedItemId IN (${sql.join(part.map(id => sql`${id}`), sql`, `)})
+      ORDER BY i.linkedItemId, (i.quantity>0) DESC, i.id`);
+    if (!Array.isArray(result?.[0])) throw new Error("تعذرت قراءة وحدة الصرف المعتمدة");
+    return result[0].map((row: ReceiptFactor) => ({
+      catalogItemId: Number(row.catalogItemId), purchaseUnit: row.purchaseUnit || "",
+      issueUnit: row.issueUnit, conversionFactor: Number(row.conversionFactor),
+    }));
+  });
+}
+
 // A stock record's initial conversion is not necessarily the latest pack size.
 // Include exhausted lots, exclude opening counts, and rank before returning rows.
 export function lastReceiptFactors(db: any, ids: number[]) {

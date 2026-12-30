@@ -1,6 +1,21 @@
 export const INVALID_CONVERSION_MESSAGE = "معامل التحويل صفر أو غير صالح، يرجى إدخال رقم أكبر من صفر.";
 export type ReceiptFactor = { catalogItemId: number; purchaseUnit: string; issueUnit: string; conversionFactor: number };
 
+// Both the receipt preview and the locked writer use the warehouse's pack size.
+export function purchaseStockConversion(receivedUnit: string, setting?: {
+  purchaseUnit: string | null; issueUnit: string; conversionFactor: string | number;
+}) {
+  const unit = receivedUnit.trim();
+  if (!unit) return null;
+  if (!setting) return { issueUnit: unit, conversionFactor: 1 };
+  const issueUnit = setting.issueUnit.trim();
+  if (!issueUnit) return null;
+  if (unit === issueUnit) return { issueUnit, conversionFactor: 1 };
+  const factor = Number(setting.conversionFactor);
+  if (unit !== setting.purchaseUnit?.trim() || !Number.isFinite(factor) || factor <= 0) return null;
+  return { issueUnit, conversionFactor: factor };
+}
+
 export function receiptFactorDifferences(
   items: { linkedItemId?: number; purchaseUnit: string; issueUnit?: string; conversionFactor: number }[],
   history: ReceiptFactor[],

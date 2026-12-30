@@ -35,7 +35,8 @@ vi.mock("../_core/db", () => ({
   getNextReceiptNumber: async () => "RCV-TEST-1",
   createWarehouseReceiptV2: async (data: any) => { f.receipts.push({ ...data, id: 1 }); return 1; },
   createWarehouseReceiptItem: async (data: any) => { f.lines.push(data); return f.lines.length; },
-  getInventoryMatchesByCatalogItemAndWarehouse: async () => [],
+  getInventoryMatchesByCatalogItemAndWarehouse: async (catalogId: number) =>
+    f.inventory.filter(row => row.linkedItemId === catalogId && row.issueUnitApprovedAt).map(({id}) => ({ id })),
   getNextInventoryCode: async () => `INV-${f.inventory.length + 1}`,
   createInventoryItemV2: async (data: any) => { const id=f.inventory.length+1; f.inventory.push({...data,id}); return id; },
   addInventoryTransactionV2: async (data: any, _tx: any, discountedValue?: string) => {
@@ -105,6 +106,11 @@ beforeEach(()=>{
   f.items=[{id:11,purchaseOrderId:1,status:'delivered_to_warehouse',supplierInvoiceNumber:'SAME-INVOICE',catalogItemId:100,unit:'قطعة',quantity:1},{id:22,purchaseOrderId:2,status:'delivered_to_warehouse',supplierInvoiceNumber:'SAME-INVOICE',catalogItemId:100,unit:'قطعة',quantity:1}];
   f.receipts=[];f.lines=[];f.lots=[];f.movements=[];f.inventory=[];f.reads=[];f.failLot=false;f.changeAtLock=false;f.lotsEnabled=true;f.tx=txFixture();
 });
+function approvedPack(issueUnit: string, conversionFactor: number) {
+  f.inventory.push({ id:77, warehouseId:1, linkedItemId:100, unit:issueUnit, issueUnit, issueUnitApprovedAt:"2026-12-01",
+    purchaseUnit:"كرتون", conversionFactor:String(conversionFactor), quantity:0, averageCost:"0", internalCode:"A" });
+}
+
 describe("purchase invoice discount", () => {
   const example = () => ({
     ...input(), purchaseOrderIds: undefined, sourceInvoiceNumber: undefined, invoiceNumber: "2264",
@@ -126,7 +132,7 @@ describe("purchase invoice discount", () => {
     if (enabled) expect(f.lots[0].issueUnitCost).toBe(2.1699);
   });
   it("adds only the discounted net to an existing inventory balance", async () => {
-    f.inventory.push({id:77,warehouseId:1,linkedItemId:100,unit:"قطعة",issueUnit:"قطعة",quantity:50,
+    f.inventory.push({id:77,warehouseId:1,linkedItemId:100,unit:"قطعة",issueUnit:"قطعة",issueUnitApprovedAt:"2026-12-01",quantity:50,
       averageCost:"2.0000",totalCostValue:"100.00",internalCode:"A"});
     const data = example();
     await caller().warehouseReceiptsV2.receiveFromPurchaseV2({...data,items:[{...data.items[0],inventoryId:77}]});
@@ -135,6 +141,7 @@ describe("purchase invoice discount", () => {
   });
   it("allocates proportionally across purchase orders before converting to issue units",async()=>{
     const data=input();
+    approvedPack("قطعة", 10);
     const items=[{...data.items[0],purchaseUnit:"كرتون",conversionFactor:10,unitCost:"30",taxAmount:"4.05",lineTotal:"31.05"},
       {...data.items[1],unitCost:"10",taxAmount:"1.35",lineTotal:"10.35"}];
     await caller().warehouseReceiptsV2.receiveFromPurchaseV2({...data,items,invoiceDiscount:4,subtotal:36,taxAmount:5.40,grandTotal:41.40});
@@ -288,21 +295,34 @@ describe("purchase invoice arithmetic", () => {
   });
 });
 describe('real grouped receipt writer on disposable transactional data',()=>{
-  it("posts only the new pack's eight pieces without reconverting the older lot", async () => {
-    f.inventory.push({id:77,warehouseId:1,linkedItemId:100,unit:"قطعة",issueUnit:"قطعة",purchaseUnit:"كرتون",conversionFactor:"12",quantity:30,averageCost:"1",internalCode:"A"});
+  it("rejects a stale or forged factor and uses the approved setting on retry", async () => {
+    approvedPack("قطعة", 12);
+    f.inventory[0].quantity = 30;
     f.lots.push({inventoryId:77,conversionFactor:12,remainingQuantity:30});
     f.items[0].unit="كرتون";
     const data=input();
-    await caller().warehouseReceiptsV2.receiveFromPurchaseV2({
+    const post = (conversionFactor: number) => caller().warehouseReceiptsV2.receiveFromPurchaseV2({
       ...data,purchaseOrderIds:undefined,sourceInvoiceNumber:undefined,subtotal:1,taxAmount:0.15,grandTotal:1.15,
-      items:[{...data.items[0],inventoryId:77,purchaseUnit:"كرتون",conversionFactor:8}],
+      items:[{...data.items[0],inventoryId:77,purchaseUnit:"كرتون",conversionFactor}],
     });
+    await expect(post(8)).rejects.toThrow("اعتماد المستودع");
+    expect(f.movements).toHaveLength(0);
+    await post(12);
     expect(f.lots).toHaveLength(2);
     expect(f.lots[0]).toEqual({inventoryId:77,conversionFactor:12,remainingQuantity:30});
-    expect(f.lots[1]).toMatchObject({inventoryId:77,issueQuantity:8,conversionFactor:8});
-    expect(f.movements).toHaveLength(1);
-    expect(f.movements[0]).toMatchObject({inventoryId:77,quantity:8});
+    expect(f.lots[1]).toMatchObject({inventoryId:77,issueQuantity:12,conversionFactor:12});
+    expect(f.movements[0]).toMatchObject({inventoryId:77,quantity:12});
     expect(f.inventory[0].conversionFactor).toBe("12");
+  });
+  it("approves the catalog unit at one on first receipt, including future count eligibility", async () => {
+    const data = input();
+    const invalid = structuredClone(data);
+    invalid.items[0].conversionFactor = 10;
+    await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2(invalid)).rejects.toThrow("اعتماد المستودع");
+    expect(f.inventory).toHaveLength(0);
+    await caller().warehouseReceiptsV2.receiveFromPurchaseV2(data);
+    expect(f.inventory).toHaveLength(1);
+    expect(f.inventory[0]).toMatchObject({ purchaseUnit:"قطعة", issueUnit:"قطعة", conversionFactor:"1", issueUnitApprovedAt:expect.any(String) });
   });
   it.each(["000000000000000", "31000000000003", "3100000000000003", "210000000000003", "310000000000002", "31a000000000003"])("rejects malformed supplier VAT %s before any reads", async vendorTaxNumber => {
     await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2({...input(),vendorTaxNumber}))
@@ -408,6 +428,7 @@ describe('real grouped receipt writer on disposable transactional data',()=>{
     expect([f.receipts.length,f.lines.length,f.lots.length,f.movements.length,f.inventory.length]).toEqual([0,0,0,0,0]);
   });
   it('posts invoice quantities and keeps a per-lot conversion despite a different catalog unit', async () => {
+    approvedPack("حبة", 8);
     const data = input();
     const line = {
       ...data.items[0],
@@ -439,13 +460,16 @@ describe('real grouped receipt writer on disposable transactional data',()=>{
     expect(f.movements[0]).toMatchObject({ quantity: 24, totalCost: "240.00" });
   });
   it('rolls back when neither receiving unit maps to the linked order unit', async () => {
+    approvedPack("حبة", 8);
     const data = input();
+    const before = structuredClone(f.inventory);
     f.items[0].unit = "علبة";
     const line = { ...data.items[0], purchaseUnit: "كرتون", issueUnit: "حبة", conversionFactor: 8 };
     await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2({
       ...data, subtotal:1,taxAmount:0.15,grandTotal:1.15, purchaseOrderIds: undefined, sourceInvoiceNumber: undefined, items: [line],
     })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("علبة") });
-    expect([f.receipts.length, f.lines.length, f.lots.length, f.inventory.length]).toEqual([0, 0, 0, 0]);
+    expect([f.receipts.length, f.lines.length, f.lots.length]).toEqual([0, 0, 0]);
+    expect(f.inventory).toEqual(before);
   });
 
   it('keeps optional legacy order unit blank while preserving the incoming lot units', async () => {
@@ -458,6 +482,7 @@ describe('real grouped receipt writer on disposable transactional data',()=>{
     expect(f.items[0].receivedQuantity).toBeUndefined();
   });
   it('retains single-PO receipt behavior and conversion costing',async()=>{
+    approvedPack("قطعة", 10);
     const data=input();
     const single:any={...data,purchaseOrderIds:undefined,sourceInvoiceNumber:undefined,
       subtotal:300,taxAmount:45,grandTotal:345,

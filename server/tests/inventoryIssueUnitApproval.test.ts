@@ -385,15 +385,82 @@ describe("warehouse issue unit approval", () => {
     expect(f.writes).toHaveLength(0);
   });
 
-  it("grants the three endpoints to active warehouse accounts among guarded roles", () => {
+  it("separates senior unit approval from warehouse catalog matching", () => {
     const endpoints = [
       ["query", "inventory.previewIssueUnitConversion"], ["mutation", "inventory.approveIssueUnitConversion"],
       ["mutation", "inventory.matchCatalogIssueUnit"],
     ] as const;
     for (const [type, path] of endpoints) {
-      expect(businessRpcAllowed({ id: 9, role: "warehouse", isActive: 1 }, type, path)).toBe(true);
+      const catalog = path === "inventory.matchCatalogIssueUnit";
+      expect(businessRpcAllowed({ id: 9, role: "warehouse", isActive: 1 }, type, path)).toBe(catalog);
+      expect(businessRpcAllowed({ id: 9, role: "senior_management", isActive: 1 }, type, path)).toBe(!catalog);
+      expect(businessRpcAllowed({ id: 9, role: "senior_management", isActive: 0 }, type, path)).toBe(false);
       expect(businessRpcAllowed({ id: 9, role: "warehouse", isActive: 0 }, type, path)).toBe(false);
       expect(businessRpcAllowed({ id: 9, role: "accountant", isActive: 1 }, type, path)).toBe(false);
     }
+  });
+});
+
+describe("editing a previously approved pack size", () => {
+  function converted() {
+    const f = fixture();
+    Object.assign(f.item, { issueUnitApprovedAt: "2026-12-30", purchaseUnit: "كرتون", unit: "قطعة", issueUnit: "قطعة",
+      conversionFactor: "12.0000", quantity: "96.000", minQuantity: "12.000", averageCost: "10.0000", totalCostValue: "960.00" });
+    Object.assign(f.lots[0], { purchaseUnit: "كرتون", issueUnit: "قطعة", conversionFactor: "12.0000",
+      quantity: "96.000", remainingQuantity: "96.000", originalQuantity: "120.000", issueUnitCost: "10.0000" });
+    return f;
+  }
+  it.each([["كرتون", 1, 8, "120.0000"], ["قطعة", 15, 120, "8.0000"]] as const)(
+    "recomputes the balance using the exact ratio for %s x %i", async (issueUnit, factor, quantity, averageCost) => {
+      const f = converted();
+      const change = { inventoryId:10, issueUnit, factor };
+      const preview = await previewIssueUnitConversion(f.db, change);
+      expect(preview.after).toEqual({ quantity, unit:issueUnit });
+      await approveIssueUnitConversion(f.db, { ...change, confirmationToken:preview.confirmationToken }, 9);
+      expect(f.writes.find(w => w.table === "inventory")?.values).toMatchObject({
+        quantity, averageCost, conversionFactor:factor.toFixed(4), issueUnitApprovedAt:expect.anything(),
+      });
+      expect(f.writes.find(w => w.table === "inventory_lots")?.values).toMatchObject({
+        issueUnit, issueUnitCost:averageCost, remainingQuantity:quantity.toFixed(3),
+      });
+    });
+  it("converts only the remaining 8 cartons to 96 pieces and keeps the purchase movement unchanged", async () => {
+    const f = fixture();
+    Object.assign(f.item, { issueUnitApprovedAt:"2026-12-30", purchaseUnit:"كرتون", quantity:"8.000",
+      averageCost:"120.0000", totalCostValue:"960.00" });
+    Object.assign(f.lots[0], { purchaseUnit:"كرتون", quantity:"8.000", remainingQuantity:"8.000",
+      originalQuantity:"10.000", issueUnitCost:"120.0000" });
+    const change = {inventoryId:10, issueUnit:"قطعة", factor:12};
+    const preview = await previewIssueUnitConversion(f.db, change);
+    expect(preview.after.quantity).toBe(96);
+    await approveIssueUnitConversion(f.db, {...change,confirmationToken:preview.confirmationToken}, 9);
+    expect(f.writes.find(w => w.table === "inventory")?.values).toMatchObject({
+      quantity:96, averageCost:"10.0000", conversionFactor:"12.0000", issueUnitApprovedAt:expect.anything(),
+    });
+    expect(f.writes.find(w => w.table === "inventory_lots")?.values).toMatchObject({
+      remainingQuantity:"96.000", originalQuantity:"120.000", issueUnitCost:"10.0000",
+    });
+    expect(f.writes.some(w => w.table.includes("SET t.unitSnapshot="))).toBe(true);
+    expect(f.writes.some(w => w.table.includes("warehouse_receipt"))).toBe(false);
+  });
+  it("blocks re-approval while counting or when an open request would be changed", async () => {
+    const f = fixture({ counting:true });
+    f.item.issueUnitApprovedAt = "2026-12-30";
+    expect((await previewIssueUnitConversion(f.db, input)).blockers.join()).toContain("CNT-22");
+    const g = converted();
+    vi.mocked(planIssueUnitRequests).mockResolvedValueOnce({ affected:[{reference:"OPR-1"}], changes:[], blockers:[] } as any);
+    const result = await previewIssueUnitConversion(g.db, {inventoryId:10,issueUnit:"قطعة",factor:15});
+    expect(result.blockers.join()).toContain("طلب مفتوح");
+    expect(result.requests).toEqual([]);
+  });
+  it("checks reservations again at confirmation and refuses incompatible lots", async () => {
+    const f = converted();
+    const change = { inventoryId:10, issueUnit:"كرتون", factor:1 };
+    const preview = await previewIssueUnitConversion(f.db, change);
+    Object.assign(f.lots[0], { operationalReserved:1 });
+    await expect(approveIssueUnitConversion(f.db, { ...change, confirmationToken:preview.confirmationToken }, 9)).rejects.toThrow();
+    expect(f.writes).toHaveLength(0);
+    Object.assign(f.lots[0], { operationalReserved:0, conversionFactor:"10.0000" });
+    expect((await previewIssueUnitConversion(f.db, change)).blockers.join()).toContain("الدفعات");
   });
 });

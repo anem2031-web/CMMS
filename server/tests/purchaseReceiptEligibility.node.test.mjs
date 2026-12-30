@@ -225,3 +225,26 @@ test('consecutive receipt context calls never reuse confirmed-item eligibility',
   assert.equal((await getPurchaseReceiptContext(db,poId)).items.length,1);
   assert.equal((await getPurchaseReceiptContext(db,poId)).items.length,0);
 });
+
+test('purchase settings use only eligible catalog IDs, batch 500 at a time and refresh on review', async () => {
+  const rows = Array.from({length:501}, (_,i)=>({...wood,id:i+1,catalogItemId:i+1}));
+  rows.push({...wood,id:502,catalogItemId:1}, {...wood,id:503,catalogItemId:510,supplierInvoiceNumber:'OTHER'});
+  const fixture = [[{id:poId}], rows, [], [], []];
+  const db = database([...fixture,...fixture]);
+  const queries = [];
+  db.execute = async query => {
+    const statement = dialect.sqlToQuery(query);
+    assert.match(statement.sql,/issueUnitApprovedAt IS NOT NULL/);
+    assert.match(statement.sql,/w.type='main'/);
+    queries.push(statement.params);
+    return [statement.params.includes(1) ? [{catalogItemId:1,purchaseUnit:'كرتون',issueUnit:'قطعة',conversionFactor:queries.length===1?'12.0000':'8.0000'}] : []];
+  };
+  const scope = {purchaseOrderId:poId,invoiceNumber:'328652',includeCatalogUnits:true,includeStockSettings:true};
+  await assert.rejects(caller(db,'technician').context(scope),e=>e.code==='FORBIDDEN');
+  for (const factor of [12,8]) {
+    const result=await caller(db,'warehouse').context(scope);
+    assert.equal(result.stockSettings[0].conversionFactor,factor);
+  }
+  assert.deepEqual(queries.map(ids=>ids.length),[500,1,500,1]);
+  assert.equal(queries.flat().includes(510),false);
+});
