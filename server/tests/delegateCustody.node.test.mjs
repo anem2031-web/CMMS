@@ -14,6 +14,16 @@ import { example } from "../../tools/delegate-custody/print-fixture.mjs";
 import { acceptImage, privatePhoto, reader } from "../services/delegate-custody/images.ts";
 import { Readable } from "node:stream";
 
+test("matches a supplier discount from receipt lines in receipt order", async t=>{
+  const {exec,first}=await issuance(t);
+  exec(`UPDATE warehouse_receipts SET invoiceDiscount='4.00',subtotal='36.00',taxAmount='5.40',grandTotal='41.40';
+    UPDATE warehouse_receipt_items SET taxAmount=CASE id WHEN 30 THEN '2.70' ELSE '1.35' END,
+      lineTotal=CASE id WHEN 30 THEN '20.70' ELSE '10.35' END;`);
+  assert.equal((await first()).status,"available");
+  exec("UPDATE warehouse_receipts SET invoiceDiscount='3.99'");
+  assert.equal((await first()).status,"review");
+});
+
 test("non-registered supplier requires explicit approval, matching receipt and zero tax before issue",async t=>{
   const {exec,first,issue,input,one,port,actor}=await issuance(t);
   exec(`UPDATE warehouse_receipts SET vendorTaxNumber=NULL, supplierCandidateId=91,taxAmount='0.00',grandTotal='40.00';
@@ -273,7 +283,7 @@ for (const [sql, code] of [
 
 test("a supplier VAT and invoice number collision outside the selected IDs is detected without exposing the other receipt", async t => {
   const { first, exec } = fixture(t);
-  exec("INSERT INTO warehouse_receipts SELECT 2,'RCV-2',11,3,status,vendorName,vendorTaxNumber,invoiceNumber,invoiceDate,subtotal,taxAmount,grandTotal,0,NULL,NULL,NULL FROM warehouse_receipts");
+  exec("INSERT INTO warehouse_receipts SELECT 2,'RCV-2',11,3,status,vendorName,vendorTaxNumber,invoiceNumber,invoiceDate,subtotal,taxAmount,grandTotal,0,NULL,NULL,NULL,'0.00' FROM warehouse_receipts");
   assert.equal((await first()).status, "review");
   exec("UPDATE warehouse_receipts SET vendorTaxNumber='320000000000003' WHERE id=2");
   assert.equal((await first()).status, "available");
@@ -281,7 +291,7 @@ test("a supplier VAT and invoice number collision outside the selected IDs is de
 
 test("equal numbers from different suppliers stay independent and retain their own delegate", async t => {
   const { exec, read, history } = fixture(t);
-  exec(`INSERT INTO warehouse_receipts VALUES (2,'RCV-2',12,1,'confirmed','مورد آخر','320000000000003','F-99','2027-01-20','1.01','0.15','1.16',0,NULL,NULL,NULL);
+  exec(`INSERT INTO warehouse_receipts VALUES (2,'RCV-2',12,1,'confirmed','مورد آخر','320000000000003','F-99','2027-01-20','1.01','0.15','1.16',0,NULL,NULL,NULL,'0.00');
     INSERT INTO purchase_orders VALUES (12,8,9);
     INSERT INTO purchase_order_items VALUES (23,12,3,6,'GROUP');
     INSERT INTO warehouse_receipt_items VALUES (33,2,'مفتاح','0.500','متر','2.0100','15','0.15','1.16',23);
@@ -396,7 +406,7 @@ test("bounds bulk reads by chunks, deduplicates IDs and never consults another c
   assert.deepEqual(await read([]), []);
   assert.equal(queries.length, 0);
   const ids = Array.from({length:501}, (_,i) => i+1);
-  for (const id of ids.slice(1)) exec(`INSERT INTO warehouse_receipts VALUES (${id},'RCV-${id}',10,1,'confirmed','مورد','310000000000003','N-${id}','2027-01-19','1.00','0.15','1.15',0,NULL,NULL,NULL)`);
+  for (const id of ids.slice(1)) exec(`INSERT INTO warehouse_receipts VALUES (${id},'RCV-${id}',10,1,'confirmed','مورد','310000000000003','N-${id}','2027-01-19','1.00','0.15','1.15',0,NULL,NULL,NULL,'0.00')`);
   const invoices = await read([...ids,...ids]);
   assert.equal(invoices.length,501);
   assert.equal(queries.length,10);

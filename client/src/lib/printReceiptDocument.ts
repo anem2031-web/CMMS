@@ -10,6 +10,7 @@
 // بنفس أسلوب وثيقتي التسليم والمرتجع (نافذة منبثقة تطبع تلقائياً)
 // ============================================================
 import QRCode from "qrcode";
+import { allocatePurchaseDiscount } from "@shared/purchase-receipt-totals";
 import { activeUiLanguage, purchaseOpsText } from "@/i18n/purchaseOpsUi";
 import type { SupportedLanguage } from "@/contexts/LanguageContext";
 
@@ -37,6 +38,10 @@ export async function buildReceiptHtml(receipt: any, language: SupportedLanguage
   } catch { /* لو فشل التوليد نطبع بدون QR */ }
 
   const items: any[] = receipt.items ?? [];
+  const discount = Number(receipt.invoiceDiscount ?? 0);
+  const shares = discount > 0 ? allocatePurchaseDiscount(items.map(i => ({
+    receivedQuantity: Number(i.receivedQuantity), unitCost: String(i.unitCost), taxRate: Number(i.taxRate),
+  })), discount).shares : null;
   const anyOcr = items.some(i => i.ocrExtracted) || !!receipt.ocrConfidence;
   const ocrConf = receipt.ocrConfidence ? parseFloat(String(receipt.ocrConfidence)) : null;
 
@@ -52,7 +57,7 @@ export async function buildReceiptHtml(receipt: any, language: SupportedLanguage
   <td class="mono">${esc(i.internalCode || "—")}</td>
   <td class="mono barcode-cell">${esc(i.manufacturerBarcode || "—")}</td>
   <td class="qty"><bdi>${fmtQty(i.receivedQuantity, language)}</bdi> ${esc(i.purchaseUnit || i.unit || "")}</td>
-  <td>${fmtMoney(i.unitCost, language)}</td>
+  <td>${fmtMoney(i.unitCost, language)}${shares ? `<div class="src">${p("خصم البند")} <bdi>${fmtMoney(shares[idx], language)}</bdi></div>` : ""}</td>
   <td class="qty"><bdi>${fmtQty(i.stockEntry?.factor, language, 4)}</bdi></td>
   <td class="qty stock-qty">${i.stockEntry ? `<bdi>${fmtQty(i.stockEntry.quantity, language)}</bdi> ${esc(i.stockEntry.unit || "")}` : "—"}</td>
   <td>${fmtMoney(i.taxAmount, language)}</td>
@@ -152,7 +157,9 @@ ${qrDataUrl ? `<div class="qr-row">
     <tbody>${rowsHtml}</tbody>
   </table>
   <div class="totals">
-    <div class="t-row"><span>${p("الإجمالي قبل الضريبة")}</span><span class="mono">${fmtMoney(receipt.subtotal, language)}</span></div>
+    ${discount > 0 ? `<div class="t-row"><span>${p("الإجمالي قبل الخصم")}</span><span class="mono">${fmtMoney(Number(receipt.subtotal) + discount, language)}</span></div>
+    <div class="t-row"><span>${p("خصم الفاتورة")}</span><span class="mono" dir="ltr">−${fmtMoney(discount, language)}</span></div>` : ""}
+    <div class="t-row"><span>${p(discount > 0 ? "الصافي قبل الضريبة" : "الإجمالي قبل الضريبة")}</span><span class="mono">${fmtMoney(receipt.subtotal, language)}</span></div>
     <div class="t-row"><span>${p("ضريبة القيمة المضافة")}</span><span class="mono">${fmtMoney(receipt.taxAmount, language)}</span></div>
     <div class="t-row t-grand"><span>${p("الإجمالي الكلي")}</span><span class="mono">${fmtMoney(receipt.grandTotal, language)} ${language === "en" ? "SAR" : language === "ur" ? "سعودی ریال" : "ر.س"}</span></div>
   </div>

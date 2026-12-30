@@ -1,3 +1,4 @@
+import { createUndoWarehouseDelivery } from "./undo-warehouse-delivery";
 import { readSeniorLinkedPurchaseOrder } from "../../services/purchase/senior-linked-read";
 import { purchaseReviewRoleSchema, isRoutedPurchaseItem } from "../../../shared/purchase-item-review";
 import { requirePurchaseReviewSelection, purchaseReviewRecipients, assertNoWholeOrderRevisionOfRoutedItems, assertRoutedPurchaseItemReady } from "../../services/purchase-review-routing";
@@ -1316,6 +1317,8 @@ export const purchaseOrdersRouter = router({
     await db.updatePOItem(input.itemId, { printCount: newCount });
     return { printCount: newCount };
   }),
+
+  undoWarehouseDelivery: createUndoWarehouseDelivery(db.withTransaction, syncPathBTicketFromPurchaseOrder),
 
   confirmDeliveryToWarehouse: warehouseProcedure.input(z.object({
     itemId: z.number(),

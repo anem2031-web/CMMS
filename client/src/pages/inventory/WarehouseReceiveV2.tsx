@@ -4,7 +4,7 @@ import { useYourWorkReturn } from "@/hooks/useYourWorkReturn";
 import { printInventoryLabels } from "@/lib/printInventoryLabels";
 import { INVALID_CONVERSION_MESSAGE, receiptConversionPreview, receiptDecimalText, receiptFactorDifferences } from "@shared/receipt-conversion";
 import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogCancel, AlertDialogAction } from "@/components/ui/alert-dialog";
-import { lineWithVat, normalizeSupplierVat, purchaseHeaderError, purchaseLineTotals, purchaseReceiptReview, roundItemVat, receiptVatActive, riyadhInvoiceDay, suggestedInvoiceAmounts, validSupplierVat } from "@shared/purchase-receipt-totals";
+import { allocatePurchaseDiscount, discountedSubtotal, lineWithVat, normalizeSupplierVat, purchaseHeaderError, purchaseLineTotals, purchaseReceiptReview, roundItemVat, receiptVatActive, riyadhInvoiceDay, suggestedInvoiceAmounts, validSupplierVat } from "@shared/purchase-receipt-totals";
 import { useState, useEffect, useRef, useMemo } from "react";
 import QRCode from "qrcode";
 import { trpc } from "@/lib/trpc";
@@ -43,6 +43,8 @@ interface ReceiveItem {
   catalogUnit?:         string | null;
   conversionFactor:     number;
   unitCost:             string;
+  discountShare?:      string;
+  discountVatOverride?: string;
   expectedUnitCost?:    string;
   taxRate:              number;
   taxAmount:            string;
@@ -83,6 +85,8 @@ interface CatalogItemMatch {
 }
 
 interface InvoiceData {
+  beforeDiscount?: number;
+  invoiceDiscount?: number;
   vendorName?:      string;
   vendorNameEn?:    string;
   vendorTaxNumber?: string;
@@ -251,9 +255,21 @@ function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOr
   const invoiceData = useMemo(() => vatUnregistered ? {
     ...enteredInvoice, vendorTaxNumber: undefined, taxAmount: 0, grandTotal: enteredInvoice.subtotal,
   } : enteredInvoice, [enteredInvoice, vatUnregistered]);
-  const items = useMemo(() => vatUnregistered ? enteredItems.map(item => ({
-    ...item, taxRate: 0, taxAmount: "0.00", lineTotal: purchaseLineTotals({ ...item, taxRate: 0 })?.lineTotal ?? "",
-  })) : enteredItems, [enteredItems, vatUnregistered]);
+  const items = useMemo(() => {
+    const base = vatUnregistered ? enteredItems.map(item => ({
+      ...item, taxRate: 0, taxAmount: "0.00", lineTotal: purchaseLineTotals({ ...item, taxRate: 0 })?.lineTotal ?? "",
+    })) : enteredItems;
+    if (!invoiceData.invoiceDiscount) return base;
+    const allocation = allocatePurchaseDiscount(base, invoiceData.invoiceDiscount);
+    if (allocation.error) return base;
+    return base.map((item, index) => {
+      const discountShare = allocation.shares[index];
+      const totals = item.taxRate && item.discountVatOverride !== undefined
+        ? lineWithVat(item, item.discountVatOverride, discountShare)
+        : purchaseLineTotals(item, discountShare);
+      return { ...item, discountShare, ...totals };
+    });
+  }, [enteredItems, vatUnregistered, invoiceData.invoiceDiscount]);
   // 2B-3 fix: SKU المورد قد يُكتب بعد فتح شاشة الأصناف. نعيد فحص ذاكرة
   // المورد بعد توقف الكتابة بقليل، بدون استدعاء AI لكل ضغطة مفتاح.
   const skuMatchTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
@@ -415,6 +431,7 @@ function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOr
         vendorTaxNumber: normalizeSupplierVat(String(inv.vendorTaxNumber ?? "")),
         invoiceNumber:   inv.invoiceNumber,
         invoiceDate:     inv.invoiceDate,
+        beforeDiscount:  inv.subtotal,
         subtotal:        inv.subtotal,
         taxAmount:       inv.taxAmount,
         grandTotal:      vatEnabled && inv.grandTotal == null && inv.taxAmount != null
@@ -582,11 +599,13 @@ function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOr
       }
       // Keep OCR differences visible until a financial field is edited.
       if ("unitCost" in patch || "receivedQuantity" in patch || "taxRate" in patch) {
+        updated.discountVatOverride = undefined;
         const totals = purchaseLineTotals(updated);
         updated.taxAmount = totals?.taxAmount ?? "";
         updated.lineTotal = totals?.lineTotal ?? "";
       } else if (patch.taxAmount !== undefined) {
-        Object.assign(updated, lineWithVat(updated, patch.taxAmount));
+        if (invoiceData.invoiceDiscount) updated.discountVatOverride = patch.taxAmount;
+        else Object.assign(updated, lineWithVat(updated, patch.taxAmount));
       }
       return updated;
     }));
@@ -725,7 +744,9 @@ function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOr
   };
 
   const hasDiscrepancy = items.some(i => i.hasDiff);
-  const headerError = purchaseHeaderError({ ...invoiceData, catalogSupplierId: selectedSupplier?.id, isNewSupplier, vatUnregistered });
+  const headerError = (invoiceData.invoiceDiscount ?? 0) > (invoiceData.beforeDiscount ?? 0)
+    ? "خصم الفاتورة يتجاوز الإجمالي قبل الخصم."
+    : purchaseHeaderError({ ...invoiceData, catalogSupplierId: selectedSupplier?.id, isNewSupplier, vatUnregistered });
   const review = purchaseReceiptReview({ ...invoiceData, vatUnregistered }, items);
   const totalsError = headerError || review.error;
   const conversionMissing = items.some(i => !i.issueUnit?.trim() || !i.purchaseUnit.trim() ||
@@ -962,6 +983,7 @@ function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOr
       invoiceNumber:    invoiceData.invoiceNumber,
       invoiceDate:      invoiceData.invoiceDate,
       subtotal:         invoiceData.subtotal,
+      invoiceDiscount:  invoiceData.invoiceDiscount ?? 0,
       taxAmount:        invoiceData.taxAmount,
       grandTotal:       invoiceData.grandTotal,
       ...(showPhotos && {
@@ -1360,14 +1382,25 @@ function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOr
                 </Field>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t">
-                {(["subtotal", "taxAmount", "grandTotal"] as const).map((key, i) => (
-                  <Field key={key} label={["قبل الضريبة", "مبلغ الضريبة", "الإجمالي"][i]}>
-                    <AmountInput readOnly={(vatEnabled && key === "grandTotal") || (vatUnregistered && key === "taxAmount")}
-                      label={["قبل الضريبة", "مبلغ الضريبة", "الإجمالي"][i]}
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t sm:grid-cols-3">
+                {([["beforeDiscount", "الإجمالي قبل الخصم"], ["invoiceDiscount", "خصم الفاتورة"], ["subtotal", "الصافي قبل الضريبة"],
+                   ["taxAmount", "مبلغ الضريبة"], ["grandTotal", "الإجمالي"]] as const).map(([key, label]) => (
+                  <Field key={key} label={label}>
+                    <AmountInput readOnly={key === "subtotal" || (vatEnabled && key === "grandTotal") || (vatUnregistered && key === "taxAmount")}
+                      label={label}
                       value={invoiceData[key] == null ? "" : displayPrice(String(invoiceData[key]))}
                       onValue={raw => {
                         const value = /^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(raw) ? Number(raw) : undefined;
+                        if (key === "invoiceDiscount" || key === "beforeDiscount") {
+                          setItems(lines => lines.map(line => ({ ...line, discountVatOverride: undefined })));
+                          setInvoiceData(prev => {
+                            const beforeDiscount = key === "beforeDiscount" ? value : prev.beforeDiscount;
+                            const invoiceDiscount = key === "invoiceDiscount" ? Number(raw || 0) : prev.invoiceDiscount;
+                            const subtotal = discountedSubtotal(beforeDiscount, invoiceDiscount);
+                            return { ...prev, beforeDiscount, invoiceDiscount, subtotal, ...suggestedInvoiceAmounts(subtotal) };
+                          });
+                          return;
+                        }
                         setInvoiceData(prev => {
                           if (!vatEnabled) {
                             const next = { ...prev, [key]: value };
@@ -1375,7 +1408,6 @@ function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOr
                               suggestedInvoiceAmounts(next.subtotal, next.taxAmount).grandTotal;
                             return next;
                           }
-                          if (key === "subtotal") return { ...prev, subtotal: value, ...suggestedInvoiceAmounts(value) };
                           if (key !== "taxAmount" || vatUnregistered) return prev;
                           return { ...prev, taxAmount: value, grandTotal: value == null ? undefined :
                             suggestedInvoiceAmounts(prev.subtotal, value).grandTotal };
@@ -1559,6 +1591,11 @@ function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOr
                   <SummaryRow label="رقم الفاتورة" value={invoiceData.invoiceNumber} mono />
                 )}
                 <SummaryRow label="عدد الأصناف" value={`${items.length} صنف`} />
+                {!!invoiceData.invoiceDiscount && <>
+                  <SummaryRow label="الإجمالي قبل الخصم" value={invoiceData.beforeDiscount!.toFixed(2)} />
+                  <SummaryRow label="خصم الفاتورة" value={invoiceData.invoiceDiscount.toFixed(2)} />
+                  <SummaryRow label="الصافي قبل الضريبة" value={invoiceData.subtotal!.toFixed(2)} />
+                </>}
                 {invoiceData.grandTotal != null && (
                   <SummaryRow label="إجمالي الفاتورة" value={`${invoiceData.grandTotal.toFixed(2)} ر.س`} bold />
                 )}
@@ -1728,8 +1765,10 @@ function ReceiveItemCard({ vatEnabled, vatUnregistered, issueUnits, purchaseUnit
     .filter(isReviewableCatalogMatch)
     .slice(0, 3);
 
-  const preview = receiptConversionPreview(item.receivedQuantity, Number(item.unitCost), item.conversionFactor);
-  const calculated = purchaseLineTotals(item);
+  const calculated = purchaseLineTotals(item, item.discountShare);
+  const netUnitCost = item.discountShare && calculated && item.receivedQuantity > 0
+    ? (Number(calculated.lineTotal) - Number(calculated.taxAmount)) / item.receivedQuantity : Number(item.unitCost);
+  const preview = receiptConversionPreview(item.receivedQuantity, netUnitCost, item.conversionFactor);
   const adjusted = adjustment != null && adjustment !== "0.00";
   const invalidVat = adjustment == null;
   const linkedCode = item.internalCode; // The inventory code is assigned on linking or receipt, not the catalog ID.
@@ -1806,13 +1845,14 @@ function ReceiveItemCard({ vatEnabled, vatUnregistered, issueUnits, purchaseUnit
             value={item.taxAmount} onValue={taxAmount => onUpdate({taxAmount})}/>
           <button type="button" className="text-primary disabled:opacity-30" title="استعادة الضريبة المحسوبة"
             aria-label={`استعادة ضريبة البند ${index+1}`} disabled={(vatEnabled && item.taxRate === 0) || !calculated || (!adjusted && !invalidVat)}
-            onClick={() => calculated && onUpdate({taxAmount:calculated.taxAmount})}><RefreshCw size={15} /></button>
+            onClick={() => calculated && onUpdate(item.discountShare ? {discountVatOverride:undefined} : {taxAmount:calculated.taxAmount})}><RefreshCw size={15} /></button>
         </div>
         <span className="text-xs text-muted-foreground">المحسوبة {calculated?.taxAmount ?? "—"}</span>
       </td>
       <td className="font-bold max-lg:col-span-2 max-lg:flex max-lg:justify-between max-lg:border-t max-lg:pt-2">
         <span className="lg:hidden">الإجمالي شامل الضريبة</span>
         <bdi dir="ltr">{item.lineTotal || "—"}</bdi>
+        {item.discountShare && <span className="block text-xs font-normal text-emerald-700">الخصم <bdi>{item.discountShare}</bdi></span>}
       </td>
     </tr>
     {item.expanded && <tr className="max-lg:block"><td colSpan={vatEnabled ? 10 : 9} className="bg-muted/30 text-start max-lg:block max-lg:p-1">

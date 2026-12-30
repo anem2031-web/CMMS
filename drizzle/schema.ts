@@ -2870,6 +2870,7 @@ export const warehouseReceipts = mysqlTable("warehouse_receipts", {
 	// you can use { mode: 'date' }, if you want to have Date as type for this column
 	invoiceDate: date({ mode: 'string' }),
 	subtotal: decimal({ precision: 12, scale: 2 }),
+	invoiceDiscount: decimal({ precision: 12, scale: 2 }).default('0.00').notNull(),
 	taxAmount: decimal({ precision: 12, scale: 2 }),
 	grandTotal: decimal({ precision: 12, scale: 2 }),
 	invoicePhotoUrl: text(),

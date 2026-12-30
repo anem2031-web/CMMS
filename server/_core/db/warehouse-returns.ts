@@ -1863,7 +1863,7 @@ export async function addInventoryTransactionV2(data: {
   assetId?:             number;
   documentUrl?:         string;
   invoiceNumber?:       string;
-}, tx?: any) {
+}, tx?: any, discountedStockValue?: string) {
   const db = tx || await getDb();
   if (!db) return;
 
@@ -1896,7 +1896,8 @@ export async function addInventoryTransactionV2(data: {
 
   await db.update(inventory).set({
     quantity:       normalizeInventoryQuantity(newQty),
-    totalCostValue: calculateInventoryValue(newQty, averageCost).toFixed(2),
+    // A discounted receipt's exact line value can differ from quantity × rounded average.
+    totalCostValue: discountedStockValue ?? calculateInventoryValue(newQty, averageCost).toFixed(2),
   } as any).where(eq(inventory.id, data.inventoryId));
 
   return transactionId;
@@ -1921,6 +1922,7 @@ export async function createWarehouseReceiptV2(data: {
   invoiceNumber?:   string;
   invoiceDate?:     Date;
   subtotal?:        string;
+  invoiceDiscount?: string;
   taxAmount?:       string;
   grandTotal?:      string;
   invoicePhotoUrl?: string;

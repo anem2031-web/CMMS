@@ -387,9 +387,10 @@ export interface ItemStatusActionClause {
 }
 
 export const ITEM_STATUS_ACTION_POLICY: Record<
-  "confirmDeliveryToWarehouse" | "confirmDeliveryToRequester",
+  "confirmDeliveryToWarehouse" | "confirmDeliveryToRequester" | "undoWarehouseDelivery",
   ItemStatusActionClause[]
 > = {
   confirmDeliveryToWarehouse: [{ roles: [ROLE.WAREHOUSE], itemStatuses: ["purchased"] }],
+  undoWarehouseDelivery: [{ roles: [ROLE.WAREHOUSE], itemStatuses: ["delivered_to_warehouse"] }],
   confirmDeliveryToRequester: [{ roles: [ROLE.WAREHOUSE], itemStatuses: ["delivered_to_warehouse"] }],
 };

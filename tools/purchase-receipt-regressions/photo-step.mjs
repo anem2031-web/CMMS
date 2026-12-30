@@ -13,7 +13,7 @@ const mocks = {
   "@/lib/mediaUrl": "export const mediaUrl=()=>''",
   "@/lib/trpc": `
     const po = { id:1, poNumber:'PR-A', receiptFactors:[], items:[
-      {id:1,catalogItemId:1,itemName:'صنف',quantity:1,unit:'قطعة',actualUnitCost:'100'}
+      {id:1,catalogItemId:1,itemName:'صنف',quantity:1950,unit:'قطعة',actualUnitCost:'2.17'}
     ] };
     const none = {useQuery:()=>({data:[]})}, mutation = {useMutation:()=>({})};
     export const trpc = {
@@ -91,9 +91,13 @@ try {
   await page.click('[role=checkbox]');
   await page.type('[placeholder="اسم المورد"]',"Vendor");
   await page.type('[aria-label="الرقم الضريبي"]',"310000000000003");
-  await page.type('[placeholder="INV-001"]',"A-1");
-  await page.type('[aria-label="قبل الضريبة"]',"100");
+  await page.type('[placeholder="INV-001"]',"2264");
+  await page.type('[aria-label="الإجمالي قبل الخصم"]',"4231.50");
+  assert.equal(await page.$eval('[aria-label="الإجمالي"]',e=>e.value),"4866.23");
+  await page.type('[aria-label="خصم الفاتورة"]',"0.20");
   await page.keyboard.press("Tab");
+  assert.equal(await page.$eval('[aria-label="الصافي قبل الضريبة"]',e=>e.value),"4231.30");
+  assert.equal(await page.$eval('[aria-label="الإجمالي"]',e=>e.value),"4866.00");
   await page.$eval("input[type=date]",e=>{
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,"2026-12-27");
     e.dispatchEvent(new Event("change",{bubbles:true}));
@@ -110,7 +114,13 @@ try {
   await page.waitForFunction(()=>window.submitted);
   const data = await page.evaluate(()=>window.submitted);
   assert.equal(data.items.length,1);
-  assert.equal(data.invoiceNumber,"A-1");
+  assert.equal(data.invoiceNumber,"2264");
+  assert.equal(data.invoiceDiscount,0.2);
+  assert.equal(data.subtotal,4231.3);
+  assert.equal(data.taxAmount,634.7);
+  assert.equal(data.grandTotal,4866);
+  assert.equal(Number(data.items[0].unitCost),2.17);
+  assert.equal(data.items[0].lineTotal,"4866.00");
   for (const key of ["invoicePhotoUrl","goodsPhotoUrl","ocrJobId"]) assert.ok(!(key in data));
   console.log("PASS",roles.length,"roles, observer identity, Back and manual warehouse submission without photos");
 } finally {

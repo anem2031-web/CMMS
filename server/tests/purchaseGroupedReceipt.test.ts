@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MySqlDialect } from "drizzle-orm/mysql-core";
-import { lineWithVat, purchaseLineTotals, purchaseReceiptError, purchaseReceiptReview, roundItemVat, riyadhInvoiceDay, suggestedInvoiceAmounts } from "../../shared/purchase-receipt-totals";
+import { allocatePurchaseDiscount, discountedSubtotal, lineWithVat, purchaseLineTotals, purchaseReceiptError, purchaseReceiptReview, roundItemVat, riyadhInvoiceDay, suggestedInvoiceAmounts } from "../../shared/purchase-receipt-totals";
 import { router } from "../routers/_shared/procedures";
 
 const f = vi.hoisted(() => ({
@@ -38,7 +38,10 @@ vi.mock("../_core/db", () => ({
   getInventoryMatchesByCatalogItemAndWarehouse: async () => [],
   getNextInventoryCode: async () => `INV-${f.inventory.length + 1}`,
   createInventoryItemV2: async (data: any) => { const id=f.inventory.length+1; f.inventory.push({...data,id}); return id; },
-  addInventoryTransactionV2: async (data: any) => { f.movements.push(data); },
+  addInventoryTransactionV2: async (data: any, _tx: any, discountedValue?: string) => {
+    f.movements.push(data);
+    if (discountedValue != null) f.inventory.find(i => i.id === data.inventoryId).totalCostValue = discountedValue;
+  },
   updatePOItem: async (id: number, data: any) => { Object.assign(f.items.find(item => item.id === id), data); },
   updatePurchaseOrder: async (id: number, data: any) => { Object.assign(f.orders.find(order => order.id === id), data); },
   getManagerUsers: async () => [], createAuditLog: async () => 1,
@@ -101,6 +104,56 @@ beforeEach(()=>{
   f.orders=[{id:1,poNumber:'PR-A',status:'received'},{id:2,poNumber:'PR-B',status:'received'}];
   f.items=[{id:11,purchaseOrderId:1,status:'delivered_to_warehouse',supplierInvoiceNumber:'SAME-INVOICE',catalogItemId:100,unit:'قطعة',quantity:1},{id:22,purchaseOrderId:2,status:'delivered_to_warehouse',supplierInvoiceNumber:'SAME-INVOICE',catalogItemId:100,unit:'قطعة',quantity:1}];
   f.receipts=[];f.lines=[];f.lots=[];f.movements=[];f.inventory=[];f.reads=[];f.failLot=false;f.changeAtLock=false;f.lotsEnabled=true;f.tx=txFixture();
+});
+describe("purchase invoice discount", () => {
+  const example = () => ({
+    ...input(), purchaseOrderIds: undefined, sourceInvoiceNumber: undefined, invoiceNumber: "2264",
+    invoiceDiscount: 0.20, subtotal: 4231.30, taxAmount: 634.70, grandTotal: 4866,
+    items: [{ ...input().items[0], receivedQuantity: 1950, unitCost: "2.17", taxAmount: "634.70", lineTotal: "4866.00" }],
+  });
+  it.each([true, false])("keeps original price and exact net stock value for invoice 2264 (lots %s)", async enabled => {
+    f.lotsEnabled = enabled;
+    const data = example();
+    expect(discountedSubtotal(4231.50,0.20)).toBe(4231.30);
+    expect(suggestedInvoiceAmounts(4231.30)).toEqual({taxAmount:634.70,grandTotal:4866});
+    expect(purchaseLineTotals(data.items[0],"0.20")).toEqual({taxAmount:"634.70",lineTotal:"4866.00"});
+    expect(purchaseReceiptReview(data,data.items)).toMatchObject({error:null,netAmounts:["4231.30"],adjustments:["0.00"]});
+    await caller().warehouseReceiptsV2.receiveFromPurchaseV2(data);
+    expect(f.receipts[0]).toMatchObject({invoiceDiscount:"0.20",subtotal:"4231.3",grandTotal:"4866"});
+    expect(f.lines[0]).toMatchObject({unitCost:"2.17",lineTotal:"4866.00"});
+    expect(f.movements[0]).toMatchObject({quantity:1950,unitCost:"2.1699",totalCost:"4231.30"});
+    expect(f.inventory[0].totalCostValue).toBe("4231.30");
+    if (enabled) expect(f.lots[0].issueUnitCost).toBe(2.1699);
+  });
+  it("adds only the discounted net to an existing inventory balance", async () => {
+    f.inventory.push({id:77,warehouseId:1,linkedItemId:100,unit:"قطعة",issueUnit:"قطعة",quantity:50,
+      averageCost:"2.0000",totalCostValue:"100.00",internalCode:"A"});
+    const data = example();
+    await caller().warehouseReceiptsV2.receiveFromPurchaseV2({...data,items:[{...data.items[0],inventoryId:77}]});
+    expect(f.inventory[0]).toMatchObject({averageCost:"2.1657",totalCostValue:"4331.30"});
+    expect(f.movements[0].totalCost).toBe("4231.30");
+  });
+  it("allocates proportionally across purchase orders before converting to issue units",async()=>{
+    const data=input();
+    const items=[{...data.items[0],purchaseUnit:"كرتون",conversionFactor:10,unitCost:"30",taxAmount:"4.05",lineTotal:"31.05"},
+      {...data.items[1],unitCost:"10",taxAmount:"1.35",lineTotal:"10.35"}];
+    await caller().warehouseReceiptsV2.receiveFromPurchaseV2({...data,items,invoiceDiscount:4,subtotal:36,taxAmount:5.40,grandTotal:41.40});
+    expect(f.lots.map(l=>l.issueUnitCost)).toEqual([2.7,9]);
+    expect(f.movements.map(l=>l.totalCost)).toEqual(["27.00","9.00"]);
+    expect(f.lines.map(l=>l.unitCost)).toEqual(["30","10"]);
+  });
+  it("assigns the last halala predictably and permits exact zero-rated invoices",()=>{
+    const line = {...input().items[0],taxRate:0,taxAmount:"0",lineTotal:"1"};
+    expect(allocatePurchaseDiscount([line,line,line],0.02).shares).toEqual(["0.01","0.01","0.00"]);
+    expect(purchaseReceiptError({vatUnregistered:true,invoiceDiscount:0.01,subtotal:1.99,taxAmount:0,grandTotal:1.99},
+      [{...line,lineTotal:"0.99"},line])).toBeNull();
+    expect(allocatePurchaseDiscount([line,input().items[0]],0.01).error).toBeTruthy();
+  });
+  it.each([-1,0.201,0.19,0.21,4231.51])("rejects invalid discounts or a one-halala mismatch (%s) before writes", async invoiceDiscount=>{
+    await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2({...example(),invoiceDiscount})).rejects.toMatchObject({code:"BAD_REQUEST"});
+    expect(f.reads).toHaveLength(0);
+    expect(f.receipts).toHaveLength(0);
+  });
 });
 describe("new non-registered supplier, line rates and invoice date",()=>{
   beforeEach(()=>{ vi.useFakeTimers({toFake:["Date"]});vi.setSystemTime(new Date("2026-12-26T21:00:00Z")); });

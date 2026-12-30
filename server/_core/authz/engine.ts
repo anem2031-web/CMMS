@@ -390,7 +390,7 @@ export function assertCanResolvePOItemDelegateChange(
 // ──────────────────────────────────────────────────────────────────────────
 
 export function canPerformItemStatusAction(
-  actionName: "confirmDeliveryToWarehouse" | "confirmDeliveryToRequester",
+  actionName: keyof typeof ITEM_STATUS_ACTION_POLICY,
   ctx: ActionContext,
   itemStatus: string
 ): boolean {
@@ -401,7 +401,7 @@ export function canPerformItemStatusAction(
 }
 
 export function assertCanPerformItemStatusAction(
-  actionName: "confirmDeliveryToWarehouse" | "confirmDeliveryToRequester",
+  actionName: keyof typeof ITEM_STATUS_ACTION_POLICY,
   ctx: ActionContext,
   itemStatus: string,
   message = "لا يمكن تنفيذ هذا الإجراء على الصنف بحالته الحالية"

@@ -9,7 +9,7 @@ import { z } from "zod";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { catalogAuditLogs, catalogItems, catalogUnits, catalogSupplierAliases, catalogSupplierItemAliases, catalogSupplierCandidates, warehouseReceipts, warehouses } from "../../../drizzle/schema";
 import { INVALID_CONVERSION_MESSAGE, receiptInOrderUnits } from "../../../shared/receipt-conversion";
-import { receiptVatActive, normalizeSupplierVat, purchaseHeaderError, purchaseReceiptError, validSupplierVat } from "../../../shared/purchase-receipt-totals";
+import { receiptVatActive, normalizeSupplierVat, purchaseHeaderError, purchaseReceiptReview, validSupplierVat } from "../../../shared/purchase-receipt-totals";
 import { reviewNewUntaxedSupplier, reviewPurchaseSupplier } from "../../services/inventory/purchaseReceiptSupplier";
 import { getActiveCatalogUnitCanonicalName } from "../../_core/catalog-unit-governance";
 import { router, inventoryReadProcedure, warehouseProcedure, adminOwnerProcedure } from "../_shared/procedures";
@@ -450,6 +450,7 @@ export const receiptsV2Router = router({
       purchaseOrderId:  z.number().int().positive(),
       purchaseOrderIds: z.array(z.number().int().positive()).min(1).max(500).optional(),
       sourceInvoiceNumber: z.string().max(100).optional(),
+      invoiceDiscount: z.number().finite().nonnegative().optional(),
       vendorName:       z.string().optional(),
       vendorNameEn:     z.string().optional(),
       vendorTaxNumber:  z.string().transform(normalizeSupplierVat).optional(),
@@ -471,8 +472,8 @@ export const receiptsV2Router = router({
       items:            z.array(receivedItemSchema).min(1, "أضف صنفاً واحداً على الأقل للاستلام").max(500),
     }))
     .mutation(async ({ input, ctx }) => {
-      const totalsError = purchaseReceiptError(input, input.items);
-      if (totalsError) throw new TRPCError({ code: "BAD_REQUEST", message: totalsError });
+      const review = purchaseReceiptReview(input, input.items);
+      if (review.error) throw new TRPCError({ code: "BAD_REQUEST", message: review.error });
       const headerError = purchaseHeaderError(input);
       if (headerError) throw new TRPCError({ code: "BAD_REQUEST", message: headerError });
       const po = await db.getPurchaseOrderById(input.purchaseOrderId);
@@ -606,6 +607,7 @@ export const receiptsV2Router = router({
           vendorNameEn:     input.vendorNameEn,
           vendorTaxNumber:  input.vatUnregistered ? undefined : input.vendorTaxNumber,
           catalogSupplierId: input.catalogSupplierId,
+          invoiceDiscount:  (input.invoiceDiscount ?? 0).toFixed(2),
           invoiceNumber:    input.invoiceNumber,
           invoiceDate:      input.invoiceDate ? new Date(input.invoiceDate) : undefined,
           subtotal:         input.subtotal?.toString(),
@@ -692,7 +694,9 @@ export const receiptsV2Router = router({
 
         const processedItems: any[] = [];
 
-        for (const item of input.items) {
+        for (let index = 0; index < input.items.length; index++) {
+          const item = input.items[index];
+          const lineNet = input.invoiceDiscount ? review.netAmounts[index] : undefined;
           const orderedItem = poItemsAll.find((candidate: any) => Number(candidate.id) === Number(item.purchaseOrderItemId));
           // Receipt header retains the entry PO for compatibility; each receipt
           // line, lot and movement keeps its actual source PO/item identity.
@@ -701,6 +705,7 @@ export const receiptsV2Router = router({
             item,
             receiptId: receiptId!,
             purchaseOrderId: sourcePurchaseOrderId,
+            lineNet,
             poNumber: orderNumbers.get(sourcePurchaseOrderId),
             receiptNumber,
             performedById: ctx.user.id,
@@ -779,13 +784,13 @@ export const receiptsV2Router = router({
               type: "in",
               quantity: processed.issueQuantity,
               unitCost: processed.issueUnitCost.toFixed(4),
-              totalCost: calculateMovementTotal(processed.issueQuantity, processed.issueUnitCost).toFixed(2),
+              totalCost: lineNet ?? calculateMovementTotal(processed.issueQuantity, processed.issueUnitCost).toFixed(2),
               reason: processed.transactionReason,
               purchaseOrderItemId: item.purchaseOrderItemId,
               performedById: ctx.user.id,
               transactionType: "purchase",
               receiptId: receiptId!,
-            }, tx);
+            }, tx, processed.discountedStockValue);
           }
 
           if (item.purchaseOrderItemId && replacementItemIds.has(Number(item.purchaseOrderItemId))) {
@@ -902,6 +907,7 @@ export const receiptsV2Router = router({
           vendorName:      input.vendorName,
           invoiceNumber:   input.invoiceNumber,
           grandTotal:      input.grandTotal,
+          invoiceDiscount: input.invoiceDiscount ?? 0,
           hasDiscrepancy:  input.hasDiscrepancy,
         },
       });
@@ -994,6 +1000,7 @@ export const receiptsV2Router = router({
 });
 
 interface ProcessedItem {
+  discountedStockValue?: string;
   inventoryId:    number;
   isNew:          boolean;
   internalCode:   string;
@@ -1158,6 +1165,7 @@ async function resolveReceiptWarehouseId(item: z.infer<typeof receivedItemSchema
 }
 
 async function processReceiptItem(params: {
+  lineNet?: string;
   item:            z.infer<typeof receivedItemSchema>;
   receiptId:       number;
   purchaseOrderId?: number;
@@ -1207,10 +1215,12 @@ async function processReceiptItem(params: {
   let internalCode = "";
 
   // تكلفة الفاتورة تكون بوحدة الشراء، بينما رصيد المخزون محفوظ بوحدة الصرف.
-  const purchaseUnitCost = parseFloat(item.unitCost);
+  const netAmount = params.lineNet == null ? undefined : Number(params.lineNet);
+  const purchaseUnitCost = netAmount == null ? parseFloat(item.unitCost) : netAmount / item.receivedQuantity;
   const issueQuantity = calculateIssueQuantity(item.receivedQuantity, item.conversionFactor);
   const issueUnitCost = calculateIssueUnitCost(purchaseUnitCost, item.conversionFactor);
 
+  let discountedStockValue = params.lineNet;
   let newAverageCost = issueUnitCost;
   let transactionReason = `استلام أول - ${sourceLabel} - فاتورة ${receiptNumber}`;
 
@@ -1235,17 +1245,19 @@ async function processReceiptItem(params: {
     const oldQty     = Number(existing.quantity || 0);
     const oldAvgCost = parseFloat((existing as any).averageCost || "0");
     const newQty     = oldQty + issueQuantity;
+    const oldValue = oldQty > 0 ? Number(existing.totalCostValue ?? calculateInventoryValue(oldQty, oldAvgCost)) : 0;
+    if (netAmount != null) discountedStockValue = (oldValue + netAmount).toFixed(2);
     newAverageCost = calculateMovingWeightedAverage({
       currentQuantity: oldQty,
-      currentAverageCost: oldAvgCost,
+      currentAverageCost: netAmount != null && oldQty > 0 ? oldValue / oldQty : oldAvgCost,
       incomingQuantity: issueQuantity,
-      incomingUnitCost: issueUnitCost,
+      incomingUnitCost: netAmount == null ? issueUnitCost : netAmount / issueQuantity,
     });
 
     await db.updateInventoryItemV2(inventoryId, {
       lastRestockedAt: new Date(),
       averageCost:     newAverageCost.toFixed(4),
-      totalCostValue:  calculateInventoryValue(newQty, newAverageCost).toFixed(2),
+      totalCostValue:  discountedStockValue ?? calculateInventoryValue(newQty, newAverageCost).toFixed(2),
       ...(item.linkedItemId ? { linkedItemId: item.linkedItemId } : {}),
       ...(!((existing as any).manufacturerBarcode) && item.manufacturerBarcode
         ? { manufacturerBarcode: item.manufacturerBarcode }
@@ -1283,6 +1295,7 @@ async function processReceiptItem(params: {
   }
 
   const processed: ProcessedItem = {
+    discountedStockValue,
     inventoryId: Number(inventoryId),
     isNew,
     internalCode,
@@ -1299,13 +1312,13 @@ async function processReceiptItem(params: {
       type:                "in",
       quantity:            issueQuantity,
       unitCost:            issueUnitCost.toFixed(4),
-      totalCost:           calculateMovementTotal(issueQuantity, issueUnitCost).toFixed(2),
+      totalCost:           params.lineNet ?? calculateMovementTotal(issueQuantity, issueUnitCost).toFixed(2),
       reason:              transactionReason,
       purchaseOrderItemId: item.purchaseOrderItemId,
       performedById,
       transactionType:     "purchase",
       receiptId,
-    }, tx);
+    }, tx, discountedStockValue);
   }
 
   return processed;

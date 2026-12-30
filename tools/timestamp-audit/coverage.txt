@@ -374,6 +374,7 @@ transaction mutation purchaseOrders.reviewItems
 transaction mutation purchaseOrders.saveDraft
 transaction mutation purchaseOrders.submitDraft
 transaction mutation purchaseOrders.submitPricedBatch
+transaction mutation purchaseOrders.undoWarehouseDelivery
 transaction mutation purchaseOrders.update
 transaction mutation purchaseOrders.updateDraft
 transaction mutation purchasePackages.addOrder

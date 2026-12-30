@@ -12,6 +12,16 @@ const movement = {
 };
 
 describe("receipt print quantities", () => {
+  it("prints discount and original price only on discounted receipts", async () => {
+    const receipt = {receiptNumber:"RCV-TEST", invoiceNumber:"2264", subtotal:"4231.30", invoiceDiscount:"0.20",
+      taxAmount:"634.70", grandTotal:"4866.00", items:[{itemName:"LED",receivedQuantity:"1950.000",
+        unitCost:"2.1700",taxRate:"15.00",taxAmount:"634.70",lineTotal:"4866.00"}]};
+    const html = await buildReceiptHtml(receipt,"en");
+    for (const text of ["Subtotal before discount","Invoice discount","Line discount","4,231.50","4,231.30","4,866.00","2.17","0.20"])
+      expect(html).toContain(text);
+    expect(await buildReceiptHtml(receipt,"ar")).toContain("خصم الفاتورة");
+    expect(await buildReceiptHtml({...receipt,invoiceDiscount:"0.00"},"ar")).not.toContain("خصم الفاتورة");
+  });
   it("prints the actual inbound quantity, even for a fully issued lot", async () => {
     const stockEntry = receiptPrintQuantities([line], [movement])(line, "قطعة");
     const html = await buildReceiptHtml({ receiptNumber: "RCV-2026-840015", receivedAt: "2026-12-19",

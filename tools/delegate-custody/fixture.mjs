@@ -24,7 +24,7 @@ export function fixture(t) {
   };
   const exec = sql => memory.exec(sql);
   exec(`
-    CREATE TABLE warehouse_receipts(id INTEGER PRIMARY KEY,receiptNumber,purchaseOrderId,totalItems,status,vendorName,vendorTaxNumber,invoiceNumber,invoiceDate,subtotal,taxAmount,grandTotal,isDuplicate,duplicateOfId,catalogSupplierId,supplierCandidateId);
+    CREATE TABLE warehouse_receipts(id INTEGER PRIMARY KEY,receiptNumber,purchaseOrderId,totalItems,status,vendorName,vendorTaxNumber,invoiceNumber,invoiceDate,subtotal,taxAmount,grandTotal,isDuplicate,duplicateOfId,catalogSupplierId,supplierCandidateId,invoiceDiscount);
     CREATE TABLE catalog_supplier_candidates(id INTEGER PRIMARY KEY,receiptId,vatUnregistered,status,resolvedSupplierId,taxNumber);
     CREATE TABLE catalog_suppliers(id INTEGER PRIMARY KEY,taxNumber);
     CREATE TABLE warehouse_receipt_items(id INTEGER PRIMARY KEY,receiptId,itemName,receivedQuantity,purchaseUnit,unitCost,taxRate,taxAmount,lineTotal,purchaseOrderItemId);
@@ -43,7 +43,7 @@ export function fixture(t) {
     CREATE TABLE supplier_return_replacement_links(receiptId);
     INSERT INTO users VALUES (5,'مندوب أ'),(6,'مندوب ب'),(7,'مقدم أ'),(8,'مقدم ب');
     INSERT INTO sections VALUES (2,'الكهرباء'),(3,'السباكة'),(9,'قسم رأس الطلب');
-    INSERT INTO warehouse_receipts VALUES (1,'RCV-1',10,3,'confirmed','مورد','310000000000003','F-99','2027-01-19','40.00','6.00','46.00',0,NULL,NULL,NULL);
+    INSERT INTO warehouse_receipts VALUES (1,'RCV-1',10,3,'confirmed','مورد','310000000000003','F-99','2027-01-19','40.00','6.00','46.00',0,NULL,NULL,NULL,'0.00');
     INSERT INTO purchase_orders VALUES (10,7,9),(11,8,9);
     INSERT INTO purchase_order_items VALUES (20,10,2,5,'GROUP'),(21,11,3,5,'GROUP'),(22,11,2,5,'GROUP');
     INSERT INTO warehouse_receipt_items VALUES (30,1,'كابل','2','كرتون','10.0000','15','3.00','23.00',20),
@@ -134,7 +134,7 @@ export async function issuance(t) {
   };
   function addReceipt(n, buyer = 5) {
     const item = 100 + n;
-    exec(`INSERT INTO warehouse_receipts VALUES (${n},'RCV-${n}',10,1,'confirmed','مورد','310000000000003','F-B${n}','2027-01-20','10.00','1.50','11.50',0,NULL,NULL,NULL);
+    exec(`INSERT INTO warehouse_receipts VALUES (${n},'RCV-${n}',10,1,'confirmed','مورد','310000000000003','F-B${n}','2027-01-20','10.00','1.50','11.50',0,NULL,NULL,NULL,'0.00');
       INSERT INTO purchase_order_items (id,purchaseOrderId,sectionId,purchasedById) VALUES (${item},10,2,${buyer});
       INSERT INTO warehouse_receipt_items VALUES (${item},${n},'مفتاح','1','قطعة','10.0000','15','1.50','11.50',${item});
       INSERT INTO delegate_pricing_bundles VALUES (${item},${buyer},'sent','2027-01-19');

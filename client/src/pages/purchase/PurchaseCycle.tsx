@@ -20,7 +20,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { TechnicianCombobox } from "@/components/tickets/TechnicianCombobox";
 import BarcodeScanner from "@/components/common/BarcodeScanner";
 import {
@@ -33,7 +33,7 @@ import {
   ShoppingCart, Package, Truck, CheckCircle2, Camera, Loader2,
   Clock, ArrowLeft, ArrowRight, Image as ImageIcon, FileText,
   AlertCircle, User, Hash, Calendar, Ban, Archive, Sparkles,
-  Search, QrCode, X, Send, Boxes,
+  Search, QrCode, X, Send, Boxes, Undo2,
 } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
@@ -451,6 +451,7 @@ export default function PurchaseCycle() {
   const [cancelDialog, setCancelDialog] = useState<any>(null);
   const [cancelNote, setCancelNote] = useState("");
   const [warehouseDialog, setWarehouseDialog] = useState<any>(null);
+  const [returnDialog, setReturnDialog] = useState<{ items: any[]; whole: boolean } | null>(null);
   const [deliveryDialog, setDeliveryDialog] = useState<any>(null);
   const [deliveryPrintData, setDeliveryPrintData] = useState<any>(null);
 
@@ -549,7 +550,7 @@ export default function PurchaseCycle() {
   // وبذلك يظهر أحدث رقم فاتورة أولاً، وتظهر أحدث أصناف الفاتورة في بدايتها.
   const groupedByInvoiceNumber = newestPendingDelivery.reduce((groups: any, item: any) => {
     // An absent invoice number is not a shared invoice identity.
-    const key = item.supplierInvoiceNumber || `${t.workflow.purchase.withoutInvoiceNumber} #${item.purchaseOrderId}`;
+    const key = item.supplierInvoiceNumber ? `invoice:${item.supplierInvoiceNumber}` : `order:${item.purchaseOrderId}`;
     if (!groups[key]) groups[key] = [];
     groups[key].push(item);
     return groups;
@@ -557,6 +558,33 @@ export default function PurchaseCycle() {
   const { data: allUsers = [] } = trpc.users.list.useQuery();
 
   const refetchAll = () => { refetchEstimate(); refetchPurchase(); refetchWarehouse(); refetchDelivery(); };
+
+  const undoDelivery = trpc.purchaseOrders.undoWarehouseDelivery.useMutation({
+    onSuccess: async ({ itemIds }) => {
+      setReturnDialog(null);
+      toast.success(t.workflow.purchase.returnedToSupply);
+      const po = utils.purchaseOrders;
+      const ids = new Set(itemIds);
+      await Promise.allSettled([po.pendingDeliveryItems.cancel(), po.pendingWarehouseItems.cancel()]);
+      po.pendingDeliveryItems.setData(undefined, old => old?.filter(item => !ids.has(item.id)));
+      const results = await Promise.allSettled([
+        po.pendingDeliveryItems.invalidate(), po.pendingWarehouseItems.invalidate(),
+        po.getById.invalidate(), po.list.invalidate(), po.myItems.invalidate(),
+        po.actionableForMe.invalidate(), po.actionableItemsForMe.invalidate(), po.supplyTracking.invalidate(),
+        utils.warehouseReceiptsV2.purchaseReceiptContext.invalidate(),
+        utils.purchasePackages.getById.invalidate(), utils.purchasePackages.cards.invalidate(),
+      ]);
+      if (results.some(r => r.status === "rejected")) toast.warning(purchaseRefreshNotice(language));
+    },
+    onError: error => {
+      toast.error(localizeApiError(error.message));
+      if (error.data?.code === "CONFLICT") {
+        setReturnDialog(null);
+        void refetchDelivery();
+        void refetchWarehouse();
+      }
+    },
+  });
 
   // Mutations
   const estimateCostMut = trpc.purchaseOrders.estimateCost.useMutation({ onSuccess: () => { toast.success(t.purchaseOrders.pricingSaved); refetchAll(); }, onError: (e: any) => toast.error(localizeApiError(e.message)) });
@@ -1108,7 +1136,7 @@ export default function PurchaseCycle() {
             <><div className="space-y-3">
               {filterItems(sortPurchaseCycleItemsNewestFirst(pendingWarehouse), searchWarehouse, dateFrom, dateTo).slice((pageWarehouse-1)*PAGE_SIZE, pageWarehouse*PAGE_SIZE).map((item: any) => (
                 <ItemCard key={item.id} item={item} step={2} onAction={() => {
-                  setWarehouseForm({ receivedQuantity: String(item.quantity || ""), supplierInvoiceNumber: "", warehousePhotoUrl: "" });
+                  setWarehouseForm({ receivedQuantity: String(item.quantity || ""), supplierInvoiceNumber: "", warehousePhotoUrl: item.warehousePhotoUrl || "" });
                   setWarehouseDialog(item);
                 }} />
               ))}
@@ -1131,7 +1159,7 @@ export default function PurchaseCycle() {
                 <Card key={invoiceNumber} className="border-emerald-200">
                   <CardContent className="pt-4 pb-4">
                     {/* رأس المجموعة */}
-                    <div className="flex items-center justify-between mb-3">
+                    <div className="flex flex-wrap gap-2 items-center justify-between mb-3">
                       <div className="flex items-center gap-2">
                         <Package className="w-4 h-4 text-emerald-600" />
                         <div>
@@ -1139,8 +1167,15 @@ export default function PurchaseCycle() {
                           <p className="text-xs text-muted-foreground">{t.workflow.purchase.sameInvoiceItems.replace("{count}", String(items.length))}</p>
                         </div>
                       </div>
+                      <div className="flex flex-wrap gap-2">
+                      {isWarehouse && <Button size="sm" variant="outline" className="gap-1.5"
+                        disabled={undoDelivery.isPending}
+                        onClick={() => setReturnDialog({ items, whole: true })}>
+                        <Undo2 className="h-4 w-4" />{t.workflow.purchase.ungroupInvoice}
+                      </Button>}
                       <Button
                         size="sm"
+                        disabled={undoDelivery.isPending}
                         className="gap-1.5 bg-emerald-600 hover:bg-emerald-700"
                         onClick={() => {
                           const poId = items[0]?.purchaseOrderId;
@@ -1156,15 +1191,21 @@ export default function PurchaseCycle() {
                         <Sparkles className="w-3.5 h-3.5" />
                         {t.workflow.purchase.uploadSupplierInvoice}
                       </Button>
+                      </div>
                     </div>
                     {/* قائمة الأصناف */}
                     <div className="space-y-1.5 border-t pt-3">
                       {items.map((item: any) => (
-                        <div key={item.id} className="flex items-center justify-between text-sm">
-                          <span className="text-muted-foreground truncate flex-1" dir="auto">{displayItemName(item)}</span>
-                          <span className="font-mono text-xs text-muted-foreground mr-2">
+                        <div key={item.id} className="flex items-center gap-2 text-sm">
+                          <span className="min-w-0 break-words text-muted-foreground flex-1" dir="auto">{displayItemName(item)}</span>
+                          <span className="font-mono text-xs text-muted-foreground">
                             {item.receivedQuantity ?? item.quantity} {displayUnit(item.unit)}
                           </span>
+                          {isWarehouse && <Button size="sm" variant="ghost" className="h-8 shrink-0 gap-1 px-2 text-xs"
+                            disabled={undoDelivery.isPending}
+                            onClick={() => setReturnDialog({ items: [item], whole: false })}>
+                            <Undo2 className="h-3.5 w-3.5" />{t.workflow.purchase.returnToSupply}
+                          </Button>}
                         </div>
                       ))}
                     </div>
@@ -1455,6 +1496,37 @@ export default function PurchaseCycle() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {returnDialog && <Dialog open onOpenChange={open => {
+        if (!open && !undoDelivery.isPending) setReturnDialog(null);
+      }}>
+        <DialogContent className="max-w-md" dir={dir}>
+          <DialogHeader>
+            <DialogTitle>{returnDialog.whole ? t.workflow.purchase.ungroupInvoiceTitle : t.workflow.purchase.returnToSupplyTitle}</DialogTitle>
+            <DialogDescription>{t.workflow.purchase.returnToSupplyHint}</DialogDescription>
+          </DialogHeader>
+          <div className="flex items-center justify-between gap-2">
+            <bdi className="font-mono">{returnDialog.items[0].supplierInvoiceNumber || t.workflow.purchase.withoutInvoiceNumber}</bdi>
+            <span className="text-sm">{t.workflow.purchase.sameInvoiceItems.replace("{count}", String(returnDialog.items.length))}</span>
+          </div>
+          <ul className="max-h-[40vh] overflow-y-auto divide-y border-y text-sm">
+            {returnDialog.items.map(item => <li key={item.id} className="flex justify-between gap-2 py-2">
+              <bdi className="min-w-0 break-words">{displayItemName(item)}</bdi>
+              <span className="shrink-0">{item.receivedQuantity ?? item.quantity} {displayUnit(item.unit)}</span>
+            </li>)}
+          </ul>
+          <DialogFooter>
+            <Button variant="outline" disabled={undoDelivery.isPending} onClick={() => setReturnDialog(null)}>{t.common.cancel}</Button>
+            <Button disabled={undoDelivery.isPending} onClick={() => undoDelivery.mutate({
+              invoiceNumber: returnDialog.items[0].supplierInvoiceNumber ?? null,
+              items: returnDialog.items.map(item => ({ itemId: item.id, purchaseOrderId: item.purchaseOrderId })),
+            })}>
+              {undoDelivery.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              {returnDialog.whole ? t.workflow.purchase.ungroupInvoice : t.workflow.purchase.returnToSupply}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>}
 
       {/* ==================== DIALOG 2: Warehouse Receiving ==================== */}
       <Dialog open={!!warehouseDialog} onOpenChange={(open) => !open && setWarehouseDialog(null)}>

@@ -1,7 +1,7 @@
 // Match the stored decimal scales. Never round an entered invoice total into agreement.
 type LineInput = { receivedQuantity: number; unitCost: string; taxRate: number };
 type InvoiceLine = LineInput & { taxAmount: string; lineTotal: string };
-type InvoiceHeader = { vatUnregistered?: boolean; subtotal?: number; taxAmount?: number; grandTotal?: number };
+type InvoiceHeader = { vatUnregistered?: boolean; subtotal?: number; invoiceDiscount?: number; taxAmount?: number; grandTotal?: number };
 const maxAmount = BigInt("999999999999");
 const hundred = BigInt(100);
 
@@ -55,13 +55,54 @@ function lineAmounts(line: LineInput) {
   const rate = scaled(line.taxRate, 2);
   if (!quantity || price == null || rate == null || rate > BigInt(10000)) return null;
   const net = (quantity * price + BigInt(50000)) / BigInt(100000);
-  const tax = taxOn(net, rate);
-  return { net, tax, gross: net + tax };
+  return { net, rate };
 }
 
-export function purchaseLineTotals(line: LineInput) {
+export function purchaseLineTotals(line: LineInput, discount = "0") {
   const amounts = lineAmounts(line);
-  return amounts ? { taxAmount: money(amounts.tax), lineTotal: money(amounts.gross) } : null;
+  const share = scaled(discount, 2);
+  if (!amounts || share == null || share > amounts.net) return null;
+  const net = amounts.net - share;
+  const tax = taxOn(net, amounts.rate);
+  return { taxAmount: money(tax), lineTotal: money(net + tax) };
+}
+
+export function discountedSubtotal(before?: number, discount = 0) {
+  const base = scaled(before, 2), amount = scaled(discount, 2);
+  if (base == null || amount == null || amount > base) return undefined;
+  return Number(base - amount) / 100;
+}
+
+// Allocate whole halalas by largest remainder. Receipt order breaks ties, including
+// on reprint and custody review. Never derive net amounts from rounded unit prices.
+export function allocatePurchaseDiscount(lines: LineInput[], discount = 0) {
+  const amount = scaled(discount, 2);
+  const zero = BigInt(0);
+  const shares = lines.map(() => "0.00");
+  if (amount === zero) return { shares, error: null };
+  if (amount == null) return { shares, error: "أدخل خصم الفاتورة بقيمة غير سالبة وبمنزلتين عشريتين كحد أقصى." };
+  if (new Set(lines.map(line => line.taxRate)).size > 1)
+    return { shares, error: "توزيع خصم الفاتورة يتطلب نسبة ضريبة واحدة لجميع البنود." };
+  const bases: bigint[] = [];
+  for (const line of lines) {
+    const base = lineAmounts(line);
+    if (!base) return { shares, error: "أكمل كميات وأسعار البنود لتوزيع الخصم." };
+    bases.push(base.net);
+  }
+  const total = bases.reduce((sum, base) => sum + base, zero);
+  if (total < amount) return { shares, error: "خصم الفاتورة يتجاوز إجمالي الأصناف قبل الخصم." };
+  let remaining = amount;
+  const parts = bases.map((base, index) => {
+    const weighted = base * amount;
+    const share = weighted / total;
+    remaining -= share;
+    return { index, share, remainder: weighted % total };
+  });
+  parts.sort((a, b) => a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1);
+  parts.forEach((part, i) => {
+    shares[part.index] = money(part.share + (i < Number(remaining) ? BigInt(1) : zero));
+  });
+  return { shares, error: null };
 }
 
 // Only item VAT is rounded on entry. Header totals and RPC amounts must already be exact.
@@ -76,13 +117,14 @@ export function roundItemVat(value: string | number): string | null {
   return cents <= maxAmount ? money(cents) : null;
 }
 
-export function lineWithVat(line: LineInput, value: string) {
+export function lineWithVat(line: LineInput, value: string, discount = "0") {
   const amounts = lineAmounts(line);
+  const share = scaled(discount, 2);
   const taxAmount = roundItemVat(value);
   const tax = scaled(taxAmount ?? undefined, 2);
   return {
     taxAmount: taxAmount ?? value,
-    lineTotal: amounts && tax != null ? money(amounts.net + tax) : "",
+    lineTotal: amounts && tax != null && share != null && share <= amounts.net ? money(amounts.net - share + tax) : "",
   };
 }
 
@@ -115,6 +157,9 @@ export function purchaseHeaderError(header: InvoiceHeader & {
       new Date(date).toISOString().slice(0, 10) !== date) return "أدخل تاريخ الفاتورة الصحيح.";
   if (receiptVatActive() && date > riyadhInvoiceDay()) return "لا يمكن أن يكون تاريخ الفاتورة بعد تاريخ اليوم بتوقيت الرياض.";
   const net = scaled(header.subtotal, 2), tax = scaled(header.taxAmount, 2), gross = scaled(header.grandTotal, 2);
+  const discount = scaled(header.invoiceDiscount ?? 0, 2);
+  if (discount == null || (net != null && net + discount > maxAmount))
+    return "راجع مبلغ خصم الفاتورة والإجمالي قبل الخصم.";
   if (net == null || tax == null || gross == null) return "أكمل مبالغ الفاتورة بقيم غير سالبة وبمنزلتين عشريتين كحد أقصى.";
   if (net + tax !== gross) return `الإجمالي لا يطابق المبلغ قبل الضريبة مع الضريبة. الفرق ${difference(net + tax, gross)} ريال.`;
   return null;
@@ -122,7 +167,9 @@ export function purchaseHeaderError(header: InvoiceHeader & {
 
 export function purchaseReceiptReview(header: InvoiceHeader, lines: InvoiceLine[]) {
   let net = BigInt(0), tax = BigInt(0);
-  let error: string | null = lines.length ? null : "لا توجد أصناف للاستلام.";
+  const allocation = allocatePurchaseDiscount(lines, header.invoiceDiscount);
+  const netAmounts: string[] = [];
+  let error: string | null = lines.length ? allocation.error : "لا توجد أصناف للاستلام.";
   const enforceRates = receiptVatActive();
   const adjustments = lines.map((line, index) => {
     const amounts = lineAmounts(line);
@@ -137,13 +184,15 @@ export function purchaseReceiptReview(header: InvoiceHeader, lines: InvoiceLine[
       error ??= `يجب أن تكون نسبة الضريبة صفرًا للبند ${index + 1} لأن المورد غير مسجل.`;
     if (enforceRates && line.taxRate === 0 && givenTax !== BigInt(0))
       error ??= `يجب أن تكون ضريبة البند ${index + 1} صفرًا.`;
-    const expected = amounts.net + givenTax;
+    const lineNet = amounts.net - scaled(allocation.shares[index], 2)!;
+    netAmounts[index] = money(lineNet);
+    const expected = lineNet + givenTax;
     if (givenGross !== expected) {
       error ??= `يوجد اختلاف في البند ${index + 1}. الإجمالي المحسوب ${money(expected)} ريال، والفرق ${difference(givenGross, expected)} ريال.`;
     }
-    net += amounts.net;
+    net += lineNet;
     tax += givenTax;
-    return difference(givenTax, amounts.tax);
+    return difference(givenTax, taxOn(lineNet, amounts.rate));
   });
   const invalid = error !== null;
   const checks = [
@@ -164,7 +213,7 @@ export function purchaseReceiptReview(header: InvoiceHeader, lines: InvoiceLine[
       matches: delta === BigInt(0),
     };
   });
-  return { rows, error, invalid, adjustments };
+  return { rows, error, invalid, adjustments, discounts: allocation.shares, netAmounts };
 }
 
 export function purchaseReceiptError(header: InvoiceHeader, lines: InvoiceLine[]) {

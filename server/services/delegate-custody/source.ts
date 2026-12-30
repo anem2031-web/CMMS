@@ -11,7 +11,7 @@ export type CustodySource = {
 type Header = {
   id: number; receiptNumber: string; purchaseOrderId: number; totalItems: number;
   vendorName: string | null; vendorTaxNumber: string | null; invoiceNumber: string | null;
-  invoiceDate: string | null; subtotal: string | null; taxAmount: string | null;
+  invoiceDate: string | null; subtotal: string | null; invoiceDiscount?: string; taxAmount: string | null;
   vatUnregistered: number; unregisteredSupplierId: number | null;
   grandTotal: string | null; duplicate: number; replacement: number;
 };
@@ -52,7 +52,7 @@ export async function loadCustodySource(source: CustodySource, receiptIds: numbe
       CASE WHEN c.vatUnregistered=1 AND c.status='approved_new' AND c.taxNumber IS NULL
         AND r.vendorTaxNumber IS NULL AND s.id=c.resolvedSupplierId AND s.taxNumber IS NULL
         THEN s.id END AS unregisteredSupplierId,
-      r.invoiceNumber,CAST(r.invoiceDate AS CHAR) AS invoiceDate,r.subtotal,r.taxAmount,r.grandTotal,
+      r.invoiceNumber,CAST(r.invoiceDate AS CHAR) AS invoiceDate,r.subtotal,r.invoiceDiscount,r.taxAmount,r.grandTotal,
       (r.isDuplicate=1 OR r.duplicateOfId IS NOT NULL OR EXISTS (
         SELECT 1 FROM warehouse_receipts other WHERE other.id<>r.id AND other.status='confirmed'
           AND other.purchaseOrderId IS NOT NULL AND other.invoiceNumber=r.invoiceNumber

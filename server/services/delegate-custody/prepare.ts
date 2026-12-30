@@ -93,6 +93,7 @@ function project(data: Data, header: Data["receipts"][number], issued: IssuedCus
   const toAmount = (v: string | null) => cents(v) == null ? undefined : Number(v);
   const review = purchaseReceiptReview({
     vatUnregistered: !!header.vatUnregistered,
+    invoiceDiscount: Number(header.invoiceDiscount ?? 0),
     subtotal: toAmount(header.subtotal), taxAmount: toAmount(header.taxAmount), grandTotal: toAmount(header.grandTotal),
   }, lines.map(l => ({ receivedQuantity: Number(l.receivedQuantity), unitCost: String(l.unitCost),
     taxRate: Number(l.taxRate), taxAmount: String(l.taxAmount), lineTotal: String(l.lineTotal) })));
