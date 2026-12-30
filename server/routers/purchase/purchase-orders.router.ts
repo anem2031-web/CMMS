@@ -2952,6 +2952,16 @@ list: protectedProcedure.input(z.object({
   }),
 
   pendingDeliveryItems: protectedProcedure.query(async ({ ctx }) => {
+    // Management reviews invoice groups only. Do not expose purchase prices,
+    // notes, photos or ticket assignments through this limited view.
+    if (ctx.user.role === "senior_management") {
+      const items = await db.getPOItemsPendingInventoryEntry();
+      return items.map(({ id, purchaseOrderId, supplierInvoiceNumber, itemName, itemName_ar, itemName_en,
+        quantity, receivedQuantity, unit, createdAt }) => ({
+        id, purchaseOrderId, supplierInvoiceNumber, itemName, itemName_ar, itemName_en,
+        quantity, receivedQuantity, unit, createdAt,
+      }));
+    }
     const isAdminOrOwner = ctx.user.role === "admin" || ctx.user.role === "owner";
     if (isAdminOrOwner || ctx.user.role === "warehouse") {
       // المصدر الصحيح للحقيقة: بنود delivered_to_warehouse التي لم يُنشأ لها

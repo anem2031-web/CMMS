@@ -6,7 +6,7 @@ import {
   warehouseReceiptItems, warehouseReceipts,
 } from "../../../drizzle/schema";
 import { assertCanPerformItemStatusAction } from "../../_core/authz/engine";
-import { warehouseProcedure } from "../_shared/procedures";
+import { managementProcedure } from "../_shared/procedures";
 
 const id = z.number().int().positive();
 const selection = z.object({
@@ -22,7 +22,12 @@ function stale(): never {
 
 // Both buttons submit exact item/parent pairs. Never update by invoice number alone.
 export function createUndoWarehouseDelivery(transaction: Transaction, syncTicket: SyncTicket) {
-  return warehouseProcedure.input(selection).mutation(async ({ ctx, input }) => {
+  return managementProcedure.input(selection).mutation(async ({ ctx, input }) => {
+    const account = ctx.authenticatedUser ?? ctx.user;
+    if (account.id !== ctx.user.id || account.role !== ctx.user.role || Number(account.isActive) !== 1 ||
+        !["senior_management", "admin", "owner"].includes(account.role)) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "ليس لديك صلاحية التراجع عن التوريد" });
+    }
     const expected = new Map(input.items.map(row => [row.itemId, row.purchaseOrderId]));
     const itemIds = Array.from(expected.keys()).sort((a, b) => a - b);
     const orderIds = Array.from(new Set(Array.from(expected.values()))).sort((a, b) => a - b);

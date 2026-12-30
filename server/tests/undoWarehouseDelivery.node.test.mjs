@@ -13,7 +13,7 @@ const row = (id, purchaseOrderId = 7) => ({
 });
 const selection = rows => ({ invoiceNumber: "31562", items: rows.map(item => ({ itemId: item.id, purchaseOrderId: item.purchaseOrderId })) });
 
-function setup(rows = [row(1)], role = "warehouse") {
+function setup(rows = [row(1)], role = "senior_management") {
   const user = { id: 42, role, isActive: 1 };
   const orders = [...new Set(rows.map(item => item.purchaseOrderId))].sort((a,b) => a-b)
     .map(id => ({ id, status: id === 7 ? "received" : "partial_purchase", ticketId: null }));
@@ -49,7 +49,7 @@ function setup(rows = [row(1)], role = "warehouse") {
   return { undo, data, reads, writes, tickets, orders };
 }
 
-for (const role of ["warehouse", "owner", "admin"]) {
+for (const role of ["senior_management", "owner", "admin"]) {
   test(role + " can return only the selected item and preserve the purchase and photos", async () => {
     const { undo, writes, orders, tickets, reads } = setup([row(1)], role);
     orders[0].ticketId = 30;
@@ -68,7 +68,7 @@ for (const role of ["warehouse", "owner", "admin"]) {
     assert.deepEqual(reads[4].params, [1, "in"]);
   });
 }
-for (const role of ["delegate","accountant","senior_management","food_warehouse_assistant","technician"]) {
+for (const role of ["delegate","delegate_manager","accountant","warehouse","executive_director","food_warehouse_assistant","technician","observer"]) {
   test(role + " cannot undo via a direct RPC", async () => {
     const { undo, writes } = setup([row(1)], role);
     await assert.rejects(undo(selection([row(1)])), e => e.code === "FORBIDDEN");
@@ -112,4 +112,11 @@ test("rechecks eligibility on each request and rejects duplicate IDs", async () 
   data.get(warehouseReceiptItems).push({id:13});
   await assert.rejects(undo(selection([row(1)])), e => e.code === "CONFLICT");
   assert.equal(writes.length, 3);
+});
+
+test("management permission revoked between viewing the group and confirming never writes", async () => {
+  const { undo, data, writes } = setup();
+  data.get(users)[0].role = "warehouse";
+  await assert.rejects(undo(selection([row(1)])), e => e.code === "FORBIDDEN");
+  assert.equal(writes.length, 0);
 });

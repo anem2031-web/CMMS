@@ -149,7 +149,7 @@ const NAV_SECTIONS: NavSection[] = [
         roles: ["delegate", "delegate_manager","accountant","senior_management","owner","admin"] },
       { icon: RotateCcw, labelKey: "nav.returnsCenter", path: "/returns-center",
         roles: [...RETURNS_CENTER_SUPPLIER_ROLES] },
-      { icon: Truck, labelKey: "nav.purchaseCycle", path: "/purchase-cycle", roles: ["delegate", "delegate_manager","warehouse","owner","admin"] },
+      { icon: Truck, labelKey: "nav.purchaseCycle", path: "/purchase-cycle", roles: ["delegate", "delegate_manager","warehouse","senior_management","owner","admin"] },
       { icon: FileStack, labelKey: "nav.delegateCustody", path: CUSTODY_PATH, roles: [...CUSTODY_ROLES] },
       { icon: FileStack, labelKey: "nav.documentsCenter", path: "/documents",
         roles: ["warehouse","accountant","senior_management","executive_director","maintenance_manager","purchase_requester","food_warehouse_manager","food_warehouse_assistant","owner","admin"] },

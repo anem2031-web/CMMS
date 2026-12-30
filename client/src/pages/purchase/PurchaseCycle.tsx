@@ -511,7 +511,7 @@ export default function PurchaseCycle() {
 
   const { t, language, dir } = useTranslation();
   const locale = language === "ar" ? "ar-SA" : language === "ur" ? "ur-PK" : "en-US";
-  const { user } = useAuth();
+  const { user, authenticatedUser } = useAuth();
   const utils = trpc.useUtils();
   const { data: catalogUnits = [] } = trpc.catalog.units.list.useQuery();
   const displayUnit = (value: string | null | undefined) =>
@@ -523,6 +523,11 @@ export default function PurchaseCycle() {
   const isAdminOrOwner = role === "admin" || role === "owner";
   const isDelegate = isDelegateRole(role) || isAdminOrOwner;
   const isWarehouse = role === "warehouse" || isAdminOrOwner;
+  const actor = authenticatedUser ?? user;
+  const isSenior = role === "senior_management";
+  const canUndoDelivery = (isSenior || isAdminOrOwner) && actor?.role === role &&
+    actor.id === user?.id && Number(actor.isActive) === 1;
+  const canViewEntry = isWarehouse || isSenior;
   const showDeliveryDocuments = isWarehouse && role !== "warehouse";
   const deliveryDocsQuery = trpc.deliveryDocuments.list.useQuery(undefined, { enabled: showDeliveryDocuments });
   const returnDocsQuery = trpc.returnDocuments.list.useQuery(undefined, { enabled: showDeliveryDocuments });
@@ -531,13 +536,13 @@ export default function PurchaseCycle() {
   const defaultTab = isAdminOrOwner ? "purchase" : isDelegate ? "purchase" : isWarehouse ? "warehouse" : "purchase";
   const [selectedTab, setActiveTab] = useState<string | null>(null);
   const resumeEntry = isWarehouse && user?.id != null && readHistoryEntryState<number>("inventoryEntryUser") === user.id;
-  const activeTab = selectedTab ?? (resumeEntry ? "inventory-entry" : defaultTab);
+  const activeTab = isSenior ? "inventory-entry" : selectedTab ?? (resumeEntry ? "inventory-entry" : defaultTab);
 
   // Data queries - admin/owner always enabled
   const { data: pendingEstimate = [], refetch: refetchEstimate } = trpc.purchaseOrders.pendingEstimateItems.useQuery(undefined, { enabled: isDelegate || isAdminOrOwner });
   const { data: pendingPurchase = [], refetch: refetchPurchase } = trpc.purchaseOrders.pendingPurchaseItems.useQuery(undefined, { enabled: isDelegate || isAdminOrOwner, ...independentReadOptions });
   const { data: pendingWarehouse = [], refetch: refetchWarehouse } = trpc.purchaseOrders.pendingWarehouseItems.useQuery(undefined, { enabled: isWarehouse || isAdminOrOwner, ...independentReadOptions });
-  const { data: pendingDelivery = [], refetch: refetchDelivery } = trpc.purchaseOrders.pendingDeliveryItems.useQuery(undefined, { enabled: isWarehouse || isAdminOrOwner, ...independentReadOptions });
+  const { data: pendingDelivery = [], refetch: refetchDelivery } = trpc.purchaseOrders.pendingDeliveryItems.useQuery(undefined, { enabled: canViewEntry, ...independentReadOptions });
   // أصناف المخزون الجاهزة للتسليم (من OCR الفعلي)
   const { data: inventoryItems = [], refetch: refetchInventory } = trpc.purchaseOrders.inventoryReadyForDelivery.useQuery(undefined, { enabled: showDeliveryDocuments });
   const { data: lotTrackingStatus } = trpc.inventoryCount.lotTrackingStatus.useQuery(undefined, { enabled: isWarehouse || isAdminOrOwner });
@@ -555,7 +560,7 @@ export default function PurchaseCycle() {
     groups[key].push(item);
     return groups;
   }, {});
-  const { data: allUsers = [] } = trpc.users.list.useQuery();
+  const { data: allUsers = [] } = trpc.users.list.useQuery(undefined, { enabled: !isSenior });
 
   const refetchAll = () => { refetchEstimate(); refetchPurchase(); refetchWarehouse(); refetchDelivery(); };
 
@@ -581,7 +586,7 @@ export default function PurchaseCycle() {
       if (error.data?.code === "CONFLICT") {
         setReturnDialog(null);
         void refetchDelivery();
-        void refetchWarehouse();
+        if (isWarehouse) void refetchWarehouse();
       }
     },
   });
@@ -884,7 +889,7 @@ export default function PurchaseCycle() {
 
 
   return (
-    <SupplyWaitProvider items={[...pendingPurchase, ...pendingWarehouse, ...pendingDelivery]}>
+    <SupplyWaitProvider items={isSenior ? [] : [...pendingPurchase, ...pendingWarehouse, ...pendingDelivery]}>
     <div className="space-y-6" dir={isRTL ? "rtl" : "ltr"}>
       {/* Hidden file input */}
       <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={onFileSelect} />
@@ -902,7 +907,7 @@ export default function PurchaseCycle() {
 
       {/* Tabs */}
       <Tabs value={role === "warehouse" && ["delivery", "documents"].includes(activeTab) ? "warehouse" : activeTab} onValueChange={setActiveTab}>
-        <TabsList className={`grid w-full ${isAdminOrOwner ? "grid-cols-6" : isDelegate || role === "warehouse" ? "grid-cols-2" : "grid-cols-4"}`}>
+        <TabsList className={`grid w-full ${isSenior ? "grid-cols-1" : isAdminOrOwner ? "grid-cols-6" : isDelegate || role === "warehouse" ? "grid-cols-2" : "grid-cols-4"}`}>
           {isDelegate && (
             <>
               <TabsTrigger value="estimate" className="gap-1.5">
@@ -917,16 +922,16 @@ export default function PurchaseCycle() {
               </TabsTrigger>
             </>
           )}
-          {isWarehouse && (
+          {canViewEntry && (
             <>
-              <TabsTrigger value="warehouse" className="gap-1.5">
+              {isWarehouse && <TabsTrigger value="warehouse" className="gap-1.5">
                 <Package className="w-4 h-4" />
                 <span className="hidden sm:inline">{t.purchaseOrders.step2Warehouse}</span>
                 {pendingWarehouse.length > 0 && <Badge variant="destructive" className="text-[10px] px-1.5 py-0">{pendingWarehouse.length}</Badge>}
-              </TabsTrigger>
+              </TabsTrigger>}
               <TabsTrigger value="inventory-entry" className="gap-1.5">
                 <Archive className="w-4 h-4" />
-                <span className="hidden sm:inline">{t.workflow.purchase.inventoryEntry}</span>
+                <span className={isSenior ? "" : "hidden sm:inline"}>{t.workflow.purchase.inventoryEntry}</span>
                 {Object.keys(groupedByInvoiceNumber).length > 0 && <Badge variant="destructive" className="text-[10px] px-1.5 py-0">{pendingDelivery.length}</Badge>}
               </TabsTrigger>
               {showDeliveryDocuments && <><TabsTrigger value="delivery" className="gap-1.5">
@@ -1168,12 +1173,12 @@ export default function PurchaseCycle() {
                         </div>
                       </div>
                       <div className="flex flex-wrap gap-2">
-                      {isWarehouse && <Button size="sm" variant="outline" className="gap-1.5"
+                      {canUndoDelivery && <Button size="sm" variant="outline" className="gap-1.5"
                         disabled={undoDelivery.isPending}
                         onClick={() => setReturnDialog({ items, whole: true })}>
                         <Undo2 className="h-4 w-4" />{t.workflow.purchase.ungroupInvoice}
                       </Button>}
-                      <Button
+                      {isWarehouse && <Button
                         size="sm"
                         disabled={undoDelivery.isPending}
                         className="gap-1.5 bg-emerald-600 hover:bg-emerald-700"
@@ -1190,7 +1195,7 @@ export default function PurchaseCycle() {
                       >
                         <Sparkles className="w-3.5 h-3.5" />
                         {t.workflow.purchase.uploadSupplierInvoice}
-                      </Button>
+                      </Button>}
                       </div>
                     </div>
                     {/* قائمة الأصناف */}
@@ -1201,7 +1206,7 @@ export default function PurchaseCycle() {
                           <span className="font-mono text-xs text-muted-foreground">
                             {item.receivedQuantity ?? item.quantity} {displayUnit(item.unit)}
                           </span>
-                          {isWarehouse && <Button size="sm" variant="ghost" className="h-8 shrink-0 gap-1 px-2 text-xs"
+                          {canUndoDelivery && <Button size="sm" variant="ghost" className="h-8 shrink-0 gap-1 px-2 text-xs"
                             disabled={undoDelivery.isPending}
                             onClick={() => setReturnDialog({ items: [item], whole: false })}>
                             <Undo2 className="h-3.5 w-3.5" />{t.workflow.purchase.returnToSupply}
@@ -1497,7 +1502,7 @@ export default function PurchaseCycle() {
         </DialogContent>
       </Dialog>
 
-      {returnDialog && <Dialog open onOpenChange={open => {
+      {canUndoDelivery && returnDialog && <Dialog open onOpenChange={open => {
         if (!open && !undoDelivery.isPending) setReturnDialog(null);
       }}>
         <DialogContent className="max-w-md" dir={dir}>

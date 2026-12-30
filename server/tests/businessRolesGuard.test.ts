@@ -118,6 +118,25 @@ describe("Preserved action boundaries", () => {
       expect(() => assertBusinessRpc(user, "mutation", path)).toThrow();
   });
 
+  it("separates undoing warehouse delivery from performing and receiving it", () => {
+    for (const role of ["warehouse", "senior_management"]) {
+      expect(canRoleAccessPath(role, "/purchase-cycle")).toBe(true);
+      expect(() => assertBusinessRpc(identity(role), "query", "purchaseOrders.pendingDeliveryItems")).not.toThrow();
+      expect(() => assertBusinessRpc(identity(role, 0), "mutation", "purchaseOrders.undoWarehouseDelivery")).toThrow();
+    }
+    expect(() => assertBusinessRpc(identity("senior_management"), "mutation", "purchaseOrders.undoWarehouseDelivery")).not.toThrow();
+    expect(() => assertBusinessRpc(identity("warehouse"), "mutation", "purchaseOrders.undoWarehouseDelivery")).toThrow();
+    expect(() => assertBusinessRpc(identity("senior_management"), "query", "purchaseOrders.pendingWarehouseItems")).toThrow();
+    for (const path of ["purchaseOrders.confirmDeliveryToWarehouse", "warehouseReceiptsV2.receiveFromPurchaseV2"]) {
+      expect(() => assertBusinessRpc(identity("senior_management"), "mutation", path)).toThrow();
+      expect(() => assertBusinessRpc(identity("warehouse"), "mutation", path)).not.toThrow();
+    }
+    for (const role of ["accountant", "executive_director", "food_warehouse_assistant"]) {
+      expect(canRoleAccessPath(role, "/purchase-cycle")).toBe(false);
+      expect(() => assertBusinessRpc(identity(role), "query", "purchaseOrders.pendingDeliveryItems")).toThrow();
+    }
+  });
+
   it("grants senior management warehouse oversight without warehouse execution", () => {
     const oversightPages = [
       "/inventory", "/inventory-operations", "/inventory-settlement-review",
@@ -125,7 +144,7 @@ describe("Preserved action boundaries", () => {
       "/warehouse/transfer", "/warehouse/issue", "/warehouses", "/item-tracker",
     ];
     for (const path of oversightPages) expect(canRoleAccessPath("senior_management", path), path).toBe(true);
-    for (const path of ["/inventory/receive", "/warehouse/receive-v2", "/warehouse/return", "/purchase-cycle"])
+    for (const path of ["/inventory/receive", "/warehouse/receive-v2", "/warehouse/return"])
       expect(canRoleAccessPath("senior_management", path), path).toBe(false);
 
     for (const path of [
