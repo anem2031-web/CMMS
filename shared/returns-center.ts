@@ -5,8 +5,8 @@ export type ReturnsCenterPanel = (typeof RETURNS_CENTER_PANELS)[number];
 export const RETURNS_MATERIAL_SOURCES = ["tickets", "pmv2", "operational"] as const;
 export type ReturnsMaterialSource = (typeof RETURNS_MATERIAL_SOURCES)[number];
 
-// Intersection of the existing supplier page and RPC capabilities. This list
-// deliberately excludes technician, IT member, observer and gate security.
+// Existing supplier-return sources and the purchasing menu have a wider audience
+// than the standalone returns center.
 export const RETURNS_CENTER_SUPPLIER_ROLES = [
   "owner", "admin", "warehouse", "delegate", "delegate_manager",
   "maintenance_manager", "general_maintenance_manager", "construction_procurement_manager",
@@ -14,23 +14,18 @@ export const RETURNS_CENTER_SUPPLIER_ROLES = [
   "user", "operator", "supervisor", "purchase_requester", "food_warehouse_manager", "food_warehouse_assistant",
 ] as const;
 const warehouseRoles = new Set(["owner", "admin", "warehouse"]);
-const documentRoles = new Set(["owner", "admin", "warehouse", "senior_management"]);
+export const RETURNS_CENTER_ROLES = ["owner", "admin", "warehouse", "senior_management"] as const;
 
 export function isReturnsCenterReadOnly(role: string | null | undefined): boolean {
   return role === "senior_management";
 }
 
 export function getReturnsCenterPanels(role: string | null | undefined): ReturnsCenterPanel[] {
-  if (!role) return [];
-  const result: ReturnsCenterPanel[] = [];
-  if ((RETURNS_CENTER_SUPPLIER_ROLES as readonly string[]).includes(role)) result.push("suppliers");
-  if (warehouseRoles.has(role) || isReturnsCenterReadOnly(role)) result.push("materials", "specifications");
-  if (documentRoles.has(role)) result.push("documents");
-  return result;
+  return canAccessReturnsCenter(role) ? [...RETURNS_CENTER_PANELS] : [];
 }
 
 export function canAccessReturnsCenter(role: string | null | undefined): boolean {
-  return getReturnsCenterPanels(role).length > 0;
+  return !!role && (RETURNS_CENTER_ROLES as readonly string[]).includes(role);
 }
 
 export function canCreateReturn(role: string | null | undefined): boolean {

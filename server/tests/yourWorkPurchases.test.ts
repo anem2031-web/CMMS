@@ -164,7 +164,11 @@ describe("Personal purchase work reuses actual role and record guards", () => {
         { id: 4, returnNumber: "RTN-4", handoverStatus: "accepted", creatorId: 7, creatorDecision: "pending", resolution: "refund", originalPurchaseValue: "4", currency: "SAR", valuationBasis: "tax_inclusive" },
       ] }), returnTimes: async () => [{ caseId: 1, rejectedAt: "2026-11-28 09:00:00" }, { caseId: 2, resolutionAt: "2026-11-28 10:00:00" }],
     });
-    expect((await readYourWorkPurchases(ctx(user("warehouse")), p)).map(row => row.key)).toEqual(["supplier-return:1", "supplier-return:2"]);
+    const warehouse = await readYourWorkPurchases(ctx(user("warehouse")), p);
+    expect(warehouse.map(row => row.key)).toEqual(["supplier-return:1", "supplier-return:2"]);
+    expect(warehouse[1].href).toBe("/returns-center?tab=suppliers&focusId=2&focusPage=1");
+    const creator = await readYourWorkPurchases(ctx(user("general_maintenance_manager")), p);
+    expect(creator.map(row => row.href)).toEqual(["/purchase-orders?workView=returns&focusId=2&focusPage=1"]);
   });
   it("rejects excluded/inactive original identities before any source read, including admin projections", async () => {
     const p = port();

@@ -176,8 +176,10 @@ export default function PurchaseOrders() {
     if (specificationPage > lastPage) setSpecificationPage(lastPage);
   }, [specifications.data?.total, specificationPage]);
   // Old saved views remain valid for other roles; delegates enter their existing item queue.
-  const canViewReturns = ["delegate", "delegate_manager", "admin", "owner", "maintenance_manager", "general_maintenance_manager", "construction_procurement_manager", "it_manager", "purchase_manager", "accountant", "senior_management", "executive_director", "user", "operator", "technician", "it_member", "supervisor", "purchase_requester", "food_warehouse_manager", "food_warehouse_assistant"].includes(user?.role || "");
+  const canViewReturns = ["delegate", "delegate_manager", "admin", "owner", "maintenance_manager", "general_maintenance_manager", "construction_procurement_manager", "it_manager", "purchase_manager", "accountant", "senior_management", "executive_director", "user", "operator", "technician", "it_member", "supervisor", "purchase_requester", "food_warehouse_manager", "food_warehouse_assistant"].includes(authenticatedUser?.role || "");
   const returnStatus = trpc.supplierReturns.status.useQuery(undefined, { enabled: canViewReturns });
+  const canOpenReturnsCenter = canAccessReturnsCenter(authenticatedUser?.role);
+  const workReturnView = workParams.get("workView") === "returns" && canViewReturns && !canOpenReturnsCenter;
   const canViewDelegateExternal = isDelegateRole(authenticatedUser?.role) && Number(authenticatedUser?.isActive) === 1;
   const canViewFollowup = canViewExternalFollowup(authenticatedUser);
   const view = selectedView === "external" && !canViewDelegateExternal ? (isDelegateRole(user?.role) ? "items" : "actionable")
@@ -187,10 +189,12 @@ export default function PurchaseOrders() {
     if (view === "specifications" && user?.role && !canViewSpecifications) setView("actionable");
   }, [view, user?.role, canViewSpecifications]);
   useEffect(() => {
-    if (savedHistoryState?.view !== "external_followup" && ["maintenance_manager", "general_maintenance_manager", "construction_procurement_manager"].includes(user?.role || "")) {
+    if (workReturnView) {
+      setView("returns");
+    } else if (savedHistoryState?.view !== "external_followup" && ["maintenance_manager", "general_maintenance_manager", "construction_procurement_manager"].includes(user?.role || "")) {
       setView("all");
     }
-  }, [user?.role, savedHistoryState?.view]);
+  }, [user?.role, savedHistoryState?.view, workReturnView]);
   useEffect(() => {
     if (user?.role && !isDelegateRole(user.role) && (view === "items" || view === "completed" || (view === "returns" && !canViewReturns))) {
       setView("actionable");
@@ -900,7 +904,7 @@ export default function PurchaseOrders() {
         {isDelegateRole(user?.role) && <Button variant={view === "completed" ? "default" : "outline"} size="sm" onClick={() => setView("completed")}>{completedLabels[language].title}</Button>}
         {canViewDelegateExternal && <Button variant={view === "external" ? "default" : "outline"} size="sm" onClick={() => setView("external")}>{t.workflow.purchase.delegateExternalMaintenanceTab}</Button>}
         {canViewFollowup && <Button variant={view === "external_followup" ? "default" : "outline"} size="sm" onClick={() => setView("external_followup")}>{externalMaintenanceLabels(language).tab}</Button>}
-        {canViewReturns && returnStatus.data?.enabled && <Button variant={view === "returns" ? "default" : "outline"} size="sm" onClick={() => canAccessReturnsCenter(user?.role) ? setLocation(returnsCenterLink()) : setView("returns")}>{isDelegateRole(user?.role) ? "مرتجعات المستودع" : "المرتجعات"}</Button>}
+        {canViewReturns && returnStatus.data?.enabled && <Button variant={view === "returns" ? "default" : "outline"} size="sm" onClick={() => canOpenReturnsCenter ? setLocation(returnsCenterLink()) : setView("returns")}>{isDelegateRole(user?.role) ? "مرتجعات المستودع" : "المرتجعات"}</Button>}
         {canViewSpecifications && <Button variant={view === "specifications" ? "default" : "outline"} size="sm" onClick={() => setView("specifications")}>مطابقة المواصفات ({specifications.data?.total || 0})</Button>}
         {!isDelegateRole(user?.role) && <Button
           variant={view === "all" ? "default" : "outline"}

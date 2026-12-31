@@ -76,11 +76,9 @@ export function centerStatement(
     ? sql`urgency=${priority} AND ${priority === "critical" ? sql`bucket<>'closed'` : sql`TRUE`}`
     : sql`TRUE`;
   const order = {
-    important: sql`FIELD(urgency,'critical','high','medium','low'),createdMs DESC`,
     oldest: sql`createdMs`,
     newest: sql`createdMs DESC`,
     updated: sql`updatedMs DESC`,
-    longest: sql`bucket='closed',enteredMs IS NULL,enteredMs`,
   }[c.order];
   const groupCounts = centerGroups.map(
     key =>

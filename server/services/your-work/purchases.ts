@@ -9,6 +9,7 @@ import { ROUTED_REVIEW_BLOCKED_PO_STATUSES } from "../../_core/authz/policy";
 import { canReviewPurchaseItem, isRoutedPurchaseItem } from "../../../shared/purchase-item-review";
 import { canReviewPurchaseSpecifications } from "../../../shared/purchase-specifications";
 import { canApprovePricingBundleStage } from "../../../shared/business-role-policy";
+import { canAccessReturnsCenter, returnsCenterLink } from "../../../shared/returns-center";
 import { canReadYourWork, yourWorkMillis, type YourWorkIdentity, type YourWorkItem } from "../../../shared/your-work";
 
 type Stage = "accounting" | "management";
@@ -273,6 +274,9 @@ export async function readYourWorkPurchases(ctx: TrpcContext, overrides: Partial
     }
   }
   if (metadata.tables.has("supplier_return_cases")) {
+    const returnDestination = canAccessReturnsCenter(actor.role)
+      ? returnsCenterLink("suppliers")
+      : "/purchase-orders?workView=returns";
     const returns: any[] = [];
     for (let page = 1;; page++) {
       const value = await port.returns(actor, database, page);
@@ -290,7 +294,7 @@ export async function readYourWorkPurchases(ctx: TrpcContext, overrides: Partial
       if (!warehouse && !creator) continue;
       const recorded = times.get(Number(row.id));
       result.push({ key: `supplier-return:${row.id}`, kind: "supplier_return", reference: row.returnNumber, title: row.itemName, action: "return_followup",
-        href: `/returns-center?tab=suppliers&focusId=${row.id}&focusPage=${row.page}`,
+        href: `${returnDestination}&focusId=${row.id}&focusPage=${row.page}`,
         arrivedAt: yourWorkMillis(warehouse ? recorded?.rejectedAt : row.resolution === "refund" ? recorded?.refundAt : recorded?.resolutionAt) });
     }
   }

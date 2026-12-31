@@ -5,6 +5,7 @@ import { Router } from "wouter";
 import { ticketCenterInput } from "../../shared/ticket-center";
 import { getTicketsPaginated } from "../_core/db/tickets";
 import {
+  CenterControls,
   CenterHead,
   CenterTicket,
   QuickCards,
@@ -143,6 +144,22 @@ it("rejects mismatched branches, fake actor and invalid dates", () => {
     expect(
       ticketCenterInput.safeParse({ group: "follow", ...extra }).success
     ).toBe(false);
+});
+it("offers only newest, oldest and last update and restores obsolete sort choices as newest", () => {
+  const html = renderToStaticMarkup(
+    <CenterControls filter={input} change={vi.fn()} critical={false}
+      toggle={vi.fn()} expanded={false} show={vi.fn()} reset={vi.fn()} />
+  );
+  expect(Array.from(html.matchAll(/<option value="([^"]+)"[^>]*>([^<]+)<\/option>/g), m => [m[1], m[2]])).toEqual([
+    ["newest", "الأحدث"], ["oldest", "الأقدم"], ["updated", "آخر تحديث"]
+  ]);
+  expect(input.order).toBe("newest");
+  for (const order of ["important", "longest"]) {
+    expect(ticketCenterInput.parse({ group: "teams", order })).toEqual({ group: "teams", order: "newest" });
+  }
+  for (const order of ["newest", "oldest", "updated"]) {
+    expect(ticketCenterInput.parse({ group: "open", order }).order).toBe(order);
+  }
 });
 it("renders six cards without persistent tooltip copy and puts age immediately before section", () => {
   const cards = renderToStaticMarkup(

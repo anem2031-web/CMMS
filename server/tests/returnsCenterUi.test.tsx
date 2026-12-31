@@ -7,7 +7,11 @@ import ts from "typescript";
 import { APP_ROLE, canRoleAccessPath } from "../../shared/roles";
 import { isObserver } from "../../shared/observer-policy";
 import { YOUR_WORK_PATH } from "../../shared/your-work";
-import { canAccessReturnsCenter, getReturnsCenterPanels, RETURNS_CENTER_PATH, RETURNS_CENTER_SUPPLIER_ROLES, returnsCenterLink } from "../../shared/returns-center";
+import { canAccessReturnsCenter, getReturnsCenterPanels, RETURNS_CENTER_PATH, RETURNS_CENTER_ROLES, RETURNS_CENTER_SUPPLIER_ROLES, returnsCenterLink } from "../../shared/returns-center";
+import { isTicketInboxPath, isAchievementPage, isOwnerOrAdminRole } from "../../shared/restricted-module-policy";
+import { CUSTODY_PATH, CUSTODY_ROLES } from "../../shared/delegate-custody";
+import { PSCM_PRICING_PATH } from "../../shared/pscm-draft-pricing";
+import { SYSTEM_USAGE_PATH } from "../../shared/system-usage";
 import { returnsCenterLabels } from "../../client/src/i18n/returnsCenter";
 
 const state = vi.hoisted(() => ({ actor: { id: 7, role: "warehouse", isActive: 1 } as any,
@@ -57,11 +61,11 @@ beforeEach(() => {
 });
 
 describe("Returns center: actual active identity and selected-source composition", () => {
-  const supplierRoles = ["owner", "admin", "warehouse", "delegate", "delegate_manager", "maintenance_manager", "general_maintenance_manager", "construction_procurement_manager", "it_manager", "purchase_manager", "accountant", "senior_management", "executive_director", "user", "operator", "supervisor", "purchase_requester", "food_warehouse_manager", "food_warehouse_assistant"];
   it.each(Object.values(APP_ROLE))("shows only existing permitted panels for %s and mounts one source", role => {
     state.actor.role = role;
     const { tree, html } = render();
-    const expected = [...(supplierRoles.includes(role) ? ["suppliers"] : []), ...(["warehouse", "admin", "owner", "senior_management"].includes(role) ? ["materials", "specifications"] : []), ...(["warehouse", "admin", "owner", "senior_management"].includes(role) ? ["documents"] : [])];
+    const expected = ["warehouse", "admin", "owner", "senior_management"].includes(role)
+      ? ["suppliers", "materials", "specifications", "documents"] : [];
     expect(elements(tree, node => node.props?.role === "tab").map(node => node.props.id)).toEqual(expected.map(panel => `returns-tab-${panel}`));
     expect(state.calls).toHaveLength(expected.length ? 1 : 0);
     expect(html.includes("Existing supplier actions")).toBe(expected.includes("suppliers"));
@@ -91,8 +95,8 @@ describe("Returns center: actual active identity and selected-source composition
   });
   it("sanitizes unavailable tabs and unrelated deep-link context before mounting a source", () => {
     state.actor.role = "accountant"; state.search = "tab=materials&source=operational&ticketId=999&itemId=456";
-    expect(render().html).toContain("Existing supplier actions");
-    expect(state.calls).toEqual([{ component: "suppliers", props: { centerMode: true, search: "", readOnly: false } }]);
+    expect(render().html).toContain(returnsCenterLabels("ar").forbidden);
+    expect(state.calls).toEqual([]);
     state.actor.role = "warehouse"; state.search = "tab=materials&source=unknown&ticketId=999"; render();
     expect(state.calls).toEqual([{ component: "tickets", props: { section: "returns", embedded: true, search: "" } }]);
     expect(returnsCenterSelection("tab=javascript:bad&source=pmv2", getReturnsCenterPanels("warehouse"))).toEqual({ panel: "suppliers", source: "pmv2" });
@@ -216,26 +220,37 @@ describe("Actual sidebar and direct layout expressions keep the new center outsi
       ${["canSeeItem", "canSeeSection", "getNestedValue"].map(name => declarations.get(name)).join("\n")}
       const NAV_SECTIONS = ${values.get("NAV_SECTIONS")};
       const role = ${values.get("role")};
+      const activeOwnerOrAdmin = ${values.get("activeOwnerOrAdmin")};
       const returnsCenterAccess = ${values.get("returnsCenterAccess")};
       const canAccessCurrentPath = ${values.get("canAccessCurrentPath")};
       const permittedSections = ${values.get("permittedSections")};
       return { returnsCenterAccess, canAccessCurrentPath, paths: permittedSections.flatMap(section => section.items.map(item => item.path)) };
     })()`;
     return vm.runInNewContext(ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText,
-      { ...icons, user: { id: 7, role: projectedRole }, authenticatedUser: { id: 7, role: actualRole }, location,
+      { ...icons, user: { id: 7, role: projectedRole }, authenticatedUser: { id: 7, role: actualRole, isActive: 1 }, location,
+        CUSTODY_PATH, CUSTODY_ROLES, PSCM_PRICING_PATH, SYSTEM_USAGE_PATH, RETURNS_CENTER_ROLES,
+        custodyAccess: false, systemUsageAccess: false, achievementAccess: false, isTicketInboxPath, isAchievementPage, isOwnerOrAdminRole,
         authLoading: false, t: {}, useMemo: (work: any) => work(), approvedDocumentsAccess: false,
         approvedPricingDocumentPageAllowed: () => false, isObserver, canRoleAccessPath, canAccessReturnsCenter, RETURNS_CENTER_PATH, RETURNS_CENTER_SUPPLIER_ROLES, YOUR_WORK_PATH });
   }
-  it("hides only the new center for an actual observer projected as admin, without removing legacy navigation or archive access", () => {
+  it("blocks a projected observer from the center without removing legacy archive access", () => {
     const observer = sidebar("observer", "admin"), admin = sidebar("admin", "admin");
     expect(observer.returnsCenterAccess).toBe(false); expect(observer.canAccessCurrentPath).toBe(false);
     expect(observer.paths).not.toContain(RETURNS_CENTER_PATH);
-    expect(observer.paths).toEqual(admin.paths.filter((path: string) => path !== RETURNS_CENTER_PATH));
+    expect(admin.paths).toContain(RETURNS_CENTER_PATH);
+    expect(observer.paths).not.toContain("/maintenance-team-tickets");
+    expect(observer.paths).not.toContain("/tickets/inbox");
     expect(observer.paths).toContain("/inventory"); expect(observer.paths).toContain("/purchase-orders");
     expect(sidebar("observer", "admin", "/warehouse/returns").canAccessCurrentPath).toBe(true);
     expect(sidebar("observer", "admin", "/returns-center?tab=documents").canAccessCurrentPath).toBe(false);
   });
-  it.each(["owner", "admin", "warehouse"])("keeps the real %s center menu and direct route available", role => {
+  it.each(["maintenance_manager","general_maintenance_manager","construction_procurement_manager","delegate","delegate_manager","accountant","executive_director"])("keeps purchasing but hides the center and rejects direct access for %s", role => {
+    const actual = sidebar(role, role, "/returns-center?tab=suppliers");
+    expect(actual.paths).not.toContain(RETURNS_CENTER_PATH);
+    expect(actual.paths).toContain("/purchase-orders");
+    expect(actual.canAccessCurrentPath).toBe(false);
+  });
+  it.each(["owner", "admin", "warehouse", "senior_management"])("keeps the real %s center menu and direct route available", role => {
     const actual = sidebar(role, role, "/returns-center?tab=materials&source=pmv2");
     expect(actual.returnsCenterAccess).toBe(true); expect(actual.canAccessCurrentPath).toBe(true);
     expect(actual.paths.filter((path: string) => path === RETURNS_CENTER_PATH)).toHaveLength(1);

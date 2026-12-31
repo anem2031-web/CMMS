@@ -18,9 +18,11 @@ export const ticketCenterInput = z
     branch: z
       .enum([...centerBranches.follow, ...centerBranches.purchases])
       .optional(),
+    // Restore retired sort values from older browser history and clients.
     order: z
-      .enum(["important", "oldest", "newest", "updated", "longest"])
-      .default("important"),
+      .enum(["newest", "oldest", "updated", "important", "longest"])
+      .default("newest")
+      .transform(order => order === "important" || order === "longest" ? "newest" : order),
     wait: z.enum(["short", "day", "long"]).optional(),
     team: z.string().trim().min(1).max(200).optional(),
     owner: z

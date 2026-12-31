@@ -2,7 +2,7 @@ import { noteChoice } from "@/lib/interface-timestamps";
 import { trpc } from "@/lib/trpc";
 import { readHistoryEntryState, writeHistoryEntryState } from "@/lib/backStack";
 import { summarizeSubTicketFamily, TICKET_CLOSED_STATUSES } from "@shared/ticketUiRules";
-import { type CenterFilter } from "@shared/ticket-center";
+import { ticketCenterInput, type CenterFilter } from "@shared/ticket-center";
 import { CenterControls, CenterFilters, CenterHead, CenterTicket, QuickCards } from "./TicketCenter";
 import { useLocation, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -84,8 +84,11 @@ export default function GeneralTicketsList() {
   );
   const [search, setSearch] = useState(savedHistoryState?.search ?? "");
   const [statusFilter, setStatusFilter] = useState(savedHistoryState?.statusFilter ?? "all");
-  const [center,setCenter]=useState<CenterFilter>(savedHistoryState?.center??{
-    group:searchParams.get("status")==="all"?"all":"open",order:"important"
+  const [center,setCenter]=useState<CenterFilter>(() => {
+    const saved = ticketCenterInput.safeParse(savedHistoryState?.center);
+    return saved.success ? saved.data : ticketCenterInput.parse({
+      group: searchParams.get("status") === "all" ? "all" : "open",
+    });
   });
   const [detailId,setDetailId]=useState(savedHistoryState?.detailId);
   const [showFilters,setShowFilters]=useState(false);
@@ -141,7 +144,7 @@ export default function GeneralTicketsList() {
     setCenter(next);
   }
   function resetCenter(){
-    setCenter({group:"open",order:"important"});
+    setCenter(ticketCenterInput.parse({group:"open"}));
     setStatusFilter("all");setPriorityFilter("all");setSiteFilter("all");
     setSectionFilter("all");setTechnicianFilter("all");setSearch("");
   }
@@ -259,7 +262,7 @@ export default function GeneralTicketsList() {
 
       <QuickCards filter={center} change={changeCenter} counts={ticketsData?.centerCounts}/>
       <div className="flex flex-wrap gap-3 items-end">
-        <div className="flex flex-col gap-1 flex-1 min-w-[200px]">
+        <div className="flex flex-col gap-1 flex-1 min-w-[200px] lg:flex-[0.5_1_0%]">
           <span className="text-xs text-muted-foreground">{t.common.search}</span>
           <div className="relative">
             <Search className={`absolute top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground ${dir === "rtl" ? "right-3" : "left-3"}`} />

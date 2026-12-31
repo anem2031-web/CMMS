@@ -4,7 +4,7 @@ import { YOUR_WORK_PATH } from "@shared/your-work";
 import { canAccessSystemUsage, SYSTEM_USAGE_PATH } from "@shared/system-usage";
 import { canReadAchievementTickets, isAchievementPage, isTicketInboxPath, isOwnerOrAdminRole } from "@shared/restricted-module-policy";
 import { YourWorkSidebarLink } from "@/pages/your-work/YourWork";
-import { canAccessReturnsCenter, RETURNS_CENTER_PATH, RETURNS_CENTER_SUPPLIER_ROLES } from "@shared/returns-center";
+import { canAccessReturnsCenter, RETURNS_CENTER_PATH, RETURNS_CENTER_ROLES, RETURNS_CENTER_SUPPLIER_ROLES } from "@shared/returns-center";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { businessHomePath, isBusinessGuardedRole } from "@shared/business-role-policy";
 import { ticketTeamNotificationPath } from "@shared/maintenance-team-tickets/warehouse-navigation";
@@ -104,7 +104,7 @@ const NAV_SECTIONS: NavSection[] = [
       { icon: ClipboardList, labelKey: "nav.operationalIssues", path: "/operational-issues",
         roles: ["maintenance_manager","general_maintenance_manager","construction_procurement_manager","it_manager","warehouse","owner","admin"] },
       { icon: ClipboardList, labelKey: "nav.maintenanceTeamTickets", path: "/maintenance-team-tickets",
-        roles: ["technician","it_manager","warehouse","maintenance_manager","general_maintenance_manager","construction_procurement_manager","owner","admin"] },
+        roles: ["owner","admin"] },
       { icon: Inbox,         labelKey: "nav.ticketsInbox", path: "/tickets/inbox",
         roles: ["owner","admin"] },
       { icon: Lightbulb,     labelKey: "nav.improvementIdeas", path: "/improvement-ideas" },
@@ -147,7 +147,7 @@ const NAV_SECTIONS: NavSection[] = [
       { icon: ShoppingBag, labelKey: "nav.delegatePricingBundles", path: "/delegate-pricing-bundles",
         roles: ["delegate", "delegate_manager","accountant","senior_management","owner","admin"] },
       { icon: RotateCcw, labelKey: "nav.returnsCenter", path: "/returns-center",
-        roles: [...RETURNS_CENTER_SUPPLIER_ROLES] },
+        roles: [...RETURNS_CENTER_ROLES] },
       { icon: Truck, labelKey: "nav.purchaseCycle", path: "/purchase-cycle", roles: ["delegate", "delegate_manager","warehouse","senior_management","owner","admin"] },
       { icon: FileStack, labelKey: "nav.delegateCustody", path: CUSTODY_PATH, roles: [...CUSTODY_ROLES] },
       { icon: FileStack, labelKey: "nav.documentsCenter", path: "/documents",
@@ -593,16 +593,16 @@ function DashboardLayoutContent({ children, setSidebarWidth }: { children: React
   };
 
   const role = user?.role || "user";
-  const returnsCenterAccess = canAccessReturnsCenter(authenticatedUser?.role ?? role);
+  const returnsCenterAccess = Number(authenticatedUser?.isActive) === 1 && canAccessReturnsCenter(authenticatedUser?.role);
   const systemUsageAccess = canAccessSystemUsage(authenticatedUser);
   const achievementAccess = canReadAchievementTickets(authenticatedUser);
-  const inboxAccess = isOwnerOrAdminRole(authenticatedUser?.role) && Number(authenticatedUser?.isActive)===1;
+  const activeOwnerOrAdmin = isOwnerOrAdminRole(authenticatedUser?.role) && Number(authenticatedUser?.isActive) === 1;
 
   // Prevent direct-URL access to modules explicitly removed from the derived roles.
   const approvedDocumentsAccess = canReadApprovedPricingDocuments(user);
   const custodyAccess = !!authenticatedUser && "custodyCenterEnabled" in authenticatedUser &&
     authenticatedUser.custodyCenterEnabled === true && canRoleAccessPath(authenticatedUser.role, CUSTODY_PATH);
-  const canAccessCurrentPath = !authLoading && (isTicketInboxPath(location) ? inboxAccess : location.split(/[?#]/, 1)[0] === CUSTODY_PATH
+  const canAccessCurrentPath = !authLoading && (isTicketInboxPath(location) ? activeOwnerOrAdmin : location.split(/[?#]/, 1)[0] === CUSTODY_PATH
     ? custodyAccess
     : location.split(/[?#]/, 1)[0] === SYSTEM_USAGE_PATH
     ? systemUsageAccess
@@ -638,13 +638,14 @@ function DashboardLayoutContent({ children, setSidebarWidth }: { children: React
         items: s.items
           .filter(item => canSeeItem(item, role) && canRoleAccessPath(role, item.path) && (item.path !== RETURNS_CENTER_PATH || returnsCenterAccess) && (item.path !== SYSTEM_USAGE_PATH || systemUsageAccess)
             && (item.path !== "/achievement" || achievementAccess)
-            && (!isTicketInboxPath(item.path) || inboxAccess)
+            && (!isTicketInboxPath(item.path) || activeOwnerOrAdmin)
+            && (item.path !== "/maintenance-team-tickets" || activeOwnerOrAdmin)
             && (item.path !== CUSTODY_PATH || custodyAccess)
             || approvedDocumentsAccess && item.path === "/documents")
           .map(item => ({ ...item, label: getNestedValue(t, item.labelKey) })),
       }))
       .filter(s => s.items.length > 0);
-  }, [t, role, approvedDocumentsAccess, returnsCenterAccess, systemUsageAccess, achievementAccess, custodyAccess, inboxAccess]);
+  }, [t, role, approvedDocumentsAccess, returnsCenterAccess, systemUsageAccess, achievementAccess, custodyAccess, activeOwnerOrAdmin]);
 
   const permittedItemsByPath = useMemo(() => new Map(
     permittedSections.flatMap(section => section.items).map(item => [item.path, item]),

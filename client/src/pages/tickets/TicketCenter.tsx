@@ -228,14 +228,8 @@ export function CenterControls({
           change({ ...filter, order: e.target.value as CenterFilter["order"] })
         }
       >
-        <option value="important">
-          {l("الأهم أولًا", "Priority", "اہم پہلے")}
-        </option>
-        <option value="longest">
-          {l("الأطول انتظارًا", "Longest wait", "طویل انتظار")}
-        </option>
-        <option value="oldest">{l("الأقدم", "Oldest", "پرانے")}</option>
         <option value="newest">{l("الأحدث", "Newest", "نئے")}</option>
+        <option value="oldest">{l("الأقدم", "Oldest", "پرانے")}</option>
         <option value="updated">
           {l("آخر تحديث", "Last update", "آخری تبدیلی")}
         </option>
