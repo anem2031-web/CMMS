@@ -38,19 +38,24 @@ export async function reviewUntaxedSupplier(reader: Reader, name: string, id?: n
 
 // The ranked supplier search is limited to active suggestions. A VAT conflict
 // check must also find inactive records and must never include pending candidates.
-export async function reviewPurchaseSupplier(reader: Reader, vat: string, id?: number) {
-  const number = normalizeSupplierVat(vat);
-  if (!validSupplierVat(number)) return { selected: null, error: "الرقم الضريبي غير صالح." };
+export async function supplierVatRows(reader: Reader, number: string, id?: number) {
+  if (!validSupplierVat(number)) throw new Error("Invalid supplier VAT lookup");
   // Fixed digit classes cover legacy Arabic, Persian and mixed-script numbers.
   const pattern = "^" + Array.from(number, digit =>
     `[${digit}${"٠١٢٣٤٥٦٧٨٩"[Number(digit)]}${"۰۱۲۳۴۵۶۷۸۹"[Number(digit)]}]`).join("") + "$";
-  const rows = await reader.select({
+  return reader.select({
     id: suppliers.id, nameAr: suppliers.nameAr, nameEn: suppliers.nameEn,
     taxNumber: suppliers.taxNumber, isActive: suppliers.isActive, vatUnregistered: suppliers.vatUnregistered,
   }).from(suppliers).where(or(
     id === undefined ? undefined : eq(suppliers.id, id),
     sql`TRIM(${suppliers.taxNumber}) REGEXP ${pattern}`,
   )).orderBy(suppliers.id);
+}
+
+export async function reviewPurchaseSupplier(reader: Reader, vat: string, id?: number) {
+  const number = normalizeSupplierVat(vat);
+  if (!validSupplierVat(number)) return { selected: null, error: "الرقم الضريبي غير صالح." };
+  const rows = await supplierVatRows(reader, number, id);
   const selected = rows.find(row => row.id === id) ?? null;
   if (id !== undefined) {
     if (!selected || !Number(selected.isActive)) {

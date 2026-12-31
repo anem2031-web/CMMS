@@ -2864,6 +2864,8 @@ export const warehouseReceipts = mysqlTable("warehouse_receipts", {
 	vendorName: varchar({ length: 300 }),
 	vendorNameEn: varchar({ length: 300 }),
 	vendorTaxNumber: varchar({ length: 50 }),
+	// Purchase receipt VAT status at confirmation. Legacy and independent receipts remain NULL.
+	vatUnregistered: tinyint(),
 	// 2B-2: المورد المركزي المختار، أو مرشح المورد الجديد عند عدم وجوده.
 	catalogSupplierId: int(),
 	supplierCandidateId: int(),

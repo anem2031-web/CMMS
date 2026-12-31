@@ -1917,6 +1917,7 @@ export async function createWarehouseReceiptV2(data: {
   vendorName?:      string;
   vendorNameEn?:    string;
   vendorTaxNumber?: string;
+  vatUnregistered?: 0 | 1;
   catalogSupplierId?: number;
   supplierCandidateId?: number;
   invoiceNumber?:   string;

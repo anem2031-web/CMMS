@@ -54,11 +54,6 @@ vi.mock("../_core/inventory-lots", () => ({}));
 vi.mock("../services/inventory-book-summary", () => ({}));
 vi.mock("../_core/catalog-item-matching", () => ({}));
 vi.mock("../_core/catalog-item-identity-publication", () => ({}));
-vi.mock("../_core/catalog-audit", () => ({
-  catalogAuditRequestMeta: () => ({}),
-  catalogAuditJson: JSON.stringify,
-  pickAuditValues: () => ({}),
-}));
 const app = router({
   catalog: catalogRouter,
   centerCategories: centerCategoriesRouter,
@@ -488,7 +483,10 @@ function catalogStore(...reads: unknown[][]) {
       where: () => {
         const rows = reads.shift();
         if (!rows) throw Error("Unexpected catalog read");
-        return Object.assign([...rows], { limit: async () => rows, orderBy: async () => rows });
+        return Object.assign([...rows], {
+          limit: () => Object.assign([...rows], { for: async () => rows }),
+          orderBy: async () => rows,
+        });
       },
     }),
   }));
@@ -556,7 +554,7 @@ describe("Catalog maintenance and suppliers through isolated tRPC routers", () =
       .rejects.toMatchObject({code:"BAD_REQUEST"});
     expect(store.transaction).not.toHaveBeenCalled();
   });
-  it("persists an explicit VAT-free master without a tax number and does not allow later conversion", async () => {
+  it("requires explicit registration before assigning a VAT number to a VAT-free master", async () => {
     const store = catalogStore([], [{ id: 77, vatUnregistered: 1 }]);
     const suppliers = caller().catalog.suppliers;
     const id = await suppliers.create({ nameAr:"A", nameEn:"A", vatUnregistered:true });
@@ -574,8 +572,46 @@ describe("Catalog maintenance and suppliers through isolated tRPC routers", () =
     await expect(caller().catalog.suppliers.create({nameAr:"A",nameEn:"A",taxNumber:"٣١٠٠٠٠٠٠٠٠٠٠٠٠٣"})).rejects.toMatchObject({code:"CONFLICT"});
     expect(store.transaction).not.toHaveBeenCalled();
   });
+  it.each([
+    { id:77, vatUnregistered:0, taxNumber:"310000000000003", isActive:1 },
+    { id:77, vatUnregistered:1, taxNumber:null, isActive:0 },
+  ])("accepts the supplier's own VAT number or registration of a previously unregistered supplier %j", async existing => {
+    const store=catalogStore([existing],existing.taxNumber ? [existing] : []);
+    await caller().catalog.suppliers.update({id:77,vatUnregistered:false,taxNumber:"٣١٠٠٠٠٠٠٠٠٠٠٠٠٣"});
+    expect(store.set).toHaveBeenCalledWith({vatUnregistered:0,taxNumber:"310000000000003"});
+  });
+  it("clears the number when deregistering and audits both values", async () => {
+    const store=catalogStore([{id:77,vatUnregistered:0,taxNumber:"310000000000003"}]);
+    await caller().catalog.suppliers.update({id:77,vatUnregistered:true});
+    expect(store.set).toHaveBeenCalledWith({vatUnregistered:1,taxNumber:null});
+    expect(store.values).toHaveBeenCalledWith(expect.objectContaining({
+      entityType:"supplier",entityId:77,action:"update",
+      oldValues:expect.stringContaining("310000000000003"),newValues:expect.stringContaining("vatUnregistered"),
+    }));
+  });
+  it.each([{taxNumber:""},{taxNumber:"310000000000001"},{taxNumber:"3x3"},{phone:"555"},
+    {vatUnregistered:true,taxNumber:"310000000000003"},{vatUnregistered:false}])("blocks invalid or incomplete changes %j",async patch=>{
+    const store=catalogStore([{id:77,vatUnregistered:0,taxNumber:null}]);
+    await expect(caller().catalog.suppliers.update({id:77,...patch})).rejects.toMatchObject({code:"BAD_REQUEST"});
+    expect(store.set).not.toHaveBeenCalled();
+  });
+  it("lets a status-only action deactivate an incomplete supplier",async()=>{
+    const store=catalogStore([{id:77,vatUnregistered:0,taxNumber:null}]);
+    await caller().catalog.suppliers.update({id:77,isActive:false});
+    expect(store.set).toHaveBeenCalledWith({isActive:false});
+  });
+  it("names other matching active and inactive suppliers but excludes the edited supplier",async()=>{
+    const taxNumber="310000000000003";
+    const row={id:77,nameAr:"SELF",vatUnregistered:0,taxNumber};
+    const store=catalogStore([row],[row,{id:2,nameAr:"Red",taxNumber,isActive:1},{id:3,nameAr:"Blue",taxNumber,isActive:0}]);
+    await expect(caller().catalog.suppliers.update({id:77,taxNumber})).rejects.toMatchObject({
+      code:"CONFLICT",message:expect.stringMatching(/^(?!.*SELF).*Red.*Blue.*غير نشط/),
+    });
+    expect(store.set).not.toHaveBeenCalled();
+  });
   it("takes only a numeric supplier ID, even for edits containing private contact details", async () => {
-    const store = catalogStore([], [], [{ id: 77 }]);
+    const row = { id:77, taxNumber:"310000000000003", vatUnregistered:0 };
+    const store = catalogStore([], [], [row], [row]);
     const suppliers = caller().catalog.suppliers;
     const id = await suppliers.create({
       nameAr: "private",

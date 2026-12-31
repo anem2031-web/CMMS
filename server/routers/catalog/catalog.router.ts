@@ -3,7 +3,7 @@ import { catalogImportExportRouter } from "./catalogImportExport.router";
 import { catalogItemImageSchema, assertCatalogImageUpload, saveRequiredCatalogImage } from "./item-image";
 import { attachments } from "../../../drizzle/schema";
 import { normalizeSupplierVat, validSupplierVat } from "../../../shared/purchase-receipt-totals";
-import { reviewPurchaseSupplier } from "../../services/inventory/purchaseReceiptSupplier";
+import { supplierVatRows } from "../../services/inventory/purchaseReceiptSupplier";
 import { matchSuppliers, normalizeSupplierName } from "../../_core/catalog-supplier-matching";
 import { applyAiSemanticDiscovery, extractNormalizedMeasurements, normalizeCatalogItemText, normalizeSupplierItemCode, rankCatalogItemMatches, type CatalogAiUsageEvent } from "../../_core/catalog-item-matching";
 import { candidateReviewDisplayName, decidedPeerIds, findExactCatalogDuplicate, findExactPendingCandidateDuplicate, normalizeCandidatePair, sameItemGroupIds, sameItemPrimaryForCandidate } from "../../_core/catalog-item-candidate-review";
@@ -47,6 +47,26 @@ import {
   type InsertCatalogItemSpec,
   type InsertCatalogAuditLog,
 } from "../../../drizzle/schema";
+
+async function catalogVatValues(
+  reader: Parameters<typeof supplierVatRows>[0], unregistered: boolean, rawNumber?: string | null, editingId?: number,
+) {
+  const taxNumber = normalizeSupplierVat(rawNumber ?? "");
+  if (unregistered) {
+    if (taxNumber) throw new TRPCError({ code: "BAD_REQUEST", message: "لا يمكن إدخال رقم ضريبي لمورد غير مسجل ضريبيًا." });
+    return { vatUnregistered: 1, taxNumber: null };
+  }
+  if (!validSupplierVat(taxNumber)) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "أدخل رقمًا ضريبيًا من 15 رقمًا يبدأ وينتهي بالرقم 3." });
+  }
+  const conflicts = (await supplierVatRows(reader, taxNumber)).filter(row => row.id !== editingId);
+  if (conflicts.length) {
+    const names = conflicts.map(row =>
+      `${row.nameAr || row.nameEn} (#${row.id})${Number(row.isActive) ? "" : " (غير نشط)"}`).join("، ");
+    throw new TRPCError({ code: "CONFLICT", message: `الرقم الضريبي مستخدم لدى ${names}.` });
+  }
+  return { vatUnregistered: 0, taxNumber };
+}
 
 async function loadCandidateDuplicateDecisions(db: any, candidateId: number): Promise<any[]> {
   return await db.select().from(catalogItemCandidateDuplicateDecisions).where(or(
@@ -2030,8 +2050,8 @@ create: catalogItemManagerProcedure
     create: catalogProcedure
       .input(z.object({
         vatUnregistered: z.boolean().default(false),
-        nameAr:         z.string().min(1, "الاسم بالعربية مطلوب"),
-        nameEn:         z.string().min(1, "الاسم بالإنجليزية مطلوب"),
+        nameAr:         z.string().trim().min(1, "الاسم بالعربية مطلوب"),
+        nameEn:         z.string().trim().min(1, "الاسم بالإنجليزية مطلوب"),
         contactName:    z.string().optional(),
         phone:          z.string().optional(),
         email:          z.string().email("البريد الإلكتروني غير صحيح").optional().or(z.literal("")),
@@ -2046,14 +2066,7 @@ create: catalogItemManagerProcedure
         const db = await getDb();
         if (!db) throw new Error("Database unavailable");
 
-        const taxNumber = normalizeSupplierVat(input.taxNumber ?? "");
-        if (input.vatUnregistered) {
-          if (taxNumber) throw new TRPCError({ code: "BAD_REQUEST", message: "لا يمكن إدخال رقم ضريبي لمورد غير مسجل ضريبيًا." });
-        } else {
-          if (!validSupplierVat(taxNumber)) throw new TRPCError({ code: "BAD_REQUEST", message: "أدخل رقمًا ضريبيًا من 15 رقمًا يبدأ وينتهي بالرقم 3." });
-          const { error } = await reviewPurchaseSupplier(db, taxNumber);
-          if (error) throw new TRPCError({ code: "CONFLICT", message: error });
-        }
+        const vat = await catalogVatValues(db, input.vatUnregistered, input.taxNumber);
 
         const existing = await db
           .select({ id: catalogSuppliers.id })
@@ -2075,8 +2088,7 @@ create: catalogItemManagerProcedure
           phone:          input.phone?.trim()       || null,
           email:          input.email?.trim()       || null,
           address:        input.address?.trim()     || null,
-          taxNumber:      taxNumber || null,
-          vatUnregistered: input.vatUnregistered ? 1 : 0,
+          ...vat,
           commercialRegistration: input.commercialRegistration?.trim() || null,
           country:        input.country?.trim()     || null,
           notes:          input.notes?.trim()       || null,
@@ -2104,9 +2116,10 @@ create: catalogItemManagerProcedure
     // تعديل مورد
     update: catalogProcedure
       .input(z.object({
-        id:             z.number(),
-        nameAr:         z.string().min(1).optional(),
-        nameEn:         z.string().min(1).optional(),
+        id:             z.number().int().positive(),
+        vatUnregistered: z.boolean().optional(),
+        nameAr:         z.string().trim().min(1).optional(),
+        nameEn:         z.string().trim().min(1).optional(),
         contactName:    z.string().optional(),
         phone:          z.string().optional(),
         email:          z.string().email().optional().or(z.literal("")),
@@ -2149,21 +2162,24 @@ create: catalogItemManagerProcedure
         if (data.phone          !== undefined) updateData.phone          = data.phone?.trim()       || null;
         if (data.email          !== undefined) updateData.email          = data.email?.trim()       || null;
         if (data.address        !== undefined) updateData.address        = data.address?.trim()     || null;
-        if (data.taxNumber      !== undefined) updateData.taxNumber      = data.taxNumber?.trim()   || null;
         if (data.commercialRegistration !== undefined) updateData.commercialRegistration = data.commercialRegistration?.trim() || null;
         if (data.country        !== undefined) updateData.country        = data.country?.trim()     || null;
         if (data.notes          !== undefined) updateData.notes          = data.notes?.trim()       || null;
         if (data.isManufacturer !== undefined) updateData.isManufacturer = data.isManufacturer;
         if (data.isActive       !== undefined) updateData.isActive       = data.isActive;
 
-        const existingRows = await db.select().from(catalogSuppliers).where(eq(catalogSuppliers.id, id)).limit(1);
-        const existing = existingRows[0] as any;
-        if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "المورد غير موجود" });
-        if (existing.vatUnregistered && updateData.taxNumber) {
-          throw new TRPCError({ code: "BAD_REQUEST", message: "لا يمكن إضافة رقم ضريبي لمورد غير مسجل ضريبيًا." });
-        }
-
+        // Activating/deactivating a supplier is independent of saving the edit dialog.
+        const statusOnly = data.isActive !== undefined && !Object.entries(data)
+          .some(([key, value]) => key !== "isActive" && value !== undefined);
         await (db as any).transaction(async (tx: any) => {
+          const [existing] = await tx.select().from(catalogSuppliers).where(eq(catalogSuppliers.id, id)).limit(1).for("update");
+          if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "المورد غير موجود" });
+          if (!statusOnly) {
+            const unregistered = data.vatUnregistered ?? (Number(existing.vatUnregistered) === 1);
+            const number = data.taxNumber ?? (unregistered ? null : existing.taxNumber);
+            const vat = await catalogVatValues(tx, unregistered, number, id);
+            if (data.vatUnregistered !== undefined || data.taxNumber !== undefined) Object.assign(updateData, vat);
+          }
           await tx
             .update(catalogSuppliers)
             .set(updateData)

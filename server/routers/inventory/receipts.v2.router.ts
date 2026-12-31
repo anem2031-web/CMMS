@@ -607,6 +607,7 @@ export const receiptsV2Router = router({
           vendorName:       input.vendorName,
           vendorNameEn:     input.vendorNameEn,
           vendorTaxNumber:  input.vatUnregistered ? undefined : input.vendorTaxNumber,
+          vatUnregistered:  input.vatUnregistered ? 1 : 0,
           catalogSupplierId: input.catalogSupplierId,
           invoiceDiscount:  (input.invoiceDiscount ?? 0).toFixed(2),
           invoiceNumber:    input.invoiceNumber,

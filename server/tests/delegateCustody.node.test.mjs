@@ -31,11 +31,28 @@ test("direct catalogue receipts require an explicit non-registration flag, no VA
     INSERT INTO catalog_suppliers VALUES(93,NULL,0);`);
   assert.equal((await first()).status,"review");
   exec("UPDATE catalog_suppliers SET vatUnregistered=1");
+  assert.equal((await first()).status,"review","legacy missing number is not proof");
+  exec("UPDATE warehouse_receipts SET vatUnregistered=1");
   assert.equal((await first()).status,"available");
+  exec("UPDATE catalog_suppliers SET vatUnregistered=0,taxNumber='310000000000003'");
+  assert.equal((await first()).status,"available","old VAT-free receipt survives registration");
   await issue(input());
   const row=one("SELECT unregisteredSupplierId,vendorTaxNumber FROM custody_statement_invoices");
   assert.equal(row.unregisteredSupplierId,93);
   assert.equal(row.vendorTaxNumber,null);
+});
+
+test("a registered invoice keeps its original VAT after deregistration and number changes",async t=>{
+  const {exec,first,issue,input,one}=await issuance(t);
+  exec("INSERT INTO catalog_suppliers VALUES(93,NULL,1); UPDATE warehouse_receipts SET catalogSupplierId=93");
+  assert.equal((await first()).status,"available","legacy registered invoice");
+  exec("UPDATE warehouse_receipts SET vatUnregistered=0");
+  assert.equal((await first()).status,"available");
+  await issue(input());
+  exec("UPDATE catalog_suppliers SET vatUnregistered=0,taxNumber='320000000000003'");
+  const row=one("SELECT vendorTaxNumber,unregisteredSupplierId FROM custody_statement_invoices");
+  assert.equal(row.vendorTaxNumber,"310000000000003");
+  assert.equal(row.unregisteredSupplierId,null);
 });
 
 test("non-registered supplier requires explicit approval, matching receipt and zero tax before issue",async t=>{
@@ -49,7 +66,9 @@ test("non-registered supplier requires explicit approval, matching receipt and z
     INSERT INTO catalog_suppliers VALUES(93,NULL,1);
     UPDATE warehouse_receipts SET catalogSupplierId=93`);
   assert.equal((await first()).status,"available");
-  for(const change of ["UPDATE catalog_suppliers SET taxNumber='310000000000003'",
+  exec("UPDATE catalog_suppliers SET vatUnregistered=0,taxNumber='310000000000003'");
+  assert.equal((await first()).status,"available","legacy approval survives later registration");
+  for(const change of ["UPDATE warehouse_receipts SET vatUnregistered=0",
     "UPDATE catalog_supplier_candidates SET receiptId=2","UPDATE catalog_supplier_candidates SET vatUnregistered=0",
     "UPDATE warehouse_receipt_items SET taxRate='15'","UPDATE catalog_supplier_candidates SET status='linked_existing'"]){
     exec("SAVEPOINT tmp");exec(change);
@@ -297,7 +316,7 @@ for (const [sql, code] of [
 
 test("a supplier VAT and invoice number collision outside the selected IDs is detected without exposing the other receipt", async t => {
   const { first, exec } = fixture(t);
-  exec("INSERT INTO warehouse_receipts SELECT 2,'RCV-2',11,3,status,vendorName,vendorTaxNumber,invoiceNumber,invoiceDate,subtotal,taxAmount,grandTotal,0,NULL,NULL,NULL,'0.00' FROM warehouse_receipts");
+  exec("INSERT INTO warehouse_receipts SELECT 2,'RCV-2',11,3,status,vendorName,vendorTaxNumber,invoiceNumber,invoiceDate,subtotal,taxAmount,grandTotal,0,NULL,NULL,NULL,'0.00',NULL FROM warehouse_receipts");
   assert.equal((await first()).status, "review");
   exec("UPDATE warehouse_receipts SET vendorTaxNumber='320000000000003' WHERE id=2");
   assert.equal((await first()).status, "available");
@@ -305,7 +324,7 @@ test("a supplier VAT and invoice number collision outside the selected IDs is de
 
 test("equal numbers from different suppliers stay independent and retain their own delegate", async t => {
   const { exec, read, history } = fixture(t);
-  exec(`INSERT INTO warehouse_receipts VALUES (2,'RCV-2',12,1,'confirmed','مورد آخر','320000000000003','F-99','2027-01-20','1.01','0.15','1.16',0,NULL,NULL,NULL,'0.00');
+  exec(`INSERT INTO warehouse_receipts VALUES (2,'RCV-2',12,1,'confirmed','مورد آخر','320000000000003','F-99','2027-01-20','1.01','0.15','1.16',0,NULL,NULL,NULL,'0.00',NULL);
     INSERT INTO purchase_orders VALUES (12,8,9);
     INSERT INTO purchase_order_items VALUES (23,12,3,6,'GROUP');
     INSERT INTO warehouse_receipt_items VALUES (33,2,'مفتاح','0.500','متر','2.0100','15','0.15','1.16',23);
@@ -420,7 +439,7 @@ test("bounds bulk reads by chunks, deduplicates IDs and never consults another c
   assert.deepEqual(await read([]), []);
   assert.equal(queries.length, 0);
   const ids = Array.from({length:501}, (_,i) => i+1);
-  for (const id of ids.slice(1)) exec(`INSERT INTO warehouse_receipts VALUES (${id},'RCV-${id}',10,1,'confirmed','مورد','310000000000003','N-${id}','2027-01-19','1.00','0.15','1.15',0,NULL,NULL,NULL,'0.00')`);
+  for (const id of ids.slice(1)) exec(`INSERT INTO warehouse_receipts VALUES (${id},'RCV-${id}',10,1,'confirmed','مورد','310000000000003','N-${id}','2027-01-19','1.00','0.15','1.15',0,NULL,NULL,NULL,'0.00',NULL)`);
   const invoices = await read([...ids,...ids]);
   assert.equal(invoices.length,501);
   assert.equal(queries.length,10);

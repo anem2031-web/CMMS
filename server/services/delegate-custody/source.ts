@@ -46,13 +46,15 @@ export type Refund = {
 export async function loadCustodySource(source: CustodySource, receiptIds: number[]) {
   const read = <T>(ids: number[], query: (list: SQL) => SQL) =>
     readScopeChunks<T>(ids, chunk => source.select(query(sql.join(chunk.map(id => sql`${id}`), sql`,`))) as Promise<T[]>);
+  // Use the receipt declaration, or the linked candidate on legacy receipts.
+  // A later registration change or a missing VAT number cannot reclassify a receipt.
   const receipts = await read<Header>(receiptIds, ids => sql`
     SELECT r.id,r.receiptNumber,r.purchaseOrderId,r.totalItems,r.vendorName,r.vendorTaxNumber,
-      CASE WHEN r.supplierCandidateId IS NULL THEN COALESCE(s.vatUnregistered,0)
-        ELSE COALESCE(c.vatUnregistered,0) END AS vatUnregistered,
-      CASE WHEN r.vendorTaxNumber IS NULL AND s.taxNumber IS NULL AND (
-        (r.supplierCandidateId IS NULL AND s.vatUnregistered=1) OR
-        (c.vatUnregistered=1 AND c.status='approved_new' AND c.taxNumber IS NULL AND s.id=c.resolvedSupplierId)
+      COALESCE(r.vatUnregistered,c.vatUnregistered,0) AS vatUnregistered,
+      CASE WHEN r.vendorTaxNumber IS NULL AND (
+        (r.supplierCandidateId IS NULL AND r.vatUnregistered=1) OR
+        (COALESCE(r.vatUnregistered,1)=1 AND c.vatUnregistered=1 AND c.status='approved_new'
+          AND c.taxNumber IS NULL AND s.id=c.resolvedSupplierId)
       ) THEN s.id END AS unregisteredSupplierId,
       r.invoiceNumber,CAST(r.invoiceDate AS CHAR) AS invoiceDate,r.subtotal,r.invoiceDiscount,r.taxAmount,r.grandTotal,
       (r.isDuplicate=1 OR r.duplicateOfId IS NOT NULL OR EXISTS (

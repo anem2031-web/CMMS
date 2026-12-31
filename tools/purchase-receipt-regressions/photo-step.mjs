@@ -28,7 +28,13 @@ const mocks = {
       warehouseReceipts:{incrementPrint:mutation},
       catalog:{units:{list:{useQuery:()=>({data:[{nameAr:'قطعة'},{nameAr:'حبة'}]})}},
         items:{list:none},suppliers:{
-          list:none,update:mutation,delete:mutation,
+          list:{useQuery:()=>({data:[
+            {id:21,nameAr:"First",nameEn:"Supplier",taxNumber:"310000000000003",isActive:1,vatUnregistered:0},
+            {id:22,nameAr:"Second",nameEn:"Other",taxNumber:"٣٢٠٠٠٠٠٠٠٠٠٠٠٠٣",isActive:0,vatUnregistered:0},
+            {id:23,nameAr:"Third",nameEn:"Another",taxNumber:"320000000000003",isActive:1,vatUnregistered:0},
+            {id:24,nameAr:"Fourth",nameEn:"Untaxed",taxNumber:null,isActive:1,vatUnregistered:1}
+          ]})},
+          update:{useMutation:()=>({mutateAsync:async data=>{window.updated=data;}})},delete:mutation,
           candidates:{listPending:none,approveNew:mutation,linkExisting:mutation},
           create:{useMutation:()=>({mutateAsync:async data=>{window.master=data;}})},
           match:{useQuery:()=>({data:window.master?[{...window.master,id:7,score:100,reason:'name_exact'}]:[]})}
@@ -135,9 +141,48 @@ try {
   assert.equal(data.items[0].lineTotal,"4866.00");
   for (const key of ["invoicePhotoUrl","goodsPhotoUrl","ocrJobId"]) assert.ok(!(key in data));
   await page.evaluate(()=>window.catalog());
+  const box = '[role=dialog] [role=checkbox]', tax = '#catalog-supplier-tax';
+  const disabled = label=>page.evaluate(s=>[...document.querySelectorAll('[role=dialog] button')]
+    .find(b=>b.textContent.trim()===s)?.disabled,label);
+  const changeNumber = async number => {
+    await page.click(tax,{clickCount:3});
+    await page.keyboard.press("Backspace");
+    await page.type(tax,number);
+  };
+  const edit = async index => {
+    await page.evaluate(i=>[...document.querySelectorAll("button")].filter(b=>b.textContent.trim()==="تعديل")[i].click(),index);
+    await page.waitForSelector(box);
+  };
+  await edit(0);
+  assert.equal(await page.$eval(box,e=>e.getAttribute("aria-checked")),"true");
+  assert.equal(await disabled("تحديث المورد"),false,"own VAT is allowed");
+  await changeNumber("123");
+  assert.equal(await disabled("تحديث المورد"),true);
+  await changeNumber("320000000000003");
+  const message=await page.$eval("#catalog-supplier-tax-error",e=>e.textContent);
+  assert.match(message,/Second.*غير نشط.*Third/);
+  assert.doesNotMatch(message,/First/);
+  assert.equal(await disabled("تحديث المورد"),true);
+  await page.click(box);
+  await page.waitForSelector(tax,{hidden:true});
+  await click("تحديث المورد");
+  const untaxed=await page.evaluate(()=>window.updated);
+  assert.equal(untaxed.vatUnregistered,true);
+  assert.equal(untaxed.taxNumber,undefined);
+  await click("إلغاء");
+  await edit(3);
+  assert.equal(await page.$eval(box,e=>e.getAttribute("aria-checked")),"false");
+  await page.click(box);
+  assert.equal(await disabled("تحديث المورد"),true);
+  await page.type(tax,"330000000000003");
+  await click("تحديث المورد");
+  const registered=await page.evaluate(()=>window.updated);
+  assert.equal(registered.vatUnregistered,false);
+  assert.equal(registered.taxNumber,"330000000000003");
+  await click("إلغاء");
+  console.log("PASS supplier edits, duplicate names, both registration changes and self exclusion");
   await click("إضافة مورد");
   await wait("مورد مسجل ضريبيًا");
-  const box = '[role=dialog] [role=checkbox]', tax = '#catalog-supplier-tax';
   assert.equal(await page.$eval(box,e=>e.getAttribute("aria-checked")),"true");
   await page.type('[placeholder="مثال: شركة الخليج"]',"Vendor");
   await page.type('[placeholder="e.g. Gulf Co."]',"Vendor");
@@ -146,7 +191,7 @@ try {
   await page.waitForSelector(tax,{hidden:true});
   await page.click(box);
   assert.equal(await page.$eval(tax,e=>e.value),"");
-  await click("إضافة المورد");
+  assert.equal(await disabled("إضافة المورد"),true);
   assert.equal(await page.evaluate(()=>window.master),undefined);
   await page.click(box);
   await click("إضافة المورد");

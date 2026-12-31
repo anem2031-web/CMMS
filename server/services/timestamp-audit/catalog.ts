@@ -112,6 +112,7 @@ const supplierFields = [
   "email",
   "address",
   "taxNumber",
+  "vatUnregistered",
   "commercialRegistration",
   "country",
   "notes",

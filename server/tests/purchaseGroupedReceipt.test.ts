@@ -176,6 +176,7 @@ describe("new non-registered supplier, line rates and invoice date",()=>{
   it("persists the explicit declaration and zero VAT without a fictitious VAT number",async()=>{
     await caller().warehouseReceiptsV2.receiveFromPurchaseV2(untaxed());
     expect(f.candidate).toMatchObject({vatUnregistered:1,taxNumber:null,status:"pending"});
+    expect(f.receipts[0].vatUnregistered).toBe(1);
     expect(f.receipts[0].vendorTaxNumber).toBeUndefined();
     expect(f.lines.map(i=>[i.taxRate,i.taxAmount,i.lineTotal])).toEqual([["0","0.00","1.00"],["0","0.00","1.00"]]);
   });
@@ -189,7 +190,7 @@ describe("new non-registered supplier, line rates and invoice date",()=>{
   it("reuses a declared VAT-free supplier without creating a candidate",async()=>{
     f.suppliers=[untaxedMaster];
     await caller("warehouse").warehouseReceiptsV2.receiveFromPurchaseV2(fromMaster());
-    expect(f.receipts[0]).toMatchObject({catalogSupplierId:7,taxAmount:"0"});
+    expect(f.receipts[0]).toMatchObject({catalogSupplierId:7,taxAmount:"0",vatUnregistered:1});
     expect(f.receipts[0].vendorTaxNumber).toBeUndefined();
     expect(f.candidate).toBeNull();
     expect(f.lines.map(l=>l.taxRate)).toEqual(["0","0"]);
@@ -230,7 +231,7 @@ describe("purchase supplier VAT in receipt review and at write time", () => {
     f.suppliers=[supplier,{...supplier,id:8,taxNumber:"320000000000003"}];
     expect(await caller(role).warehouseReceiptsV2.checkSupplierVat(selected)).toEqual({error:null});
     await caller(role).warehouseReceiptsV2.receiveFromPurchaseV2(stored());
-    expect(f.receipts[0]).toMatchObject(selected);
+    expect(f.receipts[0]).toMatchObject({...selected,vatUnregistered:0});
     expect(f.reads.filter(r=>r.keys.includes("taxNumber"))).toHaveLength(2);
   });
   it.each(["delegate","accountant","senior_management","technician","food_warehouse_manager","food_warehouse_assistant"])("denies %s before supplier lookup",async role=>{
