@@ -523,10 +523,16 @@ export function WarehouseBoard({
                   </span>
                 </span>
                 <span className={compact + " col-span-2 lg:col-span-1"}>
-                  {summarize(row.lines.map(x => x.site))}
-                  <small className="ms-2 text-muted-foreground lg:ms-0 lg:block">
-                    {summarize(row.lines.map(x => x.department))}
-                  </small>
+                  {first.source === "pmv2" ? (
+                    <strong className="font-semibold">{summarize(row.lines.map(x => x.department))}</strong>
+                  ) : (
+                    <>
+                      {summarize(row.lines.map(x => x.site))}
+                      <small className="ms-2 text-muted-foreground lg:ms-0 lg:block">
+                        {summarize(row.lines.map(x => x.department))}
+                      </small>
+                    </>
+                  )}
                   {recipient !== "—" && (
                     <small className="block font-semibold text-teal-700 dark:text-teal-300">
                       {dates.recipient} · {recipient}

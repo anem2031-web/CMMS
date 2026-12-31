@@ -208,21 +208,23 @@ export default function Pmv2WarehouseQueue({ center, section, embedded = false, 
     }
   }
 
+  const teamLabel = (item: { teamName?: string | null }) =>
+    item.teamName?.trim() || (language === "ar" ? "اسم الفريق غير متاح" : language === "ur" ? "ٹیم کا نام دستیاب نہیں" : "Team name unavailable");
   const visibleWaiting = (data?.items ?? []).filter((item: any) => matchesReturnSearch(search,
     item.requestId, item.requestItemId, item.taskNumber, item.taskItemTitle, item.itemNameSnapshot, item.unitSnapshot,
-    item.requestCreatorName, item.teamCode, item.teamId, item.catalogItem?.code, item.catalogItem?.nameAr, item.catalogItem?.nameEn,
+    item.requestCreatorName, item.teamName, item.teamCode, item.teamId, item.catalogItem?.code, item.catalogItem?.nameAr, item.catalogItem?.nameEn,
     item.teamWarehouse?.nameAr, item.teamWarehouse?.nameEn, item.teamWarehouse?.code,
     ...(item.purchaseLinks || []).map((link: any) => link.poNumber)));
   const visibleReady = (readyIssue.data ?? []).filter((item: any) => matchesReturnSearch(search,
     item.itemName, item.itemCode, item.taskNumber, item.taskItemTitle, item.requesterName, item.requestCreatorName,
-    item.teamCode, item.targetLabel, item.unit, item.pendingRelink?.deliveryNumber,
+    item.teamName, item.teamCode, item.targetLabel, item.unit, item.pendingRelink?.deliveryNumber,
     ...(item.lotAllocations || []).map((lot: any) => lot.lotCode),
     ...(item.availableLotOptions || []).map((lot: any) => lot.lotCode)));
   const readyIssueCount = visibleReady.length;
   const loadingReadyIssue = readyIssue.isLoading;
   const pendingReturnsCount = Array.isArray(pendingReturns.data) ? pendingReturns.data.length : 0;
   const visibleReturns = (Array.isArray(pendingReturns.data) ? pendingReturns.data : []).filter((item: any) => matchesReturnSearch(
-    search, item.itemName, item.itemCode, item.taskNumber, item.taskItemTitle, item.previousRecipientName, item.teamCode, item.unit,
+    search, item.itemName, item.itemCode, item.taskNumber, item.taskItemTitle, item.previousRecipientName, item.teamName, item.teamCode, item.unit,
     ...(item.lots || []).map((lot: any) => lot.lotCode), ...(item.physicalUsages || []).map((part: any) => part.itemName),
   ));
 
@@ -292,7 +294,7 @@ export default function Pmv2WarehouseQueue({ center, section, embedded = false, 
                             </p>
                           </div>
                         </div>
-                        <p className="mt-3 text-xs text-muted-foreground">{t.workflow.pmv2.teamLabel}: {item.teamCode} · #{item.teamId}</p>
+                        <p className="mt-3 text-sm">{t.workflow.pmv2.teamLabel}: <strong>{teamLabel(item)}</strong></p>
                       </div>
                     </div>
 
@@ -432,7 +434,7 @@ export default function Pmv2WarehouseQueue({ center, section, embedded = false, 
                     </div>
                     <div className="rounded-md border bg-muted/30 p-3 text-sm">
                       <p><span className="text-muted-foreground">{t.workflow.pmv2.materialRequester}:</span> <strong>{item.requesterName}</strong></p>
-                      <p className="mt-1"><span className="text-muted-foreground">{t.workflow.pmv2.teamLabel}:</span> {item.teamCode}</p>
+                      <p className="mt-1"><span className="text-muted-foreground">{t.workflow.pmv2.teamLabel}:</span> <strong>{teamLabel(item)}</strong></p>
                       {!!item.lotAllocations?.length && (
                         <p className="mt-1"><span className="text-muted-foreground">{t.workflow.pmv2.autoLotAllocation}:</span> {item.lotAllocations.map((lot: any) => `${lot.lotCode} = ${qty(lot.quantity, lot.unit||item.unit)}${lot.replacementPlanId ? ` ↔ ${qty(lot.originalQuantity,item.unit)}`:""}`).join(" + ")}</p>
                       )}
@@ -479,6 +481,7 @@ export default function Pmv2WarehouseQueue({ center, section, embedded = false, 
                       <span className="hidden group-open:inline">{t.workflow.pmv2.hideDetails}</span>
                     </summary>
                 <CardContent className="space-y-3 pt-4 text-sm">
+                  <p>{t.workflow.pmv2.teamLabel}: <strong>{teamLabel(item)}</strong></p>
                   <div className="rounded-lg border p-3">
                     <p className="mb-3 font-semibold">{t.workflow.pmv2.quantities}</p>
                     <div className="grid gap-2 sm:grid-cols-4">
@@ -548,7 +551,7 @@ export default function Pmv2WarehouseQueue({ center, section, embedded = false, 
         item.availabilityStatus==="unlisted"?"match":item.availabilityStatus!=="insufficient"?"review":
         Number(item.purchaseNeededQuantity)>0?"buy":Number(item.pendingPurchaseCoverageQuantity)>0?"waiting":"review";
       lines.push({source:"pmv2",group:"pm-order-"+item.requestId,key,ref:"#"+item.requestId,title:item.taskNumber+" · "+item.taskItemTitle,
-        name:item.itemNameSnapshot,department:item.teamCode,creator:item.requestCreatorName,date:item.requestCreatedAt,
+        name:item.itemNameSnapshot,department:teamLabel(item),creator:item.requestCreatorName,date:item.requestCreatedAt,
         focus:target("workRequestItem",item.requestItemId)||(!url.has("workRequestItem")&&target("workRequest",item.requestId)),
         qty:item.requestedQuantity,left:item.remainingQuantity,unit:item.unitSnapshot??undefined,main:item.mainWarehouseAvailability?.availableQuantity,
         status,panel:()=>showWaiting(item)});
@@ -556,7 +559,7 @@ export default function Pmv2WarehouseQueue({ center, section, embedded = false, 
     for(const item of visibleReady){
       const key="pm-ready-"+item.routeDecisionActionId;
       lines.push({source:"pmv2",group:item.taskNumber?"pm-task-"+item.taskNumber:key,key,ref:item.taskNumber,title:item.taskItemTitle,
-        name:item.itemName,department:item.teamCode,creator:item.requestCreatorName,date:item.requestCreatedAt,
+        name:item.itemName,department:teamLabel(item),creator:item.requestCreatorName,date:item.requestCreatedAt,
         focus:target("workRequirement",item.routeDecisionActionId)||target("workRequestItem",item.materialRequestItemId),
         qty:item.requiredQuantity,issued:item.issuedQuantity,left:item.remainingQuantity,unit:item.unit,
         status:item.canIssue?"ready":"review",panel:()=>showReady(item)});
@@ -564,7 +567,7 @@ export default function Pmv2WarehouseQueue({ center, section, embedded = false, 
     for(const item of visibleReturns){
       const key="pm-return-"+item.declarationActionId;
       lines.push({source:"pmv2",group:item.taskNumber?"pm-task-"+item.taskNumber:key,key,ref:item.taskNumber,title:item.taskItemTitle,
-        name:item.itemName,department:item.teamCode,recipient:item.previousRecipientName,focus:target("workReturn",item.declarationActionId),
+        name:item.itemName,department:teamLabel(item),recipient:item.previousRecipientName,focus:target("workReturn",item.declarationActionId),
         issued:item.issuedQuantity,left:item.physicalMode?undefined:item.remainingReturnQuantity,unit:item.unit,
         status:"returns",panel:()=>showReturns(item)});
     }

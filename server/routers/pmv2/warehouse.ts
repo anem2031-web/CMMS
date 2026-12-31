@@ -3,6 +3,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { router } from "../_shared/procedures";
 import { pmv2WarehouseProcedure, pmv2WarehouseReadProcedure } from "../../pmv2/security/procedures";
+import { withWarehouseTeamNames } from "../../pmv2/materials/warehouse-team-names";
 import {
   Pmv2WarehouseQueueError,
   pmv2WarehouseQueueService,
@@ -41,7 +42,8 @@ function mapWarehouseQueueError(error: unknown): never {
 export const pmv2WarehouseRouter = router({
   waitingMaterialQueue: pmv2WarehouseReadProcedure.query(async () => {
     try {
-      return await pmv2WarehouseQueueService.listWaitingMaterialItems();
+      const queue = await pmv2WarehouseQueueService.listWaitingMaterialItems();
+      return { ...queue, items: await withWarehouseTeamNames(queue.items) };
     } catch (error) {
       mapWarehouseQueueError(error);
     }
@@ -154,7 +156,7 @@ export const pmv2WarehouseRouter = router({
   /** Ready Team-Warehouse requirements. Task/material/quantity/Lots are resolved server-side. */
   readyToIssueQueue: pmv2WarehouseReadProcedure.query(async () => {
     try {
-      return await pmv2TeamIssueHandoffService.listReadyToIssueQueue();
+      return await withWarehouseTeamNames(await pmv2TeamIssueHandoffService.listReadyToIssueQueue());
     } catch (error) {
       mapWarehouseQueueError(error);
     }
@@ -197,7 +199,7 @@ export const pmv2WarehouseRouter = router({
 
   pendingReturns: pmv2WarehouseReadProcedure.query(async () => {
     try {
-      return await pmv2TeamIssueHandoffService.listPendingReturns();
+      return await withWarehouseTeamNames(await pmv2TeamIssueHandoffService.listPendingReturns());
     } catch (error) {
       mapWarehouseQueueError(error);
     }

@@ -22,7 +22,8 @@ vi.mock("../../client/src/lib/trpc", () => {
     if (key === "useUtils") return () => proxy("utils");
     if (key === "useMutation") return () => ({ isPending: false, mutate: vi.fn() });
     if (key === "useQuery") return () => {
-      const meta = { requestCreatorName: state.creator, requestCreatedAt: state.sentAt };
+      const team = {teamId: 9, teamName: "فريق الكهرباء", teamCode: "MTEAM-30006-W90007"};
+      const meta = { ...team, requestCreatorName: state.creator, requestCreatedAt: state.sentAt };
       const data = path === "pmv2.warehouse.waitingMaterialQueue" ? { total: 1, mainWarehouse: { nameAr: "Main" }, items: [{ ...meta, requestId: 1, requestItemId: 10, itemNameSnapshot: "Material", requestedQuantity: 2, remainingQuantity: 2, availabilityStatus: "unlisted", purchaseLinks: [] }] }
         : path === "pmv2.warehouse.readyToIssueQueue" ? [{ ...meta, routeDecisionActionId: 12, itemName: "Material", canIssue: false, remainingQuantity: 2, technicians: [], fulfillmentAllocations: [], lotAllocations: [] }]
         : path === "pscmFulfillment.ready" && state.pscmReady ? {
@@ -31,7 +32,7 @@ vi.mock("../../client/src/lib/trpc", () => {
             lots: [{ id: 22, code: "LOT-22", quantity: 3, unit: "litre" }] }], nextCursor: null,
         }
         : path === "pscmFulfillment.recipients" ? [{ id: 50, name: "Warehouse recipient" }]
-        : path === "pmv2.warehouse.pendingReturns" && state.section === "returns" ? [{ declarationActionId: 13, itemName: "Return material", taskNumber: "PM-13", taskItemTitle: "Maintenance", issuedQuantity: 3, usedQuantity: 1, remainingReturnQuantity: 2, unit: "piece", singleLot: false, lots: [{ lotId: 1, lotCode: "LOT-1", returnableQuantity: 2 }] }]
+        : path === "pmv2.warehouse.pendingReturns" && state.section === "returns" ? [{ ...team, declarationActionId: 13, itemName: "Return material", taskNumber: "PM-13", taskItemTitle: "Maintenance", issuedQuantity: 3, usedQuantity: 1, remainingReturnQuantity: 2, unit: "piece", singleLot: false, lots: [{ lotId: 1, lotCode: "LOT-1", returnableQuantity: 2 }] }]
         : path === "ticketTeamAssignments.warehouseRequests" ? [{ assignmentId: 1, ticketId: 11, ticketNumber: "MT-11", title: "Ticket", teamName: "Team", materialNeeds: [{ ...meta, needId: 10, name: "Material", unit: "piece", section: state.section, requestedQuantity: 2, issuedQuantity: 1, returnedQuantity: 0, availableQuantity: 3 }] }]
         : path === "operationalIssues.list" ? { enabled: true, orders: [{ id: 1, orderNumber: "OPR-1", creatorName: state.creator, createdAt: state.sentAt, collectorName: "Different recipient", status: "pending" }] }
         : path === "operationalIssues.detail" ? undefined : [];
@@ -83,6 +84,18 @@ describe("request identity and original sending time on warehouse cards", () => 
     state.section = section;
     const html = renderToStaticMarkup(<TicketWarehouseRequests />);
     expect(html).toContain("Original creator"); expect(html).toContain("12:15"); expect(html).toContain("UNCHANGED-EXECUTION");
+  });
+  it("searches, filters and renders all three PMV2 queues by team name", () => {
+    state.section = "returns";
+    const html = renderToStaticMarkup(<Pmv2WarehouseQueue search="الكهرباء" readOnly center={{
+      all: true,
+      present: feed => {
+        expect(feed.lines.map(line => line.department)).toEqual(Array(3).fill("فريق الكهرباء"));
+        return <>{feed.lines.map(line => <section key={line.key}>{line.panel()}</section>)}</>;
+      },
+    }} />);
+    expect(html.match(/فريق الكهرباء/g)).toHaveLength(3);
+    expect(html).not.toContain("MTEAM-");
   });
   it.each(["waiting", "ready"])("shows PMV2 request metadata outside the collapsed %s details", section => {
     state.section = section;

@@ -95,7 +95,10 @@ export default function WarehouseRequestsPage() {
             <Building2 />
             {labels.pscm}
           </TabsTrigger>
-          <TabsTrigger value="documents" className={trigger + " xl:ms-auto"}>
+          <TabsTrigger
+            value="documents"
+            className="h-10 gap-2 rounded-lg border-blue-300 bg-blue-100 px-3 text-xs font-bold text-blue-900 shadow-sm hover:bg-blue-200 focus-visible:ring-blue-400/50 data-[state=active]:border-blue-500 data-[state=active]:bg-blue-200 data-[state=active]:text-blue-950 sm:text-sm xl:ms-auto xl:me-2 xl:flex-none xl:px-5 dark:border-blue-700 dark:bg-blue-950 dark:text-blue-200 dark:hover:bg-blue-900 dark:data-[state=active]:border-blue-400 dark:data-[state=active]:bg-blue-900 dark:data-[state=active]:text-blue-50"
+          >
             <Files />
             {l("المستندات", "Documents", "دستاویزات")}
           </TabsTrigger>

@@ -1151,7 +1151,7 @@ export class Pmv2TeamIssueHandoffService {
   async listPendingReturns() {
     const db = await requireDb();
     const declarations = await db.select({ id: pmv2ItemActions.id, taskItemId: pmv2ItemActions.taskItemId, visitId: pmv2ItemActions.visitId, note: pmv2ItemActions.note,
-      taskNumber: pmv2Tasks.taskNumber, taskItemTitle: pmv2TaskItems.titleSnapshot })
+      teamId: pmv2Tasks.teamId, taskNumber: pmv2Tasks.taskNumber, taskItemTitle: pmv2TaskItems.titleSnapshot })
       .from(pmv2ItemActions).innerJoin(pmv2TaskItems, eq(pmv2TaskItems.id, pmv2ItemActions.taskItemId)).innerJoin(pmv2Tasks, eq(pmv2Tasks.id, pmv2TaskItems.taskId))
       .where(eq(pmv2ItemActions.action, MATERIAL_CONSUMPTION_DECLARED_ACTION)).orderBy(desc(pmv2ItemActions.id));
     const result: any[] = [];
@@ -1183,7 +1183,7 @@ export class Pmv2TeamIssueHandoffService {
       const catalog = (await currentCatalogAdapter.getItemsByIds([declaration.catalogItemId]))[0];
       const recipientId = issues[0]?.note.recipientUserId || null;
       const recipientRows = recipientId ? await db.select({ name: users.name }).from(users).where(eq(users.id, recipientId)).limit(1) : [];
-      result.push({ declarationActionId: Number(row.id), taskNumber: row.taskNumber, taskItemTitle: row.taskItemTitle,
+      result.push({ declarationActionId: Number(row.id), teamId: row.teamId, taskNumber: row.taskNumber, taskItemTitle: row.taskItemTitle,
         catalogItemId: declaration.catalogItemId, itemName: catalog?.nameAr || `#${declaration.catalogItemId}`, itemCode: catalog?.code || null, unit: declaration.unit,
         issuedQuantity: declaration.issuedQuantity, usedQuantity: declaration.usedQuantity, toReturnQuantity: declaration.toReturnQuantity,physicalMode:!!declaration.physicalMode,
         physicalUsages:declaration.physicalMode ? issues.map((issue:any)=>({deliveryDocumentId:issue.note.deliveryDocumentId,itemName:issue.note.replacementItemName||catalog?.nameAr,lotCode:issue.note.lotCode,unit:issue.note.unit,usedQuantity:Number(declaredPhysical?.get(issue.note.deliveryDocumentId)||0)})) : [],
