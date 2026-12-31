@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../_core/db", () => ({}));
 import {
   APP_ROLE,
   MAINTENANCE_RESPONSIBLE_DEPARTMENT,
@@ -72,7 +73,7 @@ describe("IT manager phase 2 access contract", () => {
 
   it("opens only ticket and own purchase-order routes in phase 2", () => {
     expect(canRoleAccessPath(APP_ROLE.IT_MANAGER, "/tickets")).toBe(true);
-    expect(canRoleAccessPath(APP_ROLE.IT_MANAGER, "/tickets/inbox")).toBe(true);
+    expect(canRoleAccessPath(APP_ROLE.IT_MANAGER, "/tickets/inbox")).toBe(false);
     expect(canRoleAccessPath(APP_ROLE.IT_MANAGER, "/tickets/new")).toBe(true);
     expect(canRoleAccessPath(APP_ROLE.IT_MANAGER, "/tickets/123")).toBe(true);
     expect(canRoleAccessPath(APP_ROLE.IT_MANAGER, "/notifications")).toBe(true);

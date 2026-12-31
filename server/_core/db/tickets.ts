@@ -49,6 +49,7 @@ import { MAINTENANCE_RESPONSIBLE_DEPARTMENT } from "@shared/roles";
 
 
 import { getDb } from "./client";
+import { loadCenterPage, type CenterRequest } from "./ticket-center";
 
 // ============================================================
 // TICKETS
@@ -344,23 +345,31 @@ export async function getTicketsPaginated(
     sort?: TicketInboxSort;
     groupSubTickets?: boolean;
     childVisibilityFilters?: TicketListFilters;
+    center?: CenterRequest;
   },
 ) {
   const db = await getDb();
+  if (!db && options?.center) throw new Error("Ticket center unavailable");
   if (!db) return { tickets: [] as any[], total: 0, page: 1, pageSize, totalPages: 1 };
 
   const groupSubTickets = options?.groupSubTickets === true;
-  const base = buildTicketsWhere(filters);
+  const base = buildTicketsWhere(options?.center ? { ...filters, priority: undefined, search: undefined } : filters);
   const extra = quickFilterCondition(options?.quickFilter);
   const topLevelOnly = groupSubTickets ? ne(tickets.workflowModel, "sub_ticket" as any) : undefined;
-  const whereParts = [base, extra, topLevelOnly].filter(Boolean) as any[];
+  const roleScope = buildTicketsWhere(options?.childVisibilityFilters);
+  const whereParts = [base, extra, topLevelOnly, options?.center && roleScope].filter(Boolean) as any[];
+  const centerPage = options?.center ? await loadCenterPage(db,options.center,and(...whereParts) ?? sql`FALSE`,roleScope ?? sql`TRUE`,page,pageSize) : null;
+  const centerIds = centerPage ? Array.from(centerPage.summaries.keys()) : [];
+  if (centerPage) whereParts.push(inArray(tickets.id,centerIds));
   const where = whereParts.length > 1 ? and(...whereParts) : whereParts[0];
 
-  const [{ cnt }] = await db.select({ cnt: count() }).from(tickets).where(where);
+  const [{ cnt }] = centerPage ? [{cnt:centerPage.total}] : await db.select({ cnt: count() }).from(tickets).where(where);
   const total = Number(cnt) || 0;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(Math.max(1, page), totalPages);
-  const offset = (safePage - 1) * pageSize;
+  const offset = centerPage ? 0 : (safePage - 1) * pageSize;
+  const centerFields = centerPage ? {centerCounts: centerPage.counts} : {};
+  if (centerPage && !centerIds.length) return {tickets:[],total,page:safePage,pageSize,totalPages,...centerFields};
 
   // ترتيب النتائج: الافتراضي القديم (الأحدث أولًا) يبقى كما هو تمامًا
   const sortMode = options?.sort;
@@ -399,7 +408,7 @@ export async function getTicketsPaginated(
     .leftJoin(assignedUser, eq(tickets.assignedToId, assignedUser.id))
     .leftJoin(reporter, eq(tickets.reportedById, reporter.id))
     .where(where)
-    .orderBy(...orderExprs)
+    .orderBy(...(centerPage ? [sql`FIELD(${tickets.id},${sql.join(centerIds.map(id=>sql`${id}`),sql`,`)})`] : orderExprs))
     .limit(pageSize)
     .offset(offset);
 
@@ -414,14 +423,14 @@ export async function getTicketsPaginated(
   }));
 
   if (!groupSubTickets || mappedParents.length === 0) {
-    return { tickets: mappedParents, total, page: safePage, pageSize, totalPages };
+    return { tickets: mappedParents, total, page: safePage, pageSize, totalPages, ...centerFields };
   }
 
   // البلاغات الفرعية لا تدخل في pagination نفسها؛ تُحمّل فقط للعائلات الموجودة في الصفحة.
   // childVisibilityFilters تحتوي قيود الدور فقط (وليس فلاتر المستخدم) حتى تظهر كل
   // البلاغات الفرعية المسموح له برؤيتها داخل العائلة دون تسريب نطاق جهة/فني آخر.
   const parentIds = mappedParents.map((ticket: any) => ticket.id);
-  const childVisibility = buildTicketsWhere(options?.childVisibilityFilters);
+  const childVisibility = roleScope;
   const childWhereParts = [
     inArray(tickets.parentTicketId, parentIds),
     eq(tickets.workflowModel, "sub_ticket" as any),
@@ -465,10 +474,13 @@ export async function getTicketsPaginated(
   }
 
   return {
-    tickets: mappedParents.map((ticket: any) => ({
-      ...ticket,
-      subTickets: childrenByParent.get(ticket.id) || [],
-    })),
+    ...centerFields,
+    tickets: mappedParents.map((ticket: any) => {
+      const subTickets = childrenByParent.get(ticket.id) || [];
+      const center = centerPage?.summaries.get(ticket.id);
+      const visible = center && (center.sourceId === ticket.id || subTickets.some(child => child.id === center.sourceId));
+      return { ...ticket, subTickets, ...(visible ? {center} : {}) };
+    }),
     total,
     page: safePage,
     pageSize,

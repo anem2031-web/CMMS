@@ -263,7 +263,6 @@ export const OBSERVER_NATIVE_READ_PATHS = [
   "tickets.getById",
   "tickets.getConfirmation",
   "tickets.history",
-  "tickets.inboxCounts",
   "tickets.items",
   "tickets.itPurchaseNeeds",
   "tickets.list",

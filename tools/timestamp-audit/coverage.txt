@@ -962,6 +962,8 @@ view tab client/src/components/construction/TaskDetailModal.tsx time
 view tab client/src/components/inventory/InventoryItemCard.tsx info
 view tab client/src/components/inventory/InventoryItemCard.tsx ledger
 view tab client/src/components/inventory/InventoryItemCard.tsx purchases
+view tab client/src/components/purchase/ExternalMaintenanceFollowup.tsx active
+view tab client/src/components/purchase/ExternalMaintenanceFollowup.tsx received
 view tab client/src/pages/achievement/Achievement.tsx purchases
 view tab client/src/pages/achievement/Achievement.tsx tickets
 view tab client/src/pages/assets/AssetHistory.tsx inspections
@@ -1064,7 +1066,8 @@ view tab client/src/pages/reports/TechnicianReport.tsx external
 view tab client/src/pages/reports/TechnicianReport.tsx monthly-pm
 view tab client/src/pages/reports/TechnicianReport.tsx overview
 view tab client/src/pages/reports/TechnicianReport.tsx trends
-view tab client/src/pages/tickets/Tickets.tsx all
-view tab client/src/pages/tickets/Tickets.tsx construction
+view tab client/src/pages/tickets/TicketCenter.tsx details
+view tab client/src/pages/tickets/TicketCenter.tsx history
+view tab client/src/pages/tickets/TicketCenter.tsx materials
 view tab client/src/pages/tickets/TicketsInbox.tsx all
 view tab client/src/pages/tickets/TicketsInbox.tsx construction

@@ -63,10 +63,23 @@ describe("Delegate directory denial at the central API boundary", () => {
     await expect(caller().tickets.inboxCounts()).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(directory).not.toHaveBeenCalled();
   });
-  it.each(["owner", "admin", "operator", "maintenance_manager", "senior_management"])("preserves the ticket inbox for %s", async role => {
+  it.each(["operator", "maintenance_manager", "senior_management","observer","technician","construction_procurement_manager","warehouse","it_manager","general_maintenance_manager","executive_director"])("blocks the standalone inbox and its counters for %s", async role => {
+    await expect(caller(role).tickets.inboxCounts()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(canRoleAccessPath(role, "/tickets/inbox?tab=construction")).toBe(false);
+    expect(canRoleAccessPath(role, "/tickets/inbox/")).toBe(false);
+  });
+  it.each(["owner", "admin"])("preserves the ticket inbox for %s", async role => {
     await expect(caller(role).tickets.inboxCounts()).resolves.toHaveLength(1);
     expect(canRoleAccessPath(role, "/tickets/inbox")).toBe(true);
     expect(delegateDirectoryRpcAllowed(role, "tickets.inboxCounts")).toBe(true);
+  });
+  it("checks the real current actor on consecutive inbox calls",async()=>{
+    directory.mockClear();
+    await caller("admin").tickets.inboxCounts();
+    await expect(caller("observer",true).tickets.inboxCounts()).rejects.toMatchObject({code:"FORBIDDEN"});
+    const inactive=api.createCaller({user:{...identity("owner"),isActive:0}} as any);
+    await expect(inactive.tickets.inboxCounts()).rejects.toMatchObject({code:"FORBIDDEN"});
+    expect(directory).toHaveBeenCalledTimes(1);
   });
   it.each(["USER", "user", " User "])("blocks user-name enumeration and queued user text through translation type %s", async entityType => {
     translation.mockClear();

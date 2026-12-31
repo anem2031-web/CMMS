@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("../_core/db", () => ({}));
 import {
   APP_ROLE,
   MAINTENANCE_RESPONSIBLE_DEPARTMENT,
@@ -57,10 +58,10 @@ describe("construction ticket workflow scope", () => {
     expect(isTicketReadOnlyForUser(constructionManager, generalTicket)).toBe(true);
   });
 
-  it("uses the shared ticket and inbox construction tabs while denying the standalone Construction namespace and triage", () => {
+  it("keeps shared tickets but excludes the inbox, standalone Construction namespace and triage", () => {
     expect(canRoleAccessPath(APP_ROLE.CONSTRUCTION_PROCUREMENT_MANAGER, "/tickets?tab=construction")).toBe(true);
     expect(canRoleAccessPath(APP_ROLE.CONSTRUCTION_PROCUREMENT_MANAGER, "/construction/tickets")).toBe(false);
-    expect(canRoleAccessPath(APP_ROLE.CONSTRUCTION_PROCUREMENT_MANAGER, "/tickets/inbox")).toBe(true);
+    expect(canRoleAccessPath(APP_ROLE.CONSTRUCTION_PROCUREMENT_MANAGER, "/tickets/inbox")).toBe(false);
     expect(canRoleAccessPath(APP_ROLE.CONSTRUCTION_PROCUREMENT_MANAGER, "/tickets/new")).toBe(false);
     expect(canRoleAccessPath(APP_ROLE.CONSTRUCTION_PROCUREMENT_MANAGER, "/triage")).toBe(false);
   });

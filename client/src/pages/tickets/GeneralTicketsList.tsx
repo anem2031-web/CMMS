@@ -2,7 +2,8 @@ import { noteChoice } from "@/lib/interface-timestamps";
 import { trpc } from "@/lib/trpc";
 import { readHistoryEntryState, writeHistoryEntryState } from "@/lib/backStack";
 import { summarizeSubTicketFamily, TICKET_CLOSED_STATUSES } from "@shared/ticketUiRules";
-import { keepPreviousData } from "@tanstack/react-query";
+import { type CenterFilter } from "@shared/ticket-center";
+import { CenterControls, CenterFilters, CenterHead, CenterTicket, QuickCards } from "./TicketCenter";
 import { useLocation, useSearch } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -33,6 +34,8 @@ import { localizeApiError } from "@/i18n/apiError";
 // يبني قائمة أرقام الصفحات المطلوب عرضها (مع نقاط حذف "..." عند كثرة الصفحات)
 // مثال لـ 10 صفحات وأنت بالصفحة 1: [1, 2, "dots", 10]
 type TicketsListHistoryState = {
+  center?: CenterFilter;
+  detailId?: number;
   search: string;
   statusFilter: string;
   priorityFilter: string;
@@ -80,7 +83,17 @@ export default function GeneralTicketsList() {
     [],
   );
   const [search, setSearch] = useState(savedHistoryState?.search ?? "");
-  const [statusFilter, setStatusFilter] = useState(savedHistoryState?.statusFilter ?? initialFilters.status ?? "all");
+  const [statusFilter, setStatusFilter] = useState(savedHistoryState?.statusFilter ?? "all");
+  const [center,setCenter]=useState<CenterFilter>(savedHistoryState?.center??{
+    group:searchParams.get("status")==="all"?"all":"open",order:"important"
+  });
+  const [detailId,setDetailId]=useState(savedHistoryState?.detailId);
+  const [showFilters,setShowFilters]=useState(false);
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{
+    const timer=setInterval(()=>setNow(Date.now()),60000);
+    return ()=>clearInterval(timer);
+  },[]);
   const [priorityFilter, setPriorityFilter] = useState(savedHistoryState?.priorityFilter ?? initialFilters.priority ?? "all");
   const [siteFilter, setSiteFilter] = useState(savedHistoryState?.siteFilter ?? "all");
   const [sectionFilter, setSectionFilter] = useState(savedHistoryState?.sectionFilter ?? "all");
@@ -117,6 +130,21 @@ export default function GeneralTicketsList() {
   const { data: sites = [] } = trpc.sites.list.useQuery();
   const { data: centerCategories = [] } = trpc.centerCategories.list.useQuery({ activeOnly: false });
   const { data: allSections } = trpc.sections.list.useQuery(undefined);
+  const sectionNames=useMemo(()=>new Map<number,string>(allSections?.map((s:any)=>[s.id,s.name] as const)),[allSections]);
+  const [terms,setTerms]=useState({search,team:center.team});
+  useEffect(()=>{
+    const timer=setTimeout(()=>setTerms({search,team:center.team}),300);
+    return ()=>clearTimeout(timer);
+  },[search,center.team]);
+  function changeCenter(next:CenterFilter){
+    if(next.group!==center.group)setStatusFilter("all");
+    setCenter(next);
+  }
+  function resetCenter(){
+    setCenter({group:"open",order:"important"});
+    setStatusFilter("all");setPriorityFilter("all");setSiteFilter("all");
+    setSectionFilter("all");setTechnicianFilter("all");setSearch("");
+  }
   const { data: userTechniciansList = [] } = trpc.users.listTechnicians.useQuery();
   const allTechnicians = userTechniciansList.map((u: any) => ({ id: u.id, name: u.name || u.email }));
 
@@ -128,10 +156,12 @@ export default function GeneralTicketsList() {
       return;
     }
     setPage(1);
-  }, [search, statusFilter, priorityFilter, siteFilter, sectionFilter, technicianFilter]);
+    setDetailId(undefined);
+  }, [center, search, statusFilter, priorityFilter, siteFilter, sectionFilter, technicianFilter]);
 
   useEffect(() => {
     writeHistoryEntryState<TicketsListHistoryState>(TICKETS_LIST_HISTORY_KEY, {
+      center, detailId,
       search,
       statusFilter,
       priorityFilter,
@@ -142,31 +172,30 @@ export default function GeneralTicketsList() {
       expandedFamilies,
       expandedSubTickets,
     });
-  }, [search, statusFilter, priorityFilter, siteFilter, sectionFilter, technicianFilter, page, expandedFamilies, expandedSubTickets]);
+  }, [center, detailId, search, statusFilter, priorityFilter, siteFilter, sectionFilter, technicianFilter, page, expandedFamilies, expandedSubTickets]);
 
-  const { data: ticketsData, isLoading } = trpc.tickets.listPaginated.useQuery({
+  const { data: ticketsData, isLoading, error, refetch } = trpc.tickets.listPaginated.useQuery({
+    center:{...center,team:terms.team},
     status: statusFilter !== "all" ? statusFilter : undefined,
     priority: priorityFilter !== "all" ? priorityFilter : undefined,
     siteId: siteFilter !== "all" ? Number(siteFilter) : undefined,
     sectionId: sectionFilter !== "all" ? Number(sectionFilter) : undefined,
-    search: search || undefined,
+    search: terms.search || undefined,
     assignedToId: technicianFilter !== "all" ? Number(technicianFilter) : undefined,
     page,
     pageSize: PAGE_SIZE,
     // يمنع احتساب/عرض البلاغات الفرعية كسجلات مستقلة في هذه الصفحة فقط.
     groupSubTickets: true,
-  }, {
-    placeholderData: keepPreviousData, // يمنع اختفاء القائمة/الصفحات لحظياً عند التنقل بين الصفحات
   });
 
   const tickets = ticketsData?.tickets ?? [];
   const totalTickets = ticketsData?.total ?? 0;
-  const totalPages = ticketsData?.totalPages ?? 1;
+  const totalPages = Math.max(1,ticketsData?.totalPages ?? 1);
   const pageNumbers = useMemo(() => getPageNumbers(page, totalPages), [page, totalPages]);
 
   useEffect(() => {
-    if (page > totalPages) setPage(totalPages);
-  }, [page, totalPages]);
+    if (ticketsData && page > totalPages) setPage(totalPages);
+  }, [page, totalPages,ticketsData]);
 
   const updateMutation = trpc.tickets.update.useMutation({
     onSuccess: () => {
@@ -228,6 +257,7 @@ export default function GeneralTicketsList() {
         </div>
       </div>
 
+      <QuickCards filter={center} change={changeCenter} counts={ticketsData?.centerCounts}/>
       <div className="flex flex-wrap gap-3 items-end">
         <div className="flex flex-col gap-1 flex-1 min-w-[200px]">
           <span className="text-xs text-muted-foreground">{t.common.search}</span>
@@ -241,9 +271,16 @@ export default function GeneralTicketsList() {
             />
           </div>
         </div>
+        <CenterControls filter={center} change={changeCenter} critical={priorityFilter==="critical"}
+          count={ticketsData?.centerCounts?.critical} toggle={()=>setPriorityFilter(priorityFilter==="critical"?"all":"critical")}
+          expanded={showFilters} show={()=>setShowFilters(!showFilters)} reset={resetCenter}/>
+        {showFilters&&<>
+        <CenterFilters filter={center} change={changeCenter}/>
         <div className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">{t.common.status}</span>
-          <Select value={statusFilter} onValueChange={value => { noteChoice("filter"); setStatusFilter(value); }}>
+          <Select value={statusFilter} onValueChange={value => { noteChoice("filter"); setStatusFilter(value);
+            if(value!=="all")setCenter({...center,group:"all",branch:undefined});
+          }}>
             <SelectTrigger className="w-[180px]">
               <SelectValue placeholder={t.common.status} />
             </SelectTrigger>
@@ -283,7 +320,7 @@ export default function GeneralTicketsList() {
             </SelectContent>
           </Select>
         </div>
-        {siteFilter !== "all" && (
+        {allSections && (
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">{t.tickets.section}</span>
             <Select value={sectionFilter} onValueChange={value => { noteChoice("filter"); setSectionFilter(value); }}>
@@ -292,7 +329,7 @@ export default function GeneralTicketsList() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">{t.common.all}</SelectItem>
-                {allSections?.filter((s: any) => s.siteId === Number(siteFilter)).map((s: any) => (
+                {allSections?.filter((s: any) => siteFilter==="all"||s.siteId === Number(siteFilter)).map((s: any) => (
                   <SelectItem key={s.id} value={String(s.id)}>{s.name}</SelectItem>
                 ))}
               </SelectContent>
@@ -315,9 +352,10 @@ export default function GeneralTicketsList() {
             </Select>
           </div>
         )}
+        </>}
       </div>
 
-      {isLoading ? (
+      {error ? <div role="alert" className="p-4 text-destructive">{localizeApiError(error.message)} <Button variant="outline" onClick={()=>refetch()}>{language==="ar"?"إعادة المحاولة":language==="ur"?"دوبارہ کوشش":"Retry"}</Button></div> : isLoading ? (
         <div className="space-y-3">
           {Array.from({ length: 5 }).map((_, i) => (
             <Card key={i}><CardContent className="p-4"><Skeleton className="h-16 w-full" /></CardContent></Card>
@@ -332,7 +370,8 @@ export default function GeneralTicketsList() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-2">
+        <div className="bg-card border rounded-xl overflow-hidden">
+          <CenterHead/>
           {tickets.map((ticket: any) => {
             const subTickets = Array.isArray(ticket.subTickets) ? ticket.subTickets : [];
             const hasSubTickets = subTickets.length > 0;
@@ -340,6 +379,15 @@ export default function GeneralTicketsList() {
             const subTicketsExpanded = !!expandedSubTickets[ticket.id];
 
             return (
+              <CenterTicket key={ticket.id} ticket={ticket} section={sectionNames.get(ticket.sectionId)}
+                description={getField(ticket,"description")||getField(ticket,"title")} now={now}
+                expanded={detailId===ticket.id} toggle={()=>{
+                  if(detailId!==ticket.id && hasSubTickets){
+                    setExpandedFamilies(prev=>({...prev,[ticket.id]:true}));
+                    setExpandedSubTickets(prev=>({...prev,[ticket.id]:true}));
+                  }
+                  setDetailId(detailId===ticket.id?undefined:ticket.id);
+                }}>
               <Card
                 key={ticket.id}
                 data-audit-action={familyExpanded ? "collapse" : "details"} data-audit-target="ticket" data-audit-id={ticket.id} data-audit-reference={ticket.ticketNumber}
@@ -495,11 +543,17 @@ export default function GeneralTicketsList() {
                   )}
                 </CardContent>
               </Card>
+              </CenterTicket>
             );
           })}
         </div>
       )}
 
+      {!isLoading && tickets.length > 0 && (
+        <p className="text-xs text-muted-foreground">{language==="ar"
+          ?"عمر البلاغ من الإنشاء حتى الآن أو الإغلاق. مدة الانتظار من بداية المرحلة الحالية، وتظهر شرطة عند غياب وقت موثّق."
+          :language==="ur"?"عمر اندراج سے بندش تک ہے۔ انتظار موجودہ مرحلے کے آغاز سے ہے۔":"Age runs from creation to now or closure. Wait starts when the current stage began. A dash indicates no recorded time."}</p>
+      )}
       {!isLoading && tickets.length > 0 && (
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-1">
           <span className="text-xs text-muted-foreground">

@@ -10,18 +10,36 @@ import { externalMaintenanceReturnTime, parseExternalTimestamp } from "@shared/e
 import { canReadExternalFollowupRole } from "@shared/external-maintenance-followup";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 export function canViewExternalFollowup(user: { role?: string | null; isActive?: number | boolean | null } | null | undefined): boolean {
   return !!user && Number(user.isActive) === 1 && canReadExternalFollowupRole(user.role);
 }
-export function ExternalMaintenanceFollowup({ view = "active" }: { view?: "active" | "received" }) {
+export type FollowupView = "active" | "received";
+
+export function ExternalMaintenanceFollowup({ view, onViewChange }: {
+  view: FollowupView;
+  onViewChange: (view: FollowupView) => void;
+}) {
   const { authenticatedUser, loading } = useAuth();
   const { language } = useTranslation();
   const text = externalMaintenanceLabels(language);
   if (loading) return <p>{text.loading}</p>;
   if (!canViewExternalFollowup(authenticatedUser)) return <p role="alert">{text.accessDenied}</p>;
-  return <AuthorizedFollowup key={`${authenticatedUser!.id}:${authenticatedUser!.role}:${view}`} view={view} />;
+  return (
+    <Tabs key={`${authenticatedUser!.id}:${authenticatedUser!.role}`} dir={language === "en" ? "ltr" : "rtl"}
+      value={view} onValueChange={next => {
+        if (next === "active" || next === "received") onViewChange(next);
+      }}>
+      <TabsList aria-label={text.tab}>
+        <TabsTrigger value="active">{text.activeTab}</TabsTrigger>
+        <TabsTrigger value="received">{text.receivedTab}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="active"><AuthorizedFollowup view="active" /></TabsContent>
+      <TabsContent value="received"><AuthorizedFollowup view="received" /></TabsContent>
+    </Tabs>
+  );
 }
 
 export function ExternalFollowupCard({ row, now, onOpen, language }: { row: any; now: Date; onOpen: () => void; language: string }) {
@@ -48,7 +66,7 @@ export function ExternalFollowupCard({ row, now, onOpen, language }: { row: any;
   </button>;
 }
 
-function AuthorizedFollowup({ view }: { view: "active" | "received" }) {
+function AuthorizedFollowup({ view }: { view: FollowupView }) {
   const { language } = useTranslation();
   const text = externalMaintenanceLabels(language);
   const [page, setPage] = useState(1);
@@ -63,7 +81,6 @@ function AuthorizedFollowup({ view }: { view: "active" | "received" }) {
   useEffect(() => { if (page > pages && query.isSuccess) setPage(pages); }, [page, pages, query.isSuccess]);
   const rows = query.isFetchedAfterMount && !query.error ? query.data?.rows || [] : [];
   return <section className="space-y-3" aria-label={view === "received" ? text.received : text.tab}>
-    {view === "received" && <h2 className="text-lg font-semibold">{text.received}</h2>}
     {query.isLoading || (!query.isFetchedAfterMount && !query.error) ? <p>{text.loading}</p> : query.error ? <p role="alert" className="text-destructive">{localizeApiError(query.error.message)}</p> : rows.length === 0 ? <p className="text-muted-foreground">{view === "received" ? text.emptyReceived : text.empty}</p> : <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
       {rows.filter(row => view === "received" ? !!row.warehouseReceivedAt : !row.warehouseReceivedAt).map(row => <ExternalFollowupCard key={row.jobId} row={row} now={now} language={language} onOpen={() => setSelectedId(row.jobId)} />)}
     </div>}

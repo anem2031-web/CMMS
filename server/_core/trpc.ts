@@ -64,7 +64,8 @@ const restrictedModuleGuard = t.middleware(async opts => {
   if ((opts.path === "systemUsage" || opts.path.startsWith("systemUsage.")) && !systemUsageRpcAllowed(user, opts.type, opts.path)) {
     throw new TRPCError({ code: "FORBIDDEN", message: "متابعة استخدام النظام متاحة للمالك ومدير النظام فقط" });
   }
-  if (isOwnerAdminOnlyRpc(opts.path) && !isOwnerOrAdminRole(user?.role)) {
+  if (isOwnerAdminOnlyRpc(opts.path) && (!isOwnerOrAdminRole(user?.role) ||
+    (opts.path === "tickets.inboxCounts" && Number(user?.isActive) !== 1))) {
     throw new TRPCError({
       code: "FORBIDDEN",
       message: "هذه الوحدة متاحة للمالك ومدير النظام فقط",

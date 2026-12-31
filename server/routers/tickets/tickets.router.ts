@@ -1,4 +1,6 @@
 import { notifyItTeamArrival } from "./it-team.service";
+import { ticketCenterInput } from "@shared/ticket-center";
+import { isOwnerOrAdminRole } from "@shared/restricted-module-policy";
 import { isItTeamRole, isTicketReporterRole } from "@shared/roles";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -269,9 +271,16 @@ export const ticketsRouter = router({
     sort: z.enum(["important", "newest", "oldest", "updated"]).optional(),
     // صفحة "كل البلاغات" فقط: تجمع البلاغات الفرعية داخل بطاقة البلاغ الرئيسي.
     groupSubTickets: z.boolean().optional(),
+    center: ticketCenterInput.optional(),
   }).optional()).query(async ({ input, ctx }) => {
     const role = ctx.user.role;
-    const { page = 1, pageSize = 10, quickFilter, sort, groupSubTickets, ...rest } = input || {};
+    const { page = 1, pageSize = 10, quickFilter, sort, groupSubTickets, center, ...rest } = input || {};
+    const identity = ctx.authenticatedUser ?? ctx.user;
+    if ((quickFilter || center) && Number(identity.isActive)!==1) throw new TRPCError({code:"FORBIDDEN"});
+    if (quickFilter && !isOwnerOrAdminRole(identity.role)) throw new TRPCError({code:"FORBIDDEN"});
+    if (center && (!groupSubTickets || quickFilter || !Number.isSafeInteger(page) || !Number.isSafeInteger(pageSize))) {
+      throw new TRPCError({code:"BAD_REQUEST"});
+    }
     // ✅ إغلاق فجوة الواجهة/الخادم (نفس قاعدة list)
     if (isRoleDeniedFromTickets(role)) return { items: [], total: 0, page, pageSize, totalPages: 0 } as any;
     let filters: any = { ...rest };
@@ -295,6 +304,10 @@ export const ticketsRouter = router({
       sort,
       groupSubTickets,
       childVisibilityFilters,
+      ...(center ? { center: {
+        input: center, priority: input?.priority, search: input?.search,
+        actor: { id: identity.id, role: identity.role, active: Number(identity.isActive) === 1 },
+      }} : {}),
     });
     return {
       ...result,

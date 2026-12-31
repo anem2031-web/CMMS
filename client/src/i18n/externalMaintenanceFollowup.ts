@@ -1,4 +1,5 @@
 const ar = {
+  activeTab: "قيد المتابعة", receivedTab: "تم الاستلام",
   tab: "متابعة الصيانة الخارجية", received: "الصيانة الخارجية المستلمة", workshop: "بيانات الورشة",
   workshopName: "اسم الورشة", workshopPhone: "رقم هاتف الورشة", expectedReturnDate: "موعد العودة المتوقع للمستودع",
   workshopLocationUrl: "رابط موقع الورشة (اختياري)", workshopNotes: "ملاحظات إضافية (اختياري)",
@@ -19,6 +20,7 @@ const ar = {
 };
 type Labels = typeof ar;
 const en: Labels = {
+  activeTab: "In progress", receivedTab: "Received",
   tab: "External maintenance follow-up", received: "Received external maintenance", workshop: "Workshop details",
   workshopName: "Workshop name", workshopPhone: "Workshop phone number", expectedReturnDate: "Expected warehouse return date",
   workshopLocationUrl: "Workshop location link (optional)", workshopNotes: "Additional notes (optional)",
@@ -38,6 +40,7 @@ const en: Labels = {
   delivered_for_reinstall: "Delivered for reinstallation", reinstall_in_progress: "Reinstallation in progress", ready_for_closure: "Ready for closure", closed: "Closed",
 };
 const ur: Labels = {
+  activeTab: "زیرِ نگرانی", receivedTab: "وصول ہو گیا",
   tab: "بیرونی مرمت کی نگرانی", received: "وصول شدہ بیرونی مرمت", workshop: "ورکشاپ کی تفصیلات",
   workshopName: "ورکشاپ کا نام", workshopPhone: "ورکشاپ کا فون نمبر", expectedReturnDate: "گودام میں متوقع واپسی کی تاریخ",
   workshopLocationUrl: "ورکشاپ کے مقام کا لنک (اختیاری)", workshopNotes: "اضافی نوٹس (اختیاری)",

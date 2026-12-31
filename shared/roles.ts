@@ -292,12 +292,7 @@ const GENERAL_MANAGER_DENIED_PREFIXES = [
 const CONSTRUCTION_MANAGER_DENIED_PREFIXES = [
   "/scan-asset",
   "/tag",
-  // ⚠️ 2026-08-13: أُزيلت "/tickets/inbox" من هذه القائمة عمدًا — قرار صريح من
-  // صاحب المشروع بتمكين مدير الإنشاءات والمشتريات من استعراض صندوق البلاغات
-  // العام وكل البلاغات (بلا اقتصار على جهته)، على أن يبقى استعراضًا فقط خارج
-  // نطاقه. "/triage" يبقى محجوبًا عمدًا — لم يُطلب منح صلاحية الفرز/التصنيف
-  // لبلاغات خارج جهته، هذا قرار منفصل لم يُحسم بعد. راجع
-  // docs/CONSTRUCTION_MANAGER_TICKET_READ_ACCESS.md.
+  // صندوق البلاغات يخضع لقيد المالك ومدير النظام قبل تطبيق سياسة الدور.
   "/triage",
   "/inventory",
   "/inventory-operations",
@@ -357,7 +352,7 @@ export function canRoleAccessPath(role: string | null | undefined, path: string)
     // فريق IT: تنفيذ البلاغات ضمن نطاق الفريق؛ مدير IT وحده يدخل طلبات الشراء.
     // تنفيذ PM V2 لأعضاء الفريق يعالج في حارس المسار أعلاه.
     // Inventory and purchase-cycle management remain closed; Catalog items are gated separately above.
-    if (normalizedPath === "/" || normalizedPath === "/tickets" || normalizedPath === "/tickets/inbox" || normalizedPath === "/tickets/new") return true;
+    if (normalizedPath === "/" || normalizedPath === "/tickets" || normalizedPath === "/tickets/new") return true;
     if (normalizedPath === "/notifications") return true;
     if (/^\/tickets\/\d+$/.test(normalizedPath)) return true;
     if (matchesPrefix(normalizedPath, "/purchase-orders")) return role === APP_ROLE.IT_MANAGER;
@@ -370,7 +365,7 @@ export function canRoleAccessPath(role: string | null | undefined, path: string)
     // القائمة والتفاصيل الرقمية متاحة بنطاق الخادم، وإنشاء بلاغ جديد متاح
     // حتى يستطيع مدير الإنشاءات إنشاء بلاغه الشخصي ثم تعديله قبل الفرز.
     // الفرز العام وبقية مسارات /tickets/* تبقى محجوبة.
-    if (normalizedPath === "/tickets" || normalizedPath === "/tickets/inbox" || normalizedPath === "/tickets/new") return true;
+    if (normalizedPath === "/tickets" || normalizedPath === "/tickets/new") return true;
     if (/^\/tickets\/\d+$/.test(normalizedPath)) return true;
     if (normalizedPath.startsWith("/tickets/")) return false;
     return !CONSTRUCTION_MANAGER_DENIED_PREFIXES.some((prefix) => matchesPrefix(normalizedPath, prefix));

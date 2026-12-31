@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import ts from "typescript";
 import { z } from "zod";
+import { ticketCenterInput } from "../../shared/ticket-center";
+import { isOwnerOrAdminRole } from "../../shared/restricted-module-policy";
 import { TRPCError } from "@trpc/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { router, protectedProcedure } from "../_core/trpc";
@@ -35,7 +37,7 @@ function expression(file: string, name: string) {
 }
 const evaluate = (code: string, scope: object) => vm.runInNewContext(ts.transpileModule(`(${code})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, scope);
 const scope = { z, TRPCError, APP_ROLE, MAINTENANCE_RESPONSIBLE_DEPARTMENT, isItTeamRole, isTicketReporterRole, protectedProcedure, ticketProcedure, db,
-  isRoleDeniedFromTickets, assertTicketReadable,
+  isRoleDeniedFromTickets, assertTicketReadable, ticketCenterInput, isOwnerOrAdminRole,
   localizeTicketDisplayRows: async (rows: any[]) => rows,
   localizeTicketDetail: async (row: any) => row,
 };
@@ -61,14 +63,16 @@ describe.each(["operator", "purchase_requester"])("%s reporter capability", role
     expect(isTicketVisible(user(role), { ...ticket(8), assignedToId: 7 })).toBe(false);
     expect(canManageTicketWorkflow(user(role), ticket())).toBe(false);
   });
-  it("forces the reporter filter in list, paginated families and inbox counters", async () => {
+  it("forces the reporter filter in lists and denies the administrative inbox", async () => {
     const c = caller(role);
     await c.tickets.list({ search: "pump" });
     expect(db.getTickets).toHaveBeenCalledWith({ search: "pump", reportedById: 7 });
     await c.tickets.listPaginated({ groupSubTickets: true, page: 2 });
     expect(db.getTicketsPaginated).toHaveBeenCalledWith({ reportedById: 7 }, 2, 10, expect.objectContaining({ childVisibilityFilters: { reportedById: 7 } }));
-    await c.tickets.inboxCounts({ status: "closed" });
-    expect(db.getTicketsInboxCounts).toHaveBeenCalledWith({ status: "closed", reportedById: 7 });
+    await expect(c.tickets.inboxCounts({ status: "closed" })).rejects.toMatchObject({code:"FORBIDDEN"});
+    await expect(c.tickets.listPaginated({quickFilter:"critical"})).rejects.toMatchObject({code:"FORBIDDEN"});
+    await c.tickets.listPaginated({groupSubTickets:true,center:{group:"open"}});
+    expect(db.getTicketsPaginated).toHaveBeenLastCalledWith({reportedById:7},1,10,expect.objectContaining({childVisibilityFilters:{reportedById:7},center:expect.objectContaining({actor:expect.objectContaining({id:7,role})})}));
   });
   it("denies raw reporter filter injection", async () => {
     await caller(role).tickets.list({ reportedById: 8 });

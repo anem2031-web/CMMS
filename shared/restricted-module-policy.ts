@@ -9,6 +9,10 @@ export function isOwnerOrAdminRole(role?: string | null): boolean {
   return role === "owner" || role === "admin";
 }
 
+export function isTicketInboxPath(path: string): boolean {
+  return /^\/tickets\/inbox(?:[/?#]|$)/i.test(path);
+}
+
 export function isAchievementTicketReaderRole(role?: string | null): boolean {
   return isOwnerOrAdminRole(role) || role === "general_maintenance_manager";
 }
@@ -28,7 +32,7 @@ export function isAchievementTicketReadRpc(path: string): boolean {
 
 export function isOwnerAdminOnlyPage(rawPath: string): boolean {
   const path = rawPath.split(/[?#]/, 1)[0] || "/";
-  return path === "/system-usage" || path.startsWith("/system-usage/")
+  return isTicketInboxPath(path) || path === "/system-usage" || path.startsWith("/system-usage/")
     || (path.startsWith("/achievement/") && !isAchievementPage(path))
     || path === "/construction" || path.startsWith("/construction/")
     || path === "/preventive" || path.startsWith("/preventive/")
@@ -38,7 +42,7 @@ export function isOwnerAdminOnlyPage(rawPath: string): boolean {
 }
 
 export function isOwnerAdminOnlyRpc(path: string): boolean {
-  return path === "systemUsage.summary" || path === "systemUsage.timeline"
+  return path === "tickets.inboxCounts" || path === "systemUsage.summary" || path === "systemUsage.timeline"
     || path === "achievement" || (path.startsWith("achievement.") && !isAchievementTicketReadRpc(path))
     || path === "warehouseReceiptsV2.receiveStandaloneV2"
     || path === "pmv2.simplified.deletePlan"

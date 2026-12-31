@@ -2,7 +2,7 @@ import { isDelegateRole } from "@shared/roles";
 import { canManagePscmDraftPricing, PSCM_PRICING_PATH } from "@shared/pscm-draft-pricing";
 import { YOUR_WORK_PATH } from "@shared/your-work";
 import { canAccessSystemUsage, SYSTEM_USAGE_PATH } from "@shared/system-usage";
-import { canReadAchievementTickets, isAchievementPage } from "@shared/restricted-module-policy";
+import { canReadAchievementTickets, isAchievementPage, isTicketInboxPath, isOwnerOrAdminRole } from "@shared/restricted-module-policy";
 import { YourWorkSidebarLink } from "@/pages/your-work/YourWork";
 import { canAccessReturnsCenter, RETURNS_CENTER_PATH, RETURNS_CENTER_SUPPLIER_ROLES } from "@shared/returns-center";
 import { useAuth } from "@/_core/hooks/useAuth";
@@ -105,9 +105,8 @@ const NAV_SECTIONS: NavSection[] = [
         roles: ["maintenance_manager","general_maintenance_manager","construction_procurement_manager","it_manager","warehouse","owner","admin"] },
       { icon: ClipboardList, labelKey: "nav.maintenanceTeamTickets", path: "/maintenance-team-tickets",
         roles: ["technician","it_manager","warehouse","maintenance_manager","general_maintenance_manager","construction_procurement_manager","owner","admin"] },
-      // صندوق البلاغات — يبقى محجوبًا عن مدير الإنشاءات والمشتريات
       { icon: Inbox,         labelKey: "nav.ticketsInbox", path: "/tickets/inbox",
-        roles: ["operator","purchase_requester","technician","it_manager","it_member","maintenance_manager","general_maintenance_manager","supervisor","gate_security","senior_management","executive_director","owner","admin"] },
+        roles: ["owner","admin"] },
       { icon: Lightbulb,     labelKey: "nav.improvementIdeas", path: "/improvement-ideas" },
       { icon: ScanSearch,    labelKey: "nav.triage",       path: "/triage",
         roles: ["maintenance_manager","general_maintenance_manager","owner","admin"] },
@@ -597,12 +596,13 @@ function DashboardLayoutContent({ children, setSidebarWidth }: { children: React
   const returnsCenterAccess = canAccessReturnsCenter(authenticatedUser?.role ?? role);
   const systemUsageAccess = canAccessSystemUsage(authenticatedUser);
   const achievementAccess = canReadAchievementTickets(authenticatedUser);
+  const inboxAccess = isOwnerOrAdminRole(authenticatedUser?.role) && Number(authenticatedUser?.isActive)===1;
 
   // Prevent direct-URL access to modules explicitly removed from the derived roles.
   const approvedDocumentsAccess = canReadApprovedPricingDocuments(user);
   const custodyAccess = !!authenticatedUser && "custodyCenterEnabled" in authenticatedUser &&
     authenticatedUser.custodyCenterEnabled === true && canRoleAccessPath(authenticatedUser.role, CUSTODY_PATH);
-  const canAccessCurrentPath = !authLoading && (location.split(/[?#]/, 1)[0] === CUSTODY_PATH
+  const canAccessCurrentPath = !authLoading && (isTicketInboxPath(location) ? inboxAccess : location.split(/[?#]/, 1)[0] === CUSTODY_PATH
     ? custodyAccess
     : location.split(/[?#]/, 1)[0] === SYSTEM_USAGE_PATH
     ? systemUsageAccess
@@ -638,12 +638,13 @@ function DashboardLayoutContent({ children, setSidebarWidth }: { children: React
         items: s.items
           .filter(item => canSeeItem(item, role) && canRoleAccessPath(role, item.path) && (item.path !== RETURNS_CENTER_PATH || returnsCenterAccess) && (item.path !== SYSTEM_USAGE_PATH || systemUsageAccess)
             && (item.path !== "/achievement" || achievementAccess)
+            && (!isTicketInboxPath(item.path) || inboxAccess)
             && (item.path !== CUSTODY_PATH || custodyAccess)
             || approvedDocumentsAccess && item.path === "/documents")
           .map(item => ({ ...item, label: getNestedValue(t, item.labelKey) })),
       }))
       .filter(s => s.items.length > 0);
-  }, [t, role, approvedDocumentsAccess, returnsCenterAccess, systemUsageAccess, achievementAccess, custodyAccess]);
+  }, [t, role, approvedDocumentsAccess, returnsCenterAccess, systemUsageAccess, achievementAccess, custodyAccess, inboxAccess]);
 
   const permittedItemsByPath = useMemo(() => new Map(
     permittedSections.flatMap(section => section.items).map(item => [item.path, item]),
@@ -1067,6 +1068,13 @@ function DashboardLayoutContent({ children, setSidebarWidth }: { children: React
           {canAccessCurrentPath && canManagePscmDraftPricing(authenticatedUser) && ["/purchase-orders", PSCM_PRICING_PATH].includes(location.split(/[?#]/, 1)[0]) && <nav role="tablist" aria-label={t.nav.purchaseOrders} className="flex flex-wrap gap-2 mb-4 border-b pb-3">
             {[{ path: "/purchase-orders", label: t.nav.purchaseOrders }, { path: PSCM_PRICING_PATH, label: t.nav.pscmDraftPricing }].map(tab => <Link key={tab.path} href={tab.path} role="tab" aria-selected={location.split(/[?#]/, 1)[0] === tab.path} className={`rounded-md border px-4 py-2 text-sm ${location.split(/[?#]/, 1)[0] === tab.path ? "bg-primary text-primary-foreground" : "bg-background"}`}>{tab.label}</Link>)}
           </nav>}
+          {canAccessCurrentPath && ["/tickets", "/maintenance-team-tickets"].includes(location.split(/[?#]/,1)[0]) &&
+            canRoleAccessPath(role,"/tickets") && canRoleAccessPath(role,"/maintenance-team-tickets") &&
+            <nav aria-label={t.nav.tickets} className="flex gap-6 mb-5 border-b text-sm font-semibold">
+              {[{path:"/tickets",label:t.nav.tickets},{path:"/maintenance-team-tickets",label:language==="ar"?"تذاكر الصيانة":t.nav.maintenanceTeamTickets}].map(tab =>
+                <Link key={tab.path} href={tab.path} aria-current={location.split(/[?#]/,1)[0]===tab.path?"page":undefined}
+                  className="border-b-2 border-transparent px-2 py-3 text-muted-foreground hover:text-primary aria-[current=page]:text-primary aria-[current=page]:border-primary">{tab.label}</Link>)}
+            </nav>}
           <ObserverReadOnlyBoundary active={!!isReadOnly}>{canAccessCurrentPath ? children : null}</ObserverReadOnlyBoundary>
         </main>
       </SidebarInset>

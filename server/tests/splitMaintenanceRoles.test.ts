@@ -113,11 +113,11 @@ describe("split maintenance roles — module exclusions", () => {
     expect(isTicketVisible({ id: 1, role }, { reportedById: 2, assignedToId: null })).toBe(true);
   });
 
-  it("construction/procurement manager uses the shared ticket and inbox construction tabs but loses creation, triage and asset scan", () => {
+  it("construction/procurement manager sees shared tickets without administrative inbox access", () => {
     const role = "construction_procurement_manager";
     expect(canRoleAccessPath(role, "/tickets")).toBe(true);
     expect(canRoleAccessPath(role, "/tickets?tab=construction")).toBe(true);
-    expect(canRoleAccessPath(role, "/tickets/inbox?tab=construction")).toBe(true);
+    expect(canRoleAccessPath(role, "/tickets/inbox?tab=construction")).toBe(false);
     for (const path of ["/tickets/new", "/triage", "/scan-asset", "/tag/ABC", "/inventory", "/inventory-operations", "/documents", "/item-tracker"]) {
       expect(canRoleAccessPath(role, path)).toBe(false);
     }

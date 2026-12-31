@@ -39,7 +39,7 @@ const row = () => ({ jobId: 9, purchaseTitle: "إصلاح مضخة المصدر"
 });
 const valid: ExternalWorkshopForm = { workshopName: "ورشة محددة", workshopPhone: "0500000000", expectedReturnDate: "2026-11-07", workshopLocationUrl: "", workshopNotes: "" };
 const externalItem = () => ({ id: 1, purchaseOrderId: 8, quantity: 2, externalWorkshopRequired: true, externalWorkshop: externalWorkshopForm(null) });
-const render = (view: "active" | "received" = "active") => { state.cursor = 0; state.buttons = []; return renderToStaticMarkup(<ExternalMaintenanceFollowup view={view} />); };
+const render = (view: "active" | "received" = "active") => { state.cursor = 0; state.buttons = []; return renderToStaticMarkup(<ExternalMaintenanceFollowup view={view} onViewChange={vi.fn()} />); };
 beforeEach(() => { state.actor = { id: 7, role: "delegate", isActive: 1 }; state.cells = []; state.cursor = 0; state.queries = []; state.buttons = []; state.fetched = true; state.error = null; state.data = [row()]; state.detail = row(); });
 
 describe("External followup card and authorized read UI", () => {
@@ -67,10 +67,16 @@ describe("External followup card and authorized read UI", () => {
   });
   it("removes received rows from active cards and loads them through the independent received archive", () => {
     state.data = [row(), { ...row(), jobId: 10, warehouseReceivedAt: "2026-11-08 09:00:00" }];
-    expect((render().match(/data-external-followup-id/g) || [])).toHaveLength(1);
-    expect(state.queries[0]).toEqual({ view: "active", page: 1, pageSize: 24 });
-    expect((render("received").match(/data-external-followup-id/g) || [])).toHaveLength(1);
-    expect(state.queries.at(-1)).toEqual({ view: "received", page: 1, pageSize: 24 });
+    const active = render();
+    expect(active).toContain("قيد المتابعة");
+    expect(active).toContain("تم الاستلام");
+    expect(active).toContain('data-external-followup-id="9"');
+    expect(active).not.toContain('data-external-followup-id="10"');
+    expect(state.queries).toEqual([{ view: "active", page: 1, pageSize: 24 }]);
+    const received = render("received");
+    expect(received).toContain('data-external-followup-id="10"');
+    expect(received).not.toContain('data-external-followup-id="9"');
+    expect(state.queries.slice(1)).toEqual([{ view: "received", page: 1, pageSize: 24 }]);
   });
   it("does not keep a live counter on a legacy received card without a recorded gate entry", () => {
     const html = renderToStaticMarkup(<ExternalFollowupCard row={{ ...row(), expectedReturnDate: "2026-11-04", warehouseReceivedAt: "2026-11-08 09:00:00" }} now={new Date("2026-12-25T09:00:00Z")} language="ar" onOpen={() => {}} />);
@@ -171,14 +177,24 @@ describe.each(["editItemMut.mutate", "editAndResubmitReturnedItemMut.mutate"])("
 describe("Followup and archive integration in the existing purchase page", () => {
   const path = "client/src/pages/purchase/PurchaseOrders.tsx";
   const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let activeGuard = "", receivedGuard = "", ordinaryAllGuard = "", viewExpression = "";
+  const followupGuards: string[] = [];
+  let ordinaryAllGuard = "", viewExpression = "", allButtonGuard = "", legacyExpression = "";
+  const initialViews: Record<string, string> = {};
   function walk(node: ts.Node) {
     if (ts.isVariableDeclaration(node) && node.name.getText(source) === "view") viewExpression = node.initializer!.getText(source);
+    if (ts.isVariableDeclaration(node) && node.name.getText(source) === "legacyArchive") legacyExpression = node.initializer!.getText(source);
+    if (ts.isVariableDeclaration(node) && ts.isArrayBindingPattern(node.name) && node.initializer && ts.isCallExpression(node.initializer)) {
+      const name = node.name.elements[0]?.getText(source);
+      if (name === "selectedView" || name === "followupView") initialViews[name] = node.initializer.arguments[0].getText(source);
+    }
     if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(source) === "ExternalMaintenanceFollowup") {
-      const parent = node.parent as ts.BinaryExpression;
+      const parent = ts.isParenthesizedExpression(node.parent) ? node.parent.parent : node.parent;
       if (!ts.isBinaryExpression(parent)) throw Error("Followup must be conditionally mounted");
-      if (node.getText(source).includes('view="active"')) activeGuard = parent.left.getText(source);
-      if (node.getText(source).includes('view="received"')) receivedGuard = parent.left.getText(source);
+      followupGuards.push(parent.left.getText(source));
+    }
+    if (ts.isJsxElement(node) && node.openingElement.tagName.getText(source) === "Button" &&
+        node.getText(source).includes("t.workflow.purchase.allOrdersTab") && ts.isBinaryExpression(node.parent)) {
+      allButtonGuard = node.parent.left.getText(source);
     }
     if (ts.isBinaryExpression(node) && node.left.getText(source) === 'view === "all" && !isDelegateRole(authenticatedUser?.role)') ordinaryAllGuard = node.left.getText(source);
     ts.forEachChild(node, walk);
@@ -188,21 +204,32 @@ describe("Followup and archive integration in the existing purchase page", () =>
     if (!code) throw Error("Missing actual purchase page guard");
     return vm.runInNewContext(ts.transpileModule(`(${code})`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
   };
-  it("mounts only active data on the followup tab and received data on All", () => {
-    expect(evaluate(activeGuard, { view: "external_followup", canViewFollowup: true })).toBe(true);
-    expect(evaluate(receivedGuard, { view: "external_followup", canViewFollowup: true })).toBe(false);
-    expect(evaluate(receivedGuard, { view: "all", canViewFollowup: true })).toBe(true);
-    expect(evaluate(receivedGuard, { view: "items", canViewFollowup: true })).toBe(false);
-    expect(evaluate(activeGuard, { view: "external_followup", canViewFollowup: false })).toBe(false);
+  it("mounts the two maintenance views only under authorized followup", () => {
+    expect(followupGuards).toHaveLength(1);
+    const [guard] = followupGuards;
+    expect(evaluate(guard, { view: "external_followup", canViewFollowup: true })).toBe(true);
+    for (const view of ["all", "items", "external", "supply"]) {
+      expect(evaluate(guard, { view, canViewFollowup: true })).toBe(false);
+    }
+    expect(evaluate(guard, { view: "external_followup", canViewFollowup: false })).toBe(false);
   });
   it.each(["delegate", "delegate_manager"])("keeps received archive reachable for %s without exposing ordinary PR All", role => {
+    const saved = { savedHistoryState: { view: "all" }, authenticatedUser: { role }, isDelegateRole, workSpecificationView: false };
+    const restored = { ...saved, legacyArchive: evaluate(legacyExpression, saved) };
+    expect(evaluate(initialViews.selectedView, restored)).toBe("external_followup");
+    expect(evaluate(initialViews.followupView, restored)).toBe("received");
     const context = { selectedView: "all", canViewDelegateExternal: true, canViewFollowup: true, user: { role }, isDelegateRole };
-    expect(evaluate(viewExpression, context)).toBe("all");
+    expect(evaluate(viewExpression, context)).toBe("items");
+    expect(evaluate(allButtonGuard, context)).toBe(false);
     expect(evaluate(ordinaryAllGuard, { view: "all", authenticatedUser: { role }, isDelegateRole })).toBe(false);
     expect(evaluate(viewExpression, { ...context, selectedView: "external_followup" })).toBe("external_followup");
-    expect(evaluate(viewExpression, { ...context, canViewFollowup: false })).toBe("items");
+    expect(evaluate(viewExpression, { ...context, selectedView: "external_followup", canViewFollowup: false })).toBe("items");
   });
   it("keeps the previous ordinary All layout for other existing roles", () => {
+    const saved = { savedHistoryState: { view: "all" }, authenticatedUser: { role: "admin" }, isDelegateRole, workSpecificationView: false };
+    expect(evaluate(initialViews.selectedView, { ...saved, legacyArchive: evaluate(legacyExpression, saved) })).toBe("all");
+    expect(evaluate(initialViews.followupView, { savedHistoryState: undefined, legacyArchive: false })).toBe("active");
+    expect(evaluate(allButtonGuard, { user: { role: "admin" }, isDelegateRole })).toBe(true);
     expect(evaluate(ordinaryAllGuard, { view: "all", authenticatedUser: { role: "warehouse" }, isDelegateRole })).toBe(true);
   });
 });

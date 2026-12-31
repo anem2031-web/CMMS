@@ -6,7 +6,7 @@ import { PricingBundleLink, PricingBundleAddButton } from "@/components/purchase
 import { DelegateSupplyRows } from "@/components/purchase/DelegateSupplyRows";
 import { DelegateCompletedItems, completedLabels } from "@/components/purchase/DelegateCompletedItems";
 import { DelegateExternalMaintenanceCards } from "@/components/purchase/DelegateExternalMaintenanceCards";
-import { ExternalMaintenanceFollowup, canViewExternalFollowup } from "@/components/purchase/ExternalMaintenanceFollowup";
+import { ExternalMaintenanceFollowup, canViewExternalFollowup, type FollowupView } from "@/components/purchase/ExternalMaintenanceFollowup";
 import { externalMaintenanceLabels } from "@/i18n/externalMaintenanceFollowup";
 import { SupplierReturns } from "@/components/purchase/SupplierReturns";
 import { SpecificationReviewList } from "@/components/purchase/PurchaseSpecifications";
@@ -69,6 +69,7 @@ const PO_STATUS_COLORS: Record<string, string> = {
 const FULL_ACCESS_ROLES = ["owner", "admin", "maintenance_manager", "general_maintenance_manager", "construction_procurement_manager", "purchase_manager", "senior_management", "executive_director", "accountant", "warehouse"];
 
 type PurchaseOrdersHistoryState = {
+  followupView?: FollowupView;
   statusFilter: string;
   dateFrom: string;
   dateTo: string;
@@ -147,7 +148,14 @@ export default function PurchaseOrders() {
   // ── عرض "بانتظار إجرائي" مقابل "جميع الطلبات" ──
   // مدير الصيانة دوره إشرافي ويتابع جميع الطلبات بغض النظر عن منشئها، لذلك
   // يبدأ من العرض الكامل. المندوب يبدأ بأصنافه، وبقية الأدوار تبدأ بانتظار إجرائها.
-  const [selectedView, setView] = useState<"actionable" | "items" | "tracking" | "supply" | "completed" | "returns" | "specifications" | "external" | "external_followup" | "all">(workSpecificationView ? "specifications" : savedHistoryState?.view ?? "actionable");
+  // Before the archive moved, a delegate's saved "all" meant received maintenance only.
+  const legacyArchive = savedHistoryState?.view === "all" && isDelegateRole(authenticatedUser?.role);
+  const [selectedView, setView] = useState<PurchaseOrdersHistoryState["view"]>(
+    workSpecificationView ? "specifications" : legacyArchive ? "external_followup" : savedHistoryState?.view ?? "actionable"
+  );
+  const [followupView, setFollowupView] = useState<FollowupView>(
+    legacyArchive || savedHistoryState?.followupView === "received" ? "received" : "active"
+  );
   const canReviewSpecifications = ["construction_procurement_manager", "admin", "owner"].includes(user?.role || "");
   const canViewSpecifications = canReviewSpecifications || user?.role === "senior_management";
   const [specificationPage, setSpecificationPage] = useState(workSpecificationView && Number.isSafeInteger(workFocusPage) && workFocusPage > 0 && workFocusPage <= 100000 ? workFocusPage : 1);
@@ -174,15 +182,15 @@ export default function PurchaseOrders() {
   const canViewFollowup = canViewExternalFollowup(authenticatedUser);
   const view = selectedView === "external" && !canViewDelegateExternal ? (isDelegateRole(user?.role) ? "items" : "actionable")
     : selectedView === "external_followup" && !canViewFollowup ? (isDelegateRole(user?.role) ? "items" : "actionable")
-    : isDelegateRole(user?.role) && selectedView !== "items" && selectedView !== "supply" && selectedView !== "completed" && selectedView !== "returns" && selectedView !== "external" && !(canViewFollowup && ["external_followup", "all"].includes(selectedView)) ? "items" : selectedView;
+    : isDelegateRole(user?.role) && !["items", "supply", "completed", "returns", "external", "external_followup"].includes(selectedView) ? "items" : selectedView;
   useEffect(() => {
     if (view === "specifications" && user?.role && !canViewSpecifications) setView("actionable");
   }, [view, user?.role, canViewSpecifications]);
   useEffect(() => {
-    if (["maintenance_manager", "general_maintenance_manager", "construction_procurement_manager"].includes(user?.role || "")) {
+    if (savedHistoryState?.view !== "external_followup" && ["maintenance_manager", "general_maintenance_manager", "construction_procurement_manager"].includes(user?.role || "")) {
       setView("all");
     }
-  }, [user?.role]);
+  }, [user?.role, savedHistoryState?.view]);
   useEffect(() => {
     if (user?.role && !isDelegateRole(user.role) && (view === "items" || view === "completed" || (view === "returns" && !canViewReturns))) {
       setView("actionable");
@@ -689,8 +697,9 @@ export default function PurchaseOrders() {
       searchQuery,
       currentPage,
       view,
+      followupView,
     });
-  }, [statusFilter, dateFrom, dateTo, requestedById, searchQuery, currentPage, view]);
+  }, [statusFilter, dateFrom, dateTo, requestedById, searchQuery, currentPage, view, followupView]);
 
   // ── [PB] بناء البطاقات الموحّدة (2026-08-29) ──
   // القائمة تعرض نوعين من البطاقات: حزمة تضم عدة طلبات، أو طلب مفرد غير
@@ -801,8 +810,6 @@ export default function PurchaseOrders() {
       {/* ── ملخص + تبويبات العرض ─────────────────────────────────── */}
       {view === "external_followup" && canViewFollowup ? (
         <p className="text-base font-medium">{externalMaintenanceLabels(language).tab}</p>
-      ) : view === "all" && canViewFollowup && isDelegateRole(authenticatedUser?.role) ? (
-        <p className="text-base font-medium">{externalMaintenanceLabels(language).received}</p>
       ) : view === "external" && canViewDelegateExternal ? (
         <p className="text-base font-medium">{t.workflow.purchase.delegateExternalMaintenanceTab}</p>
       ) : view === "specifications" && canViewSpecifications ? (
@@ -895,7 +902,7 @@ export default function PurchaseOrders() {
         {canViewFollowup && <Button variant={view === "external_followup" ? "default" : "outline"} size="sm" onClick={() => setView("external_followup")}>{externalMaintenanceLabels(language).tab}</Button>}
         {canViewReturns && returnStatus.data?.enabled && <Button variant={view === "returns" ? "default" : "outline"} size="sm" onClick={() => canAccessReturnsCenter(user?.role) ? setLocation(returnsCenterLink()) : setView("returns")}>{isDelegateRole(user?.role) ? "مرتجعات المستودع" : "المرتجعات"}</Button>}
         {canViewSpecifications && <Button variant={view === "specifications" ? "default" : "outline"} size="sm" onClick={() => setView("specifications")}>مطابقة المواصفات ({specifications.data?.total || 0})</Button>}
-        {(!isDelegateRole(user?.role) || canViewFollowup) && <Button
+        {!isDelegateRole(user?.role) && <Button
           variant={view === "all" ? "default" : "outline"}
           size="sm"
           onClick={() => setView("all")}
@@ -1278,8 +1285,9 @@ export default function PurchaseOrders() {
         if (managerAssignmentItem?.purchaseOrderId) void utils.purchaseOrders.getById.invalidate({ id: managerAssignmentItem.purchaseOrderId });
       }} />
       {view === "external" && canViewDelegateExternal && <DelegateExternalMaintenanceCards />}
-      {view === "external_followup" && canViewFollowup && <ExternalMaintenanceFollowup view="active" />}
-      {view === "all" && canViewFollowup && <ExternalMaintenanceFollowup view="received" />}
+      {view === "external_followup" && canViewFollowup && (
+        <ExternalMaintenanceFollowup view={followupView} onViewChange={setFollowupView} />
+      )}
       {view === "returns" && canViewReturns && <SupplierReturns />}
       {view === "supply" && canAccessSupplyTracking && (
         <div className="space-y-4">

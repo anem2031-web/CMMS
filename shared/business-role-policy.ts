@@ -54,7 +54,7 @@ const settlementReviewMutations = paths("inventoryCount", "returnSettlementDraft
 const documentMutations = ["deliveryDocuments.incrementPrint", "warehouseIssueBatches.incrementPrint", "returnDocuments.incrementPrint"];
 const costQueries = ["materialCosts.status", "materialCosts.report", "reports.costReport"];
 const managementQueries = [
-  ...paths("tickets", "list listPaginated inboxCounts getById executionReferences items myItemsForTickets history getConfirmation departmentPlan"),
+  ...paths("tickets", "list listPaginated getById executionReferences items myItemsForTickets history getConfirmation departmentPlan"),
   "inspectionResults.listByTicket", "inspectionResults.dashboardStats",
   ...paths("reports", "ticketsByStatus ticketsByCategory ticketsByPriority costComparison monthlySummary technicianPerformance externalTechnicianPerformance purchaseCycleReport maintenanceCycleReport sectionReport technicianMonthlyReport"),
   ...paths("maintenanceReports", "technicianPerformance sectionReport technicianMonthlyReport maintenanceCycleReport"),
@@ -213,7 +213,7 @@ const commonPages = new Set(["/", "/notifications", "/improvement-ideas", "/purc
   "/inventory/reports/stock-balance", "/inventory/reports/movements", "/inventory/reports/valuation", "/inventory/reports/analytics"]);
 const warehousePages = new Set(["/tickets", "/tickets/new", "/inventory", "/inventory-operations", "/warehouse/receive-v2", "/warehouse/return", "/warehouse/returns", "/warehouse/transfer", "/warehouse/issue", "/warehouses", "/purchase-cycle", "/external-maintenance", "/item-tracker", "/users", "/catalog", "/operational-issues", "/maintenance-team-tickets", "/scheduled-maintenance/warehouse-requests"]);
 const warehouseOversightPages = new Set(["/purchase-cycle", "/external-maintenance", "/inventory", "/inventory-operations", "/warehouse/returns", "/warehouse/transfer", "/warehouse/issue", "/warehouses", "/item-tracker", "/scheduled-maintenance/warehouse-requests"]);
-const managementPages = new Set(["/tickets", "/tickets/inbox", "/tickets/new", "/reports", "/reports/technicians", "/reports/purchase-cycle", "/reports/maintenance-cycle", "/reports/section-report", "/reports/preventive", "/inspection-dashboard", "/ai-assistant"]);
+const managementPages = new Set(["/tickets", "/tickets/new", "/reports", "/reports/technicians", "/reports/purchase-cycle", "/reports/maintenance-cycle", "/reports/section-report", "/reports/preventive", "/inspection-dashboard", "/ai-assistant"]);
 export function businessPageAllowed(role: BusinessRole, rawPath: string): boolean {
   const path = rawPath.split(/[?#]/, 1)[0] || "/";
   if (path === CUSTODY_PATH) return custodyScope(role) !== "none";
