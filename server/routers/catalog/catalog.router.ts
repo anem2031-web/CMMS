@@ -2,6 +2,8 @@ import { isInventoryLotsEnabled } from "../../_core/inventory-lots";
 import { catalogImportExportRouter } from "./catalogImportExport.router";
 import { catalogItemImageSchema, assertCatalogImageUpload, saveRequiredCatalogImage } from "./item-image";
 import { attachments } from "../../../drizzle/schema";
+import { normalizeSupplierVat, validSupplierVat } from "../../../shared/purchase-receipt-totals";
+import { reviewPurchaseSupplier } from "../../services/inventory/purchaseReceiptSupplier";
 import { matchSuppliers, normalizeSupplierName } from "../../_core/catalog-supplier-matching";
 import { applyAiSemanticDiscovery, extractNormalizedMeasurements, normalizeCatalogItemText, normalizeSupplierItemCode, rankCatalogItemMatches, type CatalogAiUsageEvent } from "../../_core/catalog-item-matching";
 import { candidateReviewDisplayName, decidedPeerIds, findExactCatalogDuplicate, findExactPendingCandidateDuplicate, normalizeCandidatePair, sameItemGroupIds, sameItemPrimaryForCandidate } from "../../_core/catalog-item-candidate-review";
@@ -1973,6 +1975,7 @@ create: catalogItemManagerProcedure
             nameAr: s.nameAr,
             nameEn: s.nameEn,
             taxNumber: s.taxNumber,
+            vatUnregistered: Number(s.vatUnregistered) === 1,
             commercialRegistration: s.commercialRegistration,
             aliases: aliasesBySupplier.get(s.id) || [],
           })),
@@ -2026,6 +2029,7 @@ create: catalogItemManagerProcedure
     // إنشاء مورد جديد
     create: catalogProcedure
       .input(z.object({
+        vatUnregistered: z.boolean().default(false),
         nameAr:         z.string().min(1, "الاسم بالعربية مطلوب"),
         nameEn:         z.string().min(1, "الاسم بالإنجليزية مطلوب"),
         contactName:    z.string().optional(),
@@ -2041,6 +2045,15 @@ create: catalogItemManagerProcedure
       .mutation(async ({ input, ctx }) => {
         const db = await getDb();
         if (!db) throw new Error("Database unavailable");
+
+        const taxNumber = normalizeSupplierVat(input.taxNumber ?? "");
+        if (input.vatUnregistered) {
+          if (taxNumber) throw new TRPCError({ code: "BAD_REQUEST", message: "لا يمكن إدخال رقم ضريبي لمورد غير مسجل ضريبيًا." });
+        } else {
+          if (!validSupplierVat(taxNumber)) throw new TRPCError({ code: "BAD_REQUEST", message: "أدخل رقمًا ضريبيًا من 15 رقمًا يبدأ وينتهي بالرقم 3." });
+          const { error } = await reviewPurchaseSupplier(db, taxNumber);
+          if (error) throw new TRPCError({ code: "CONFLICT", message: error });
+        }
 
         const existing = await db
           .select({ id: catalogSuppliers.id })
@@ -2062,7 +2075,8 @@ create: catalogItemManagerProcedure
           phone:          input.phone?.trim()       || null,
           email:          input.email?.trim()       || null,
           address:        input.address?.trim()     || null,
-          taxNumber:      input.taxNumber?.trim()   || null,
+          taxNumber:      taxNumber || null,
+          vatUnregistered: input.vatUnregistered ? 1 : 0,
           commercialRegistration: input.commercialRegistration?.trim() || null,
           country:        input.country?.trim()     || null,
           notes:          input.notes?.trim()       || null,
@@ -2145,6 +2159,9 @@ create: catalogItemManagerProcedure
         const existingRows = await db.select().from(catalogSuppliers).where(eq(catalogSuppliers.id, id)).limit(1);
         const existing = existingRows[0] as any;
         if (!existing) throw new TRPCError({ code: "NOT_FOUND", message: "المورد غير موجود" });
+        if (existing.vatUnregistered && updateData.taxNumber) {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "لا يمكن إضافة رقم ضريبي لمورد غير مسجل ضريبيًا." });
+        }
 
         await (db as any).transaction(async (tx: any) => {
           await tx
@@ -2196,6 +2213,7 @@ create: catalogItemManagerProcedure
             .where(and(eq(catalogSuppliers.id, input.supplierId), eq(catalogSuppliers.isActive, true))).limit(1);
           const supplier = supplierRows[0] as any;
           if (!supplier) throw new TRPCError({ code: "NOT_FOUND", message: "المورد المختار غير موجود" });
+          if (supplier.vatUnregistered) throw new TRPCError({ code: "BAD_REQUEST", message: "لا يمكن ربط طلب مورد مسجل بمورد غير مسجل ضريبيًا." });
 
           const now = new Date();
           await (db as any).transaction(async (tx: any) => {
@@ -2290,7 +2308,8 @@ create: catalogItemManagerProcedure
             const newSupplierValues = {
               nameAr: input.nameAr.trim(),
               nameEn: input.nameEn.trim(),
-              taxNumber: input.taxNumber?.trim() || candidate.taxNumber || null,
+              vatUnregistered: candidate.vatUnregistered ? 1 : 0,
+              taxNumber: candidate.vatUnregistered ? null : input.taxNumber?.trim() || candidate.taxNumber || null,
               commercialRegistration: input.commercialRegistration?.trim() || null,
               contactName: input.contactName?.trim() || null,
               phone: input.phone?.trim() || null,

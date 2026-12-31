@@ -4,6 +4,7 @@ import { build } from "esbuild";
 import puppeteer from "puppeteer-core";
 
 const mocks = {
+  "@/contexts/LanguageContext": "export const useTranslation=()=>({language:'ar'})",
   "@/_core/hooks/useAuth": "export const useAuth = () => window.identity",
   "@/hooks/useYourWorkReturn": "export const useYourWorkReturn = () => ({})",
   "wouter": "export const useLocation=()=>['',()=>{}], useSearch=()=>'poId=1'",
@@ -26,7 +27,12 @@ const mocks = {
       },
       warehouseReceipts:{incrementPrint:mutation},
       catalog:{units:{list:{useQuery:()=>({data:[{nameAr:'قطعة'},{nameAr:'حبة'}]})}},
-        items:{list:none},suppliers:{match:none},itemSuppliers:{matchInvoiceItems:mutation}}
+        items:{list:none},suppliers:{
+          list:none,update:mutation,delete:mutation,
+          candidates:{listPending:none,approveNew:mutation,linkExisting:mutation},
+          create:{useMutation:()=>({mutateAsync:async data=>{window.master=data;}})},
+          match:{useQuery:()=>({data:window.master?[{...window.master,id:7,score:100,reason:'name_exact'}]:[]})}
+        },itemSuppliers:{matchInvoiceItems:mutation}}
     };
   `,
 };
@@ -35,9 +41,11 @@ const bundle = await build({
     import {flushSync} from "react-dom";
     import {createRoot} from "react-dom/client";
     import {APP_ROLE} from "@shared/roles";
+    import SuppliersManager from "./client/src/components/catalog/SuppliersManager";
     import Page from "./client/src/pages/inventory/WarehouseReceiveV2";
     const root = createRoot(document.getElementById("app"));
     window.roles = Object.values(APP_ROLE);
+    window.catalog = () => flushSync(()=>root.render(<SuppliersManager/>));
     window.renderIdentity = identity => {
       window.identity = {...identity, user:{role:"admin"}};
       flushSync(()=>root.render(<Page/>));
@@ -126,6 +134,52 @@ try {
   assert.equal(Number(data.items[0].unitCost),2.17);
   assert.equal(data.items[0].lineTotal,"4866.00");
   for (const key of ["invoicePhotoUrl","goodsPhotoUrl","ocrJobId"]) assert.ok(!(key in data));
+  await page.evaluate(()=>window.catalog());
+  await click("إضافة مورد");
+  await wait("مورد مسجل ضريبيًا");
+  const box = '[role=dialog] [role=checkbox]', tax = '#catalog-supplier-tax';
+  assert.equal(await page.$eval(box,e=>e.getAttribute("aria-checked")),"true");
+  await page.type('[placeholder="مثال: شركة الخليج"]',"Vendor");
+  await page.type('[placeholder="e.g. Gulf Co."]',"Vendor");
+  await page.type(tax,"310000000000003");
+  await page.click(box);
+  await page.waitForSelector(tax,{hidden:true});
+  await page.click(box);
+  assert.equal(await page.$eval(tax,e=>e.value),"");
+  await click("إضافة المورد");
+  assert.equal(await page.evaluate(()=>window.master),undefined);
+  await page.click(box);
+  await click("إضافة المورد");
+  const master = await page.evaluate(()=>window.master);
+  assert.equal(master.vatUnregistered,true);
+  assert.equal(master.taxNumber,undefined);
+  await page.evaluate(()=>window.renderIdentity({authenticatedUser:{id:1,role:"warehouse",isActive:1}}));
+  await wait("بيانات الفاتورة");
+  await page.type('[placeholder="اسم المورد"]',"Vendor");
+  await click("Vendor");
+  await wait("غير مسجل ضريبيًا");
+  assert.equal(await page.$('[aria-label="الرقم الضريبي"]'),null);
+  await page.type('[placeholder="INV-001"]',"2265");
+  await page.type('[aria-label="الإجمالي قبل الخصم"]',"4231.50");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.$eval('[aria-label="مبلغ الضريبة"]',e=>e.readOnly && e.value),"0.00");
+  assert.equal(await page.$eval('[aria-label="الإجمالي"]',e=>e.value),"4231.50");
+  await page.$eval("input[type=date]",e=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(e,"2026-12-27");
+    e.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  await click("مراجعة الأصناف");
+  await wait("أصناف الفاتورة (1)");
+  assert.equal(await page.$eval('[aria-label="نوع الضريبة للبند 1"]',e=>e.disabled && e.value),"0");
+  await click("التالي: تأكيد الاستلام");
+  await wait("ملاحظات (اختياري)");
+  await click("تأكيد الاستلام");
+  await page.waitForFunction(()=>window.submitted.invoiceNumber==="2265");
+  const receipt=await page.evaluate(()=>window.submitted);
+  assert.equal(receipt.catalogSupplierId,7);
+  assert.equal(receipt.vatUnregistered,true);
+  assert.equal(receipt.items[0].taxAmount,"0.00");
+  console.log("PASS catalogue VAT default, clear, required, VAT-free create and receipt");
   console.log("PASS",roles.length,"roles, observer identity, Back and manual warehouse submission without photos");
 } finally {
   await browser.close();

@@ -102,6 +102,7 @@ interface SupplierMatch {
   nameAr: string;
   nameEn?: string | null;
   taxNumber?: string | null;
+  vatUnregistered?: boolean;
   commercialRegistration?: string | null;
   score: number;
   reason: "tax_exact" | "alias_exact" | "name_exact" | "name_contains" | "name_tokens" | "weak";
@@ -250,7 +251,7 @@ function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOr
   const [isNewSupplier, setIsNewSupplier] = useState(false);
   const [registered, setRegistered] = useState(true);
   const vatEnabled = receiptVatActive();
-  const vatUnregistered = vatEnabled && isNewSupplier && !registered;
+  const vatUnregistered = vatEnabled && (isNewSupplier ? !registered : selectedSupplier?.vatUnregistered === true);
   // Derive the untaxed view from the inputs so late OCR/PO rows also start at zero.
   const invoiceData = useMemo(() => vatUnregistered ? {
     ...enteredInvoice, vendorTaxNumber: undefined, taxAmount: 0, grandTotal: enteredInvoice.subtotal,
@@ -360,7 +361,7 @@ function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOr
     { vendorTaxNumber: supplierVat, catalogSupplierId: selectedSupplier?.id },
     { enabled: checkVat, staleTime: 0, retry: false },
   );
-  const supplierError = selectedSupplier && !validSupplierVat(supplierVat)
+  const supplierError = selectedSupplier && !vatUnregistered && !validSupplierVat(supplierVat)
     ? "الرقم الضريبي للمورد مفقود أو غير صحيح. صحّحه في الكتالوج ضمن الموردين، ثم أعد اختيار المورد."
     : checkVat && !vatCheck.isFetching
       ? vatCheck.isError || !vatCheck.data || vatCheck.isPaused || vatCheck.isPlaceholderData
@@ -1296,7 +1297,7 @@ function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOr
                     <div className="flex items-center justify-between gap-2 rounded-md border bg-background p-2.5">
                       <div className="min-w-0">
                         <p className="text-sm font-medium truncate">{selectedSupplier.nameAr}</p>
-                        <p className="text-xs text-muted-foreground">المورد المختار · رقم السجل {selectedSupplier.id}</p>
+                        <p className="text-xs text-muted-foreground">المورد المختار · رقم السجل {selectedSupplier.id}{vatUnregistered && " · غير مسجل ضريبيًا"}</p>
                       </div>
                       <Button size="sm" variant="outline" onClick={() => setSelectedSupplier(null)}>تغيير</Button>
                     </div>
@@ -1334,7 +1335,7 @@ function WarehouseReceiveForm({ showPhotos, poId, invoiceNumberParam, purchaseOr
                               </div>
                               <p className="text-[11px] text-muted-foreground mt-1">
                                 {supplierMatchReasonLabel(match.reason)}
-                                {match.taxNumber ? ` · ضريبي: ${match.taxNumber}` : ""}
+                                {match.vatUnregistered ? " · غير مسجل ضريبيًا" : match.taxNumber ? ` · ضريبي: ${match.taxNumber}` : ""}
                               </p>
                             </button>
                           ))}

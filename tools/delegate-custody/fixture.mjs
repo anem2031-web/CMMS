@@ -26,7 +26,7 @@ export function fixture(t) {
   exec(`
     CREATE TABLE warehouse_receipts(id INTEGER PRIMARY KEY,receiptNumber,purchaseOrderId,totalItems,status,vendorName,vendorTaxNumber,invoiceNumber,invoiceDate,subtotal,taxAmount,grandTotal,isDuplicate,duplicateOfId,catalogSupplierId,supplierCandidateId,invoiceDiscount);
     CREATE TABLE catalog_supplier_candidates(id INTEGER PRIMARY KEY,receiptId,vatUnregistered,status,resolvedSupplierId,taxNumber);
-    CREATE TABLE catalog_suppliers(id INTEGER PRIMARY KEY,taxNumber);
+    CREATE TABLE catalog_suppliers(id INTEGER PRIMARY KEY,taxNumber,vatUnregistered INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE warehouse_receipt_items(id INTEGER PRIMARY KEY,receiptId,itemName,receivedQuantity,purchaseUnit,unitCost,taxRate,taxAmount,lineTotal,purchaseOrderItemId);
     CREATE TABLE purchase_orders(id INTEGER PRIMARY KEY,requestedById,sectionId);
     CREATE TABLE purchase_order_items(id INTEGER PRIMARY KEY,purchaseOrderId,sectionId,purchasedById,supplierInvoiceNumber);

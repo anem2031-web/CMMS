@@ -1,5 +1,7 @@
 import { useState, useMemo } from "react";
 import { trpc } from "@/lib/trpc";
+import { Checkbox } from "@/components/ui/checkbox";
+import { normalizeSupplierVat, validSupplierVat } from "@shared/purchase-receipt-totals";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -35,6 +37,7 @@ import { formatCatalogText, getCatalogError } from "@/i18n/catalogUi";
 
 // ── Types ──────────────────────────────────────────────────────────────────
 interface Supplier {
+  vatUnregistered?: number;
   id: number;
   nameAr: string;
   nameEn: string;
@@ -111,6 +114,11 @@ export default function SuppliersManager() {
   );
   const [linkSearch, setLinkSearch] = useState("");
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [registered, setRegistered] = useState(true);
+  const untaxed = dialogMode === "add" ? !registered
+    : dialogMode === "candidate" ? !!selectedCandidate?.vatUnregistered
+    : !!selected?.vatUnregistered;
+  const needsVat = dialogMode === "add" && registered;
   const [searchQuery, setSearchQuery] = useState("");
   const [filterManufacturer, setFilterManufacturer] = useState<boolean | null>(
     null
@@ -218,6 +226,7 @@ export default function SuppliersManager() {
   };
 
   const openAdd = () => {
+    setRegistered(true);
     setForm(EMPTY_FORM);
     setDialogMode("add");
   };
@@ -264,6 +273,11 @@ export default function SuppliersManager() {
       return;
     }
 
+    if (needsVat && !validSupplierVat(form.taxNumber)) {
+      toast.error(c.vatFormat);
+      return;
+    }
+
     const payload = {
       nameAr: form.nameAr.trim(),
       nameEn: form.nameEn.trim(),
@@ -271,7 +285,7 @@ export default function SuppliersManager() {
       phone: form.phone.trim() || undefined,
       email: form.email.trim() || undefined,
       address: form.address.trim() || undefined,
-      taxNumber: form.taxNumber.trim() || undefined,
+      taxNumber: untaxed ? undefined : needsVat ? normalizeSupplierVat(form.taxNumber) : form.taxNumber.trim() || undefined,
       commercialRegistration: form.commercialRegistration.trim() || undefined,
       country: form.country.trim() || undefined,
       notes: form.notes.trim() || undefined,
@@ -286,7 +300,7 @@ export default function SuppliersManager() {
         ...payload,
       });
     } else {
-      await createMut.mutateAsync(payload);
+      await createMut.mutateAsync({ ...payload, vatUnregistered: untaxed });
     }
   };
 
@@ -560,18 +574,38 @@ export default function SuppliersManager() {
               </button>
             </div>
 
+            {dialogMode === "add" && (
+              <label className="flex items-center gap-3 p-3 rounded-lg border bg-muted/30 cursor-pointer">
+                <Checkbox
+                  checked={registered}
+                  onCheckedChange={checked => {
+                    setRegistered(checked === true);
+                    if (checked !== true) setForm(prev => ({ ...prev, taxNumber: "" }));
+                  }}
+                />
+                <span className="text-sm font-medium">{c.vatRegistered}</span>
+              </label>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                {dialogMode === "candidate" && selectedCandidate?.vatUnregistered ? <p>{c.unregistered}</p> : <>
-                <label className="text-sm font-medium">{c.taxNumber}</label>
+                {untaxed ? <p className="text-sm text-muted-foreground">{c.unregistered}</p> : <>
+                <label htmlFor="catalog-supplier-tax" className="text-sm font-medium">{c.taxNumber}{needsVat && " *"}</label>
                 <Input
+                  id="catalog-supplier-tax"
+                  required={needsVat}
+                  aria-invalid={needsVat && !!form.taxNumber && !validSupplierVat(form.taxNumber)}
                   value={form.taxNumber}
                   onChange={e =>
                     setForm({ ...form, taxNumber: e.target.value })
                   }
                   placeholder="3xxxxxxxxxxxxxx"
                   dir="ltr"
-                /></>}
+                />
+                {needsVat && !!form.taxNumber && !validSupplierVat(form.taxNumber) && (
+                  <p className="text-xs text-destructive" role="alert">{c.vatFormat}</p>
+                )}
+                </>}
               </div>
               <div className="space-y-1">
                 <label className="text-sm font-medium">{c.registration}</label>
@@ -713,7 +747,7 @@ export default function SuppliersManager() {
               {(suppliers || [])
                 .filter(
                   (supplier: Supplier) =>
-                    supplier.isActive &&
+                    supplier.isActive && !supplier.vatUnregistered &&
                     (!linkSearch.trim() ||
                       supplier.nameAr
                         .toLowerCase()
@@ -818,6 +852,9 @@ function SupplierCard({
 
         {/* Tags */}
         <div className="flex flex-wrap gap-1.5">
+          {!!supplier.vatUnregistered && (
+            <span className="text-xs px-2 py-0.5 rounded-full bg-muted text-muted-foreground border">{c.unregistered}</span>
+          )}
           {supplier.isManufacturer && (
             <span className="text-xs px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 border border-amber-200">
               {c.manufacturer}

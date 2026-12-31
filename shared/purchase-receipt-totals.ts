@@ -146,8 +146,7 @@ export function purchaseHeaderError(header: InvoiceHeader & {
   if (!header.vendorName?.trim()) return "أدخل اسم المورد.";
   if (header.vatUnregistered) {
     if (!receiptVatActive()) return "يُتاح خيار المورد غير المسجل ضريبيًا من 27 ديسمبر 2026 بتوقيت الرياض.";
-    if (!header.isNewSupplier || header.catalogSupplierId || header.vendorTaxNumber?.trim())
-      return "خيار عدم التسجيل الضريبي متاح لمورد جديد دون رقم ضريبي فقط.";
+    if (header.vendorTaxNumber?.trim()) return "لا يمكن إدخال رقم ضريبي لمورد غير مسجل ضريبيًا.";
     if (header.taxAmount !== 0) return "يجب أن تكون ضريبة المورد غير المسجل صفرًا.";
   } else if (!validSupplierVat(header.vendorTaxNumber ?? "")) return "أدخل رقمًا ضريبيًا من 15 رقمًا يبدأ وينتهي بالرقم 3.";
   if (!!header.catalogSupplierId === !!header.isNewSupplier) return "اختر المورد المسجل أو حدد موردًا جديدًا.";

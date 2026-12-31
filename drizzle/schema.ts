@@ -384,6 +384,7 @@ export const catalogSuppliers = mysqlTable("catalog_suppliers", {
 	email: varchar({ length: 255 }),
 	address: text(),
 	taxNumber: varchar({ length: 50 }),
+	vatUnregistered: tinyint().notNull().default(0),
 	commercialRegistration: varchar({ length: 100 }),
 	isActive: tinyint().default(1).notNull(),
 	createdAt: timestamp({ mode: 'string' }).default('CURRENT_TIMESTAMP').notNull(),

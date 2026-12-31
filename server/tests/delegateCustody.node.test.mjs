@@ -24,6 +24,20 @@ test("matches a supplier discount from receipt lines in receipt order", async t=
   assert.equal((await first()).status,"review");
 });
 
+test("direct catalogue receipts require an explicit non-registration flag, no VAT number and zero tax",async t=>{
+  const {exec,first,issue,input,one}=await issuance(t);
+  exec(`UPDATE warehouse_receipts SET vendorTaxNumber=NULL,catalogSupplierId=93,taxAmount='0.00',grandTotal='40.00';
+    UPDATE warehouse_receipt_items SET taxRate='0',taxAmount='0.00',lineTotal=CASE id WHEN 30 THEN '20.00' ELSE '10.00' END;
+    INSERT INTO catalog_suppliers VALUES(93,NULL,0);`);
+  assert.equal((await first()).status,"review");
+  exec("UPDATE catalog_suppliers SET vatUnregistered=1");
+  assert.equal((await first()).status,"available");
+  await issue(input());
+  const row=one("SELECT unregisteredSupplierId,vendorTaxNumber FROM custody_statement_invoices");
+  assert.equal(row.unregisteredSupplierId,93);
+  assert.equal(row.vendorTaxNumber,null);
+});
+
 test("non-registered supplier requires explicit approval, matching receipt and zero tax before issue",async t=>{
   const {exec,first,issue,input,one,port,actor}=await issuance(t);
   exec(`UPDATE warehouse_receipts SET vendorTaxNumber=NULL, supplierCandidateId=91,taxAmount='0.00',grandTotal='40.00';
@@ -32,7 +46,7 @@ test("non-registered supplier requires explicit approval, matching receipt and z
   assert.equal((await first()).status,"review");
   await assert.rejects(issue(input()));
   exec(`UPDATE catalog_supplier_candidates SET status='approved_new',resolvedSupplierId=93;
-    INSERT INTO catalog_suppliers VALUES(93,NULL);
+    INSERT INTO catalog_suppliers VALUES(93,NULL,1);
     UPDATE warehouse_receipts SET catalogSupplierId=93`);
   assert.equal((await first()).status,"available");
   for(const change of ["UPDATE catalog_suppliers SET taxNumber='310000000000003'",

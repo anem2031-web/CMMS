@@ -22,6 +22,20 @@ export async function reviewNewUntaxedSupplier(reader: Reader, name: string) {
     ? "هذا المورد موجود في الكتالوج. لا يمكن تسجيله كمورد جديد دون ضريبة." : null };
 }
 
+// A catalogue selection must prove non-registration again at receipt confirmation.
+export async function reviewUntaxedSupplier(reader: Reader, name: string, id?: number) {
+  if (id === undefined) return reviewNewUntaxedSupplier(reader, name);
+  const [selected] = await reader.select({
+    id: suppliers.id, nameAr: suppliers.nameAr, nameEn: suppliers.nameEn,
+    taxNumber: suppliers.taxNumber, isActive: suppliers.isActive, vatUnregistered: suppliers.vatUnregistered,
+  }).from(suppliers).where(eq(suppliers.id, id)).limit(1);
+  if (!selected || Number(selected.isActive) !== 1 || Number(selected.vatUnregistered) !== 1 ||
+      selected.taxNumber != null || selected.nameAr.trim() !== name.trim()) {
+    return { selected: null, error: "تعذّر تأكيد بيانات المورد غير المسجل ضريبيًا. أعد اختياره من الكتالوج." };
+  }
+  return { selected, error: null };
+}
+
 // The ranked supplier search is limited to active suggestions. A VAT conflict
 // check must also find inactive records and must never include pending candidates.
 export async function reviewPurchaseSupplier(reader: Reader, vat: string, id?: number) {
@@ -32,7 +46,7 @@ export async function reviewPurchaseSupplier(reader: Reader, vat: string, id?: n
     `[${digit}${"٠١٢٣٤٥٦٧٨٩"[Number(digit)]}${"۰۱۲۳۴۵۶۷۸۹"[Number(digit)]}]`).join("") + "$";
   const rows = await reader.select({
     id: suppliers.id, nameAr: suppliers.nameAr, nameEn: suppliers.nameEn,
-    taxNumber: suppliers.taxNumber, isActive: suppliers.isActive,
+    taxNumber: suppliers.taxNumber, isActive: suppliers.isActive, vatUnregistered: suppliers.vatUnregistered,
   }).from(suppliers).where(or(
     id === undefined ? undefined : eq(suppliers.id, id),
     sql`TRIM(${suppliers.taxNumber}) REGEXP ${pattern}`,
@@ -42,6 +56,7 @@ export async function reviewPurchaseSupplier(reader: Reader, vat: string, id?: n
     if (!selected || !Number(selected.isActive)) {
       return { selected: null, error: "المورد المختار غير موجود أو غير نشط. أعد اختيار المورد." };
     }
+    if (selected.vatUnregistered) return { selected: null, error: "المورد غير مسجل ضريبيًا. أعد اختياره من الكتالوج." };
     const stored = normalizeSupplierVat(selected.taxNumber ?? "");
     if (!validSupplierVat(stored)) {
       return { selected: null, error: "الرقم الضريبي للمورد مفقود أو غير صحيح. صحّحه في الكتالوج ضمن الموردين، ثم أعد اختيار المورد." };

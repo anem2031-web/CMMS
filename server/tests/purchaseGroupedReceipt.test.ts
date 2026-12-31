@@ -75,6 +75,7 @@ function txFixture() {
           if (keys.includes("existingSupplierId")) return f.suppliers.filter(s=>read.params.includes(s.nameAr));
           if (keys.includes("taxNumber")) {
             if (f.failVatRead) throw Error("VAT lookup unavailable");
+            if (read.params.length === 1 && typeof read.params[0] === "number") return f.suppliers.filter(s=>s.id===read.params[0]);
             const pattern = new RegExp(read.params.at(-1));
             return f.suppliers.filter(s => s.id === read.params[0] || pattern.test((s.taxNumber ?? "").trim()));
           }
@@ -181,6 +182,21 @@ describe("new non-registered supplier, line rates and invoice date",()=>{
   it.each([{isNewSupplier:false,catalogSupplierId:7},{vendorTaxNumber:"310000000000003"},
     {taxAmount:0.01,grandTotal:2.01},{items:input().items,taxAmount:0.3,grandTotal:2.3}])("rejects a conflicting declaration %j",async patch=>{
     await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2({...untaxed(),...patch})).rejects.toMatchObject({code:"BAD_REQUEST"});
+    expect(f.receipts).toHaveLength(0);
+  });
+  const untaxedMaster = {id:7,nameAr:"UAT supplier",nameEn:"Supplier",taxNumber:null,vatUnregistered:1,isActive:1};
+  const fromMaster = () => ({...untaxed(),isNewSupplier:false,catalogSupplierId:7});
+  it("reuses a declared VAT-free supplier without creating a candidate",async()=>{
+    f.suppliers=[untaxedMaster];
+    await caller("warehouse").warehouseReceiptsV2.receiveFromPurchaseV2(fromMaster());
+    expect(f.receipts[0]).toMatchObject({catalogSupplierId:7,taxAmount:"0"});
+    expect(f.receipts[0].vendorTaxNumber).toBeUndefined();
+    expect(f.candidate).toBeNull();
+    expect(f.lines.map(l=>l.taxRate)).toEqual(["0","0"]);
+  });
+  it.each([{vatUnregistered:0},{isActive:0},{taxNumber:"310000000000003"},{nameAr:"Other"}])("rejects a false VAT-free master selection %j",async patch=>{
+    f.suppliers=[{...untaxedMaster,...patch}];
+    await expect(caller().warehouseReceiptsV2.receiveFromPurchaseV2(fromMaster())).rejects.toMatchObject({code:"BAD_REQUEST"});
     expect(f.receipts).toHaveLength(0);
   });
   it("rejects a supplier already known to the catalogue by name even if inactive",async()=>{

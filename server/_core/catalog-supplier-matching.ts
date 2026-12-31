@@ -11,6 +11,7 @@ export interface SupplierMatchSource {
   nameAr: string;
   nameEn?: string | null;
   taxNumber?: string | null;
+  vatUnregistered?: boolean;
   commercialRegistration?: string | null;
   aliases?: string[];
 }

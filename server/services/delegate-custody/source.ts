@@ -48,16 +48,18 @@ export async function loadCustodySource(source: CustodySource, receiptIds: numbe
     readScopeChunks<T>(ids, chunk => source.select(query(sql.join(chunk.map(id => sql`${id}`), sql`,`))) as Promise<T[]>);
   const receipts = await read<Header>(receiptIds, ids => sql`
     SELECT r.id,r.receiptNumber,r.purchaseOrderId,r.totalItems,r.vendorName,r.vendorTaxNumber,
-      COALESCE(c.vatUnregistered,0) AS vatUnregistered,
-      CASE WHEN c.vatUnregistered=1 AND c.status='approved_new' AND c.taxNumber IS NULL
-        AND r.vendorTaxNumber IS NULL AND s.id=c.resolvedSupplierId AND s.taxNumber IS NULL
-        THEN s.id END AS unregisteredSupplierId,
+      CASE WHEN r.supplierCandidateId IS NULL THEN COALESCE(s.vatUnregistered,0)
+        ELSE COALESCE(c.vatUnregistered,0) END AS vatUnregistered,
+      CASE WHEN r.vendorTaxNumber IS NULL AND s.taxNumber IS NULL AND (
+        (r.supplierCandidateId IS NULL AND s.vatUnregistered=1) OR
+        (c.vatUnregistered=1 AND c.status='approved_new' AND c.taxNumber IS NULL AND s.id=c.resolvedSupplierId)
+      ) THEN s.id END AS unregisteredSupplierId,
       r.invoiceNumber,CAST(r.invoiceDate AS CHAR) AS invoiceDate,r.subtotal,r.invoiceDiscount,r.taxAmount,r.grandTotal,
       (r.isDuplicate=1 OR r.duplicateOfId IS NOT NULL OR EXISTS (
         SELECT 1 FROM warehouse_receipts other WHERE other.id<>r.id AND other.status='confirmed'
           AND other.purchaseOrderId IS NOT NULL AND other.invoiceNumber=r.invoiceNumber
           AND (other.vendorTaxNumber=r.vendorTaxNumber OR
-            (c.vatUnregistered=1 AND other.vendorTaxNumber IS NULL AND other.catalogSupplierId=r.catalogSupplierId))
+            (r.vendorTaxNumber IS NULL AND other.vendorTaxNumber IS NULL AND other.catalogSupplierId=r.catalogSupplierId))
       )) AS duplicate,
       ${source.supplierFollowup ? sql`EXISTS (
         SELECT 1 FROM supplier_return_replacement_links link WHERE link.receiptId=r.id

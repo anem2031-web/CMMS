@@ -10,7 +10,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { catalogAuditLogs, catalogItems, catalogUnits, catalogSupplierAliases, catalogSupplierItemAliases, catalogSupplierCandidates, warehouseReceipts, warehouses } from "../../../drizzle/schema";
 import { INVALID_CONVERSION_MESSAGE, purchaseStockConversion, receiptInOrderUnits } from "../../../shared/receipt-conversion";
 import { receiptVatActive, normalizeSupplierVat, purchaseHeaderError, purchaseReceiptReview, validSupplierVat } from "../../../shared/purchase-receipt-totals";
-import { reviewNewUntaxedSupplier, reviewPurchaseSupplier } from "../../services/inventory/purchaseReceiptSupplier";
+import { reviewUntaxedSupplier, reviewPurchaseSupplier } from "../../services/inventory/purchaseReceiptSupplier";
 import { getActiveCatalogUnitCanonicalName } from "../../_core/catalog-unit-governance";
 import { router, inventoryReadProcedure, warehouseProcedure, adminOwnerProcedure } from "../_shared/procedures";
 import { assertReceiptAnalysisAccess, assertStandaloneReceiptActor } from "../../_core/authz/standalone-receipt";
@@ -481,6 +481,7 @@ export const receiptsV2Router = router({
       if (input.invoiceNumber) {
         const duplicate = await db.checkDuplicateInvoice({
           unregisteredVendorName: input.vatUnregistered ? input.vendorName : undefined,
+          unregisteredSupplierId: input.vatUnregistered ? input.catalogSupplierId : undefined,
           invoiceNumber: input.invoiceNumber,
           vendorTaxNumber: input.vendorTaxNumber,
         });
@@ -582,7 +583,7 @@ export const receiptsV2Router = router({
         await lockAndValidatePurchaseReceiptItems(tx, input.purchaseOrderId, input.items, input.purchaseOrderIds, input.sourceInvoiceNumber);
         const { selected: selectedCatalogSupplier, error: supplierError } =
           input.vatUnregistered
-            ? await reviewNewUntaxedSupplier(tx, input.vendorName!)
+            ? await reviewUntaxedSupplier(tx, input.vendorName!, input.catalogSupplierId)
             : await reviewPurchaseSupplier(tx, input.vendorTaxNumber ?? "", input.catalogSupplierId);
         if (supplierError) throw new TRPCError({ code: "BAD_REQUEST", message: supplierError });
         await assertSpecificationReceiptTracking(tx, linkedItemIds, lotsEnabled);
