@@ -1,3 +1,4 @@
+import type { Center, Line } from "./warehouseOverview";
 import { WarehouseLotSelection } from "@/components/inventory/WarehouseLotSelection";
 import { selectFullIssueLots, type WarehouseLotSelection as LotSelection } from "@shared/warehouse-lot-selection";
 import { AlertTriangle, ArrowLeftRight, Boxes, ClipboardList, Link2, Loader2, PackageCheck, RefreshCw, RotateCcw, Send, ShoppingCart, Warehouse } from "lucide-react";
@@ -50,8 +51,8 @@ function quantityLabel(value: number | null | undefined, unit: string | null | u
   return `${Number(value).toLocaleString(locale, { maximumFractionDigits: 3 })}${unit ? ` ${unit}` : ""}`;
 }
 
-export default function Pmv2WarehouseQueue({ section, embedded = false, search = "", readOnly = false }: {
-  section?: "returns"; embedded?: boolean; search?: string; readOnly?: boolean;
+export default function Pmv2WarehouseQueue({ center, section, embedded = false, search = "", readOnly = false }: {
+  center?: Center; section?: "returns"; embedded?: boolean; search?: string; readOnly?: boolean;
 } = {}) {
   const returnsOnly = embedded && section === "returns";
   const { t, language, dir } = useTranslation();
@@ -76,7 +77,7 @@ export default function Pmv2WarehouseQueue({ section, embedded = false, search =
   const activeSection = returnsOnly ? "returns" : sectionState;
   const workFocusApplied = useRef("");
   useEffect(() => {
-    if (typeof window === "undefined" || typeof document === "undefined") return;
+    if (center || typeof window === "undefined" || typeof document === "undefined") return;
     const query = new URLSearchParams(window.location?.search || "");
     const positive = (name: string) => { const id = Number(query.get(name)); return Number.isSafeInteger(id) && id > 0 ? id : null; };
     const requestId = positive("workRequest"), requestItemId = positive("workRequestItem"), requirementId = positive("workRequirement"), returnId = positive("workReturn");
@@ -225,121 +226,7 @@ export default function Pmv2WarehouseQueue({ section, embedded = false, search =
     ...(item.lots || []).map((lot: any) => lot.lotCode), ...(item.physicalUsages || []).map((part: any) => part.itemName),
   ));
 
-  return (
-    <div className="space-y-6" dir={dir}>
-      {!returnsOnly && <>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight">{t.workflow.pmv2.warehouseQueueTitle}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t.workflow.pmv2.warehouseQueueHelp}
-          </p>
-        </div>
-        <Button variant="outline" onClick={refreshOperationalQueues} disabled={queue.isFetching || readyIssue.isFetching || pendingReturns.isFetching}>
-          {(queue.isFetching || readyIssue.isFetching || pendingReturns.isFetching) ? <Loader2 className={dir === "rtl" ? "ml-2 h-4 w-4 animate-spin" : "mr-2 h-4 w-4 animate-spin"} /> : <RefreshCw className={dir === "rtl" ? "ml-2 h-4 w-4" : "mr-2 h-4 w-4"} />}
-          {t.common.refresh}
-        </Button>
-      </div>
-
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">{t.workflow.pmv2.warehouseSummary}</CardTitle>
-          <CardDescription>{t.workflow.pmv2.warehouseSummaryHelp}</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <div className="rounded-lg border bg-muted/20 p-3">
-              <p className="text-xs text-muted-foreground">{t.workflow.pmv2.mainWarehouseCheck}</p>
-              <p className="mt-1 flex items-center gap-2 font-semibold"><Warehouse className="h-4 w-4" />{localizedName(data?.mainWarehouse)}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{data?.mainWarehouse.code || "—"}</p>
-            </div>
-            <div className="rounded-lg border bg-muted/20 p-3">
-              <p className="text-xs text-muted-foreground">{t.workflow.pmv2.waitingWarehouseRequests}</p>
-              <p className="mt-1 flex items-center gap-2 font-semibold"><ClipboardList className="h-4 w-4" />{data?.total ?? 0}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{t.workflow.pmv2.waitingWarehouseStatus}</p>
-            </div>
-            <div className="rounded-lg border bg-muted/20 p-3">
-              <p className="text-xs text-muted-foreground">{t.workflow.pmv2.readyTaskIssue}</p>
-              <p className="mt-1 flex items-center gap-2 font-semibold"><PackageCheck className="h-4 w-4" />{readyIssueCount}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{t.workflow.pmv2.waitingActualIssue}</p>
-            </div>
-            <div className="rounded-lg border bg-muted/20 p-3">
-              <p className="text-xs text-muted-foreground">{t.workflow.pmv2.pendingPmv2Returns}</p>
-              <p className="mt-1 flex items-center gap-2 font-semibold"><RotateCcw className="h-4 w-4" />{pendingReturnsCount}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{t.workflow.pmv2.waitingWarehouseReceipt}</p>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <div className="grid grid-cols-1 gap-2 rounded-xl border bg-card p-2 sm:grid-cols-3" role="tablist" aria-label={t.workflow.pmv2.warehouseSectionsAria}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeSection === "waiting"}
-          onClick={() => setActiveSection("waiting")}
-          className={`flex items-center justify-between gap-2 rounded-lg px-4 py-3 text-start text-sm font-semibold transition-colors ${activeSection === "waiting" ? "bg-primary text-primary-foreground shadow-sm" : "hover:bg-muted"}`}
-        >
-          <span className="flex items-center gap-2"><ClipboardList className="h-4 w-4" />{t.workflow.pmv2.needsProcessing}</span>
-          <span className={`rounded-full px-2 py-0.5 text-xs ${activeSection === "waiting" ? "bg-primary-foreground/15" : "bg-muted"}`}>{search ? visibleWaiting.length : data?.total ?? 0}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeSection === "ready"}
-          onClick={() => setActiveSection("ready")}
-          className={`flex items-center justify-between gap-2 rounded-lg px-4 py-3 text-start text-sm font-semibold transition-colors ${activeSection === "ready" ? "bg-primary text-primary-foreground shadow-sm" : "hover:bg-muted"}`}
-        >
-          <span className="flex items-center gap-2"><PackageCheck className="h-4 w-4" />{t.workflow.pmv2.readyForIssue}</span>
-          <span className={`rounded-full px-2 py-0.5 text-xs ${activeSection === "ready" ? "bg-primary-foreground/15" : "bg-muted"}`}>{readyIssueCount}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeSection === "returns"}
-          onClick={() => setActiveSection("returns")}
-          className={`flex items-center justify-between gap-2 rounded-lg px-4 py-3 text-start text-sm font-semibold transition-colors ${activeSection === "returns" ? "bg-primary text-primary-foreground shadow-sm" : "hover:bg-muted"}`}
-        >
-          <span className="flex items-center gap-2"><RotateCcw className="h-4 w-4" />{t.workflow.pmv2.returns}</span>
-          <span className={`rounded-full px-2 py-0.5 text-xs ${activeSection === "returns" ? "bg-primary-foreground/15" : "bg-muted"}`}>{search ? visibleReturns.length : pendingReturnsCount}</span>
-        </button>
-      </div>
-
-      </>}
-      {returnsOnly && <Button variant="outline" disabled={pendingReturns.isFetching} onClick={() => void refreshOperationalQueues()}>{t.common.refresh}</Button>}
-      {activeSection === "waiting" && (
-      <section className="space-y-3" role="tabpanel">
-        <div className="flex flex-col gap-1 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 className="text-lg font-semibold">{t.workflow.pmv2.waitingSectionTitle}</h2>
-            <p className="text-sm text-muted-foreground">{t.workflow.pmv2.waitingSectionHelp}</p>
-          </div>
-          {!queue.isLoading && !queue.error && <Badge variant="secondary">{fmt(t.workflow.pmv2.requestCount, { count: search ? visibleWaiting.length : data?.total ?? 0 })}</Badge>}
-        </div>
-
-        {queue.isLoading ? (
-          <Card>
-            <CardContent className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
-              <Loader2 className="h-5 w-5 animate-spin" />
-              {t.workflow.pmv2.loadingMaterialRequests}
-            </CardContent>
-          </Card>
-        ) : queue.error ? (
-          <Card className="border-red-200">
-            <CardContent className="py-8 text-center text-red-700">
-              {queue.error.message ? localizeApiError(queue.error.message) : t.workflow.pmv2.queueLoadFailed}
-            </CardContent>
-          </Card>
-        ) : !visibleWaiting.length ? (
-          <Card>
-            <CardContent className="flex flex-col items-center justify-center gap-2 py-14 text-center text-muted-foreground">
-              <PackageCheck className="h-9 w-9" />
-              <p className="font-medium">{search ? (language === "ar" ? "لا توجد نتائج مطابقة للبحث." : language === "ur" ? "تلاش سے کوئی نتیجہ نہیں ملا۔" : "No matching results.") : t.workflow.pmv2.noWaitingRequests}</p>
-            </CardContent>
-          </Card>
-        ) : (
-          <div className="space-y-4">
-            {visibleWaiting.map((item) => {
+  const showWaiting = (item: (typeof visibleWaiting)[number]) => {
               const statusView = STATUS_VIEW[item.availabilityStatus] ?? STATUS_VIEW.insufficient;
               const inventory = item.mainWarehouseAvailability;
               return (
@@ -356,7 +243,7 @@ export default function Pmv2WarehouseQueue({ section, embedded = false, search =
                     </div>
                   </CardHeader>
                   <div className="px-6 py-3"><MaterialRequestMeta creatorName={item.requestCreatorName} sentAt={item.requestCreatedAt} language={language} /></div>
-                  <details className="group">
+                  <details open={center ? true : undefined} className="group">
                     <summary className="cursor-pointer list-none border-b px-6 py-3 text-sm font-medium text-primary hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
                       <span className="group-open:hidden">{t.workflow.pmv2.showDetailsAction}</span>
                       <span className="hidden group-open:inline">{t.workflow.pmv2.hideDetails}</span>
@@ -507,31 +394,8 @@ export default function Pmv2WarehouseQueue({ section, embedded = false, search =
                   </details>
                 </Card>
               );
-            })}
-          </div>
-        )}
-      </section>
-      )}
-
-      {activeSection === "ready" && (
-      <section className="space-y-3" role="tabpanel">
-        <div className="flex flex-col gap-1 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 className="text-lg font-semibold">{t.workflow.pmv2.readyIssueSectionTitle}</h2>
-            <p className="text-sm text-muted-foreground">{t.workflow.pmv2.readyIssueHelp}</p>
-          </div>
-          {!loadingReadyIssue && !readyIssue.error && <Badge variant="secondary">{fmt(t.workflow.pmv2.materialCount, { count: readyIssueCount })}</Badge>}
-        </div>
-        {loadingReadyIssue ? (
-          <Card><CardContent className="flex items-center justify-center gap-2 py-8 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> {t.workflow.pmv2.checkingReadyIssue}</CardContent></Card>
-        ) : !readyIssueCount && !readyIssue.error ? (
-          <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">{search ? (language === "ar" ? "لا توجد نتائج مطابقة للبحث." : language === "ur" ? "تلاش سے کوئی نتیجہ نہیں ملا۔" : "No matching results.") : t.workflow.pmv2.noReadyIssue}</CardContent></Card>
-        ) : null}
-        {readyIssue.error ? (
-          <Card className="border-red-200"><CardContent className="py-6 text-center text-red-700">{localizeApiError(readyIssue.error.message)}</CardContent></Card>
-        ) : !!visibleReady.length && (
-          <div className="space-y-3">
-            {visibleReady.map((item: any) => {
+            };
+  const showReady = (item: any) => {
               const selectedRecipient = recipientByRequirement[item.routeDecisionActionId] || String(item.defaultRecipientUserId || "");
               const selection=lotSelections[item.routeDecisionActionId]||{mode:"fifo" as const};
               let manualReady=true;
@@ -550,7 +414,7 @@ export default function Pmv2WarehouseQueue({ section, embedded = false, search =
                     </div>
                   </CardHeader>
                   <div className="px-6 py-3"><MaterialRequestMeta creatorName={item.requestCreatorName} sentAt={item.requestCreatedAt} language={language} /></div>
-                  <details className="group">
+                  <details open={center ? true : undefined} className="group">
                     <summary className="cursor-pointer list-none border-b px-6 py-3 text-sm font-medium text-primary hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
                       <span className="group-open:hidden">{t.workflow.pmv2.showDetailsIssue}</span>
                       <span className="hidden group-open:inline">{t.workflow.pmv2.hideDetails}</span>
@@ -605,33 +469,11 @@ export default function Pmv2WarehouseQueue({ section, embedded = false, search =
                   </details>
                 </Card>
               );
-            })}
-          </div>
-        )}
-      </section>
-      )}
-
-      {activeSection === "returns" && (
-      <section className="space-y-3" role="tabpanel">
-        <div className="flex flex-col gap-1 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 className="text-lg font-semibold">{t.workflow.pmv2.returnsSectionTitle}</h2>
-            <p className="text-sm text-muted-foreground">{t.workflow.pmv2.returnsHelp}</p>
-          </div>
-          {!pendingReturns.isLoading && !(returnsOnly && pendingReturns.error) && <Badge variant="secondary">{fmt(t.workflow.pmv2.returnCount, { count: visibleReturns.length })}</Badge>}
-        </div>
-        {pendingReturns.isLoading ? (
-          <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">{t.workflow.pmv2.loadingReturns}</CardContent></Card>
-        ) : returnsOnly && pendingReturns.error ? (
-          <p role="alert" className="text-sm text-destructive">{localizeApiError(pendingReturns.error.message, language)}</p>
-        ) : !visibleReturns.length ? (
-          <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">{t.workflow.pmv2.noPendingReturns}</CardContent></Card>
-        ) : (
-          <div className="space-y-3">
-            {visibleReturns.map((item: any) => (
+            };
+  const showReturns = (item: any) => (
               <Card key={item.declarationActionId} id={`work-pmv2-return-${item.declarationActionId}`}>
                 <CardHeader className={embedded ? "border-b pb-3" : "pb-3 rounded-t-xl border border-orange-500 dark:border-orange-400"}><CardTitle className={embedded ? "text-base" : "text-base font-bold text-emerald-700 dark:text-emerald-300"}>{item.itemName}</CardTitle><CardDescription>{item.taskNumber} · {item.taskItemTitle}</CardDescription></CardHeader>
-                  <details className="group">
+                  <details open={center ? true : undefined} className="group">
                     <summary className="cursor-pointer list-none border-b px-6 py-3 text-sm font-medium text-primary hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
                       <span className="group-open:hidden">{readOnly ? (language === "ar" ? "عرض التفاصيل" : language === "ur" ? "تفصیل دیکھیں" : "Show details") : t.workflow.pmv2.showDetailsReceive}</span>
                       <span className="hidden group-open:inline">{t.workflow.pmv2.hideDetails}</span>
@@ -679,7 +521,220 @@ export default function Pmv2WarehouseQueue({ section, embedded = false, search =
                 </CardContent>
                 </details>
               </Card>
-            ))}
+            );
+  const identityDialog = !readOnly && <MaterialIdentityDialog
+        allowDifferentUnits
+        lockCatalogSelection={identityRequest?.catalogItemId != null}
+        quantityApproval={{ value: approvedIdentityQuantity, onChange: setApprovedIdentityQuantity,
+          step: pmv2MaterialUnitRequiresWholeQuantity(identityCatalogUnit) ? 1 : 0.001,
+          validate: value => getPmv2MaterialQuantityValidationMessage(value, identityCatalogUnit)
+            || (Math.abs(value * 1000 - Math.round(value * 1000)) > 0.000001 ? "دقة الكمية لا تتجاوز ثلاث منازل عشرية" : null) }}
+        open={Boolean(identityRequest)} onClose={() => { if (!resolveMaterialIdentity.isPending) { setIdentityRequest(null); setIdentitySearch(""); setSelectedIdentityCatalogId(null); } }}
+        language={language} originalName={identityRequest?.itemNameSnapshot || ""}
+        requestedQuantity={identityRequest?.taskNeedQuantity ?? identityRequest?.requestedQuantity}
+        unit={identityRequest?.unitSnapshot} referenceNumber={identityRequest?.taskNumber || ""} itemTitle={identityRequest?.taskItemTitle || ""}
+        search={identitySearch} onSearch={value => { setIdentitySearch(value); setSelectedIdentityCatalogId(null); }}
+        items={identityItems} selectedId={selectedIdentityCatalogId} onSelect={setSelectedIdentityCatalogId}
+        loading={identityCandidates.isFetching} error={identityCandidates.error} busy={resolveMaterialIdentity.isPending}
+        onConfirm={() => { if (identityRequest?.requestItemId && selectedIdentityCatalogId) resolveMaterialIdentity.mutate({ requestItemId: Number(identityRequest.requestItemId), catalogItemId: Number(selectedIdentityCatalogId), requestedQuantity: Number(approvedIdentityQuantity) }); }}
+      />;
+  if(center){
+    const url = new URLSearchParams(typeof window==="undefined"?"":window.location.search);
+    const target=(name:string,id:unknown)=>Number(id)>0&&Number(url.get(name))===Number(id);
+    const lines:Line[]=[];
+    for(const item of visibleWaiting){
+      const key="pm-request-"+item.requestItemId;
+      const status=item.availabilityStatus==="available"&&item.remainingQuantity>0?"transfer":
+        item.availabilityStatus==="unlisted"?"match":item.availabilityStatus!=="insufficient"?"review":
+        Number(item.purchaseNeededQuantity)>0?"buy":Number(item.pendingPurchaseCoverageQuantity)>0?"waiting":"review";
+      lines.push({source:"pmv2",group:"pm-order-"+item.requestId,key,ref:"#"+item.requestId,title:item.taskNumber+" · "+item.taskItemTitle,
+        name:item.itemNameSnapshot,department:item.teamCode,creator:item.requestCreatorName,date:item.requestCreatedAt,
+        focus:target("workRequestItem",item.requestItemId)||(!url.has("workRequestItem")&&target("workRequest",item.requestId)),
+        qty:item.requestedQuantity,left:item.remainingQuantity,unit:item.unitSnapshot??undefined,main:item.mainWarehouseAvailability?.availableQuantity,
+        status,panel:()=>showWaiting(item)});
+    }
+    for(const item of visibleReady){
+      const key="pm-ready-"+item.routeDecisionActionId;
+      lines.push({source:"pmv2",group:item.taskNumber?"pm-task-"+item.taskNumber:key,key,ref:item.taskNumber,title:item.taskItemTitle,
+        name:item.itemName,department:item.teamCode,creator:item.requestCreatorName,date:item.requestCreatedAt,
+        focus:target("workRequirement",item.routeDecisionActionId)||target("workRequestItem",item.materialRequestItemId),
+        qty:item.requiredQuantity,issued:item.issuedQuantity,left:item.remainingQuantity,unit:item.unit,
+        status:item.canIssue?"ready":"review",panel:()=>showReady(item)});
+    }
+    for(const item of visibleReturns){
+      const key="pm-return-"+item.declarationActionId;
+      lines.push({source:"pmv2",group:item.taskNumber?"pm-task-"+item.taskNumber:key,key,ref:item.taskNumber,title:item.taskItemTitle,
+        name:item.itemName,department:item.teamCode,recipient:item.previousRecipientName,focus:target("workReturn",item.declarationActionId),
+        issued:item.issuedQuantity,left:item.physicalMode?undefined:item.remainingReturnQuantity,unit:item.unit,
+        status:"returns",panel:()=>showReturns(item)});
+    }
+    return <>{center.present({source:"pmv2", lines, refresh:refreshOperationalQueues,loading:queue.isLoading||readyIssue.isLoading||pendingReturns.isLoading,
+      fetching:queue.isFetching||readyIssue.isFetching||pendingReturns.isFetching,failed:!!queue.error||!!readyIssue.error||!!pendingReturns.error,
+      notice:data?.mainWarehouse?localizedName(data.mainWarehouse):undefined})}{identityDialog}</>;
+  }
+
+  return (
+    <div className="space-y-6" dir={dir}>
+      {!returnsOnly && <>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">{t.workflow.pmv2.warehouseQueueTitle}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {t.workflow.pmv2.warehouseQueueHelp}
+          </p>
+        </div>
+        <Button variant="outline" onClick={refreshOperationalQueues} disabled={queue.isFetching || readyIssue.isFetching || pendingReturns.isFetching}>
+          {(queue.isFetching || readyIssue.isFetching || pendingReturns.isFetching) ? <Loader2 className={dir === "rtl" ? "ml-2 h-4 w-4 animate-spin" : "mr-2 h-4 w-4 animate-spin"} /> : <RefreshCw className={dir === "rtl" ? "ml-2 h-4 w-4" : "mr-2 h-4 w-4"} />}
+          {t.common.refresh}
+        </Button>
+      </div>
+
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">{t.workflow.pmv2.warehouseSummary}</CardTitle>
+          <CardDescription>{t.workflow.pmv2.warehouseSummaryHelp}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="rounded-lg border bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">{t.workflow.pmv2.mainWarehouseCheck}</p>
+              <p className="mt-1 flex items-center gap-2 font-semibold"><Warehouse className="h-4 w-4" />{localizedName(data?.mainWarehouse)}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{data?.mainWarehouse.code || "—"}</p>
+            </div>
+            <div className="rounded-lg border bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">{t.workflow.pmv2.waitingWarehouseRequests}</p>
+              <p className="mt-1 flex items-center gap-2 font-semibold"><ClipboardList className="h-4 w-4" />{data?.total ?? 0}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t.workflow.pmv2.waitingWarehouseStatus}</p>
+            </div>
+            <div className="rounded-lg border bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">{t.workflow.pmv2.readyTaskIssue}</p>
+              <p className="mt-1 flex items-center gap-2 font-semibold"><PackageCheck className="h-4 w-4" />{readyIssueCount}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t.workflow.pmv2.waitingActualIssue}</p>
+            </div>
+            <div className="rounded-lg border bg-muted/20 p-3">
+              <p className="text-xs text-muted-foreground">{t.workflow.pmv2.pendingPmv2Returns}</p>
+              <p className="mt-1 flex items-center gap-2 font-semibold"><RotateCcw className="h-4 w-4" />{pendingReturnsCount}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t.workflow.pmv2.waitingWarehouseReceipt}</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      <div className="grid grid-cols-1 gap-2 rounded-xl border bg-card p-2 sm:grid-cols-3" role="tablist" aria-label={t.workflow.pmv2.warehouseSectionsAria}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === "waiting"}
+          onClick={() => setActiveSection("waiting")}
+          className={`flex items-center justify-between gap-2 rounded-lg px-4 py-3 text-start text-sm font-semibold transition-colors ${activeSection === "waiting" ? "bg-primary text-primary-foreground shadow-sm" : "hover:bg-muted"}`}
+        >
+          <span className="flex items-center gap-2"><ClipboardList className="h-4 w-4" />{t.workflow.pmv2.needsProcessing}</span>
+          <span className={`rounded-full px-2 py-0.5 text-xs ${activeSection === "waiting" ? "bg-primary-foreground/15" : "bg-muted"}`}>{search ? visibleWaiting.length : data?.total ?? 0}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === "ready"}
+          onClick={() => setActiveSection("ready")}
+          className={`flex items-center justify-between gap-2 rounded-lg px-4 py-3 text-start text-sm font-semibold transition-colors ${activeSection === "ready" ? "bg-primary text-primary-foreground shadow-sm" : "hover:bg-muted"}`}
+        >
+          <span className="flex items-center gap-2"><PackageCheck className="h-4 w-4" />{t.workflow.pmv2.readyForIssue}</span>
+          <span className={`rounded-full px-2 py-0.5 text-xs ${activeSection === "ready" ? "bg-primary-foreground/15" : "bg-muted"}`}>{readyIssueCount}</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === "returns"}
+          onClick={() => setActiveSection("returns")}
+          className={`flex items-center justify-between gap-2 rounded-lg px-4 py-3 text-start text-sm font-semibold transition-colors ${activeSection === "returns" ? "bg-primary text-primary-foreground shadow-sm" : "hover:bg-muted"}`}
+        >
+          <span className="flex items-center gap-2"><RotateCcw className="h-4 w-4" />{t.workflow.pmv2.returns}</span>
+          <span className={`rounded-full px-2 py-0.5 text-xs ${activeSection === "returns" ? "bg-primary-foreground/15" : "bg-muted"}`}>{search ? visibleReturns.length : pendingReturnsCount}</span>
+        </button>
+      </div>
+
+      </>}
+      {returnsOnly && <Button variant="outline" disabled={pendingReturns.isFetching} onClick={() => void refreshOperationalQueues()}>{t.common.refresh}</Button>}
+      {activeSection === "waiting" && (
+      <section className="space-y-3" role="tabpanel">
+        <div className="flex flex-col gap-1 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="text-lg font-semibold">{t.workflow.pmv2.waitingSectionTitle}</h2>
+            <p className="text-sm text-muted-foreground">{t.workflow.pmv2.waitingSectionHelp}</p>
+          </div>
+          {!queue.isLoading && !queue.error && <Badge variant="secondary">{fmt(t.workflow.pmv2.requestCount, { count: search ? visibleWaiting.length : data?.total ?? 0 })}</Badge>}
+        </div>
+
+        {queue.isLoading ? (
+          <Card>
+            <CardContent className="flex items-center justify-center gap-2 py-12 text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin" />
+              {t.workflow.pmv2.loadingMaterialRequests}
+            </CardContent>
+          </Card>
+        ) : queue.error ? (
+          <Card className="border-red-200">
+            <CardContent className="py-8 text-center text-red-700">
+              {queue.error.message ? localizeApiError(queue.error.message) : t.workflow.pmv2.queueLoadFailed}
+            </CardContent>
+          </Card>
+        ) : !visibleWaiting.length ? (
+          <Card>
+            <CardContent className="flex flex-col items-center justify-center gap-2 py-14 text-center text-muted-foreground">
+              <PackageCheck className="h-9 w-9" />
+              <p className="font-medium">{search ? (language === "ar" ? "لا توجد نتائج مطابقة للبحث." : language === "ur" ? "تلاش سے کوئی نتیجہ نہیں ملا۔" : "No matching results.") : t.workflow.pmv2.noWaitingRequests}</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <div className="space-y-4">
+            {visibleWaiting.map(showWaiting)}
+          </div>
+        )}
+      </section>
+      )}
+
+      {activeSection === "ready" && (
+      <section className="space-y-3" role="tabpanel">
+        <div className="flex flex-col gap-1 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="text-lg font-semibold">{t.workflow.pmv2.readyIssueSectionTitle}</h2>
+            <p className="text-sm text-muted-foreground">{t.workflow.pmv2.readyIssueHelp}</p>
+          </div>
+          {!loadingReadyIssue && !readyIssue.error && <Badge variant="secondary">{fmt(t.workflow.pmv2.materialCount, { count: readyIssueCount })}</Badge>}
+        </div>
+        {loadingReadyIssue ? (
+          <Card><CardContent className="flex items-center justify-center gap-2 py-8 text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> {t.workflow.pmv2.checkingReadyIssue}</CardContent></Card>
+        ) : !readyIssueCount && !readyIssue.error ? (
+          <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">{search ? (language === "ar" ? "لا توجد نتائج مطابقة للبحث." : language === "ur" ? "تلاش سے کوئی نتیجہ نہیں ملا۔" : "No matching results.") : t.workflow.pmv2.noReadyIssue}</CardContent></Card>
+        ) : null}
+        {readyIssue.error ? (
+          <Card className="border-red-200"><CardContent className="py-6 text-center text-red-700">{localizeApiError(readyIssue.error.message)}</CardContent></Card>
+        ) : !!visibleReady.length && (
+          <div className="space-y-3">
+            {visibleReady.map(showReady)}
+          </div>
+        )}
+      </section>
+      )}
+
+      {activeSection === "returns" && (
+      <section className="space-y-3" role="tabpanel">
+        <div className="flex flex-col gap-1 border-b pb-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h2 className="text-lg font-semibold">{t.workflow.pmv2.returnsSectionTitle}</h2>
+            <p className="text-sm text-muted-foreground">{t.workflow.pmv2.returnsHelp}</p>
+          </div>
+          {!pendingReturns.isLoading && !(returnsOnly && pendingReturns.error) && <Badge variant="secondary">{fmt(t.workflow.pmv2.returnCount, { count: visibleReturns.length })}</Badge>}
+        </div>
+        {pendingReturns.isLoading ? (
+          <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">{t.workflow.pmv2.loadingReturns}</CardContent></Card>
+        ) : returnsOnly && pendingReturns.error ? (
+          <p role="alert" className="text-sm text-destructive">{localizeApiError(pendingReturns.error.message, language)}</p>
+        ) : !visibleReturns.length ? (
+          <Card><CardContent className="py-8 text-center text-sm text-muted-foreground">{t.workflow.pmv2.noPendingReturns}</CardContent></Card>
+        ) : (
+          <div className="space-y-3">
+            {visibleReturns.map(showReturns)}
           </div>
         )}
       </section>
@@ -697,22 +752,7 @@ export default function Pmv2WarehouseQueue({ section, embedded = false, search =
         </CardContent>
       </Card>
 
-      {!readOnly && <MaterialIdentityDialog
-        allowDifferentUnits
-        lockCatalogSelection={identityRequest?.catalogItemId != null}
-        quantityApproval={{ value: approvedIdentityQuantity, onChange: setApprovedIdentityQuantity,
-          step: pmv2MaterialUnitRequiresWholeQuantity(identityCatalogUnit) ? 1 : 0.001,
-          validate: value => getPmv2MaterialQuantityValidationMessage(value, identityCatalogUnit)
-            || (Math.abs(value * 1000 - Math.round(value * 1000)) > 0.000001 ? "دقة الكمية لا تتجاوز ثلاث منازل عشرية" : null) }}
-        open={Boolean(identityRequest)} onClose={() => { if (!resolveMaterialIdentity.isPending) { setIdentityRequest(null); setIdentitySearch(""); setSelectedIdentityCatalogId(null); } }}
-        language={language} originalName={identityRequest?.itemNameSnapshot || ""}
-        requestedQuantity={identityRequest?.taskNeedQuantity ?? identityRequest?.requestedQuantity}
-        unit={identityRequest?.unitSnapshot} referenceNumber={identityRequest?.taskNumber || ""} itemTitle={identityRequest?.taskItemTitle || ""}
-        search={identitySearch} onSearch={value => { setIdentitySearch(value); setSelectedIdentityCatalogId(null); }}
-        items={identityItems} selectedId={selectedIdentityCatalogId} onSelect={setSelectedIdentityCatalogId}
-        loading={identityCandidates.isFetching} error={identityCandidates.error} busy={resolveMaterialIdentity.isPending}
-        onConfirm={() => { if (identityRequest?.requestItemId && selectedIdentityCatalogId) resolveMaterialIdentity.mutate({ requestItemId: Number(identityRequest.requestItemId), catalogItemId: Number(selectedIdentityCatalogId), requestedQuantity: Number(approvedIdentityQuantity) }); }}
-      />}
+      {identityDialog}
       </>}
     </div>
   );

@@ -1,3 +1,4 @@
+import { operationalLine, type Center } from "../pmv2/warehouseOverview";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useTranslation } from "@/contexts/LanguageContext";
@@ -18,8 +19,8 @@ import { MaterialRequestMeta } from "@/components/inventory/MaterialRequestMeta"
 import { OPERATIONAL_QUEUE_PAGE_SIZE, operationalDateRange } from "@shared/operational-queue";
 import { OperationalQueueFilters, operationalQueueText, type OperationalQueueFiltersValue } from "./OperationalQueueFilters";
 
-export function OperationalIssueQueue({ process = false, returnsOnly = false, search = "", queueView = false }: {
-  process?: boolean; returnsOnly?: boolean; search?: string; queueView?: boolean;
+export function OperationalIssueQueue({ center, process = false, returnsOnly = false, search = "", queueView = false }: {
+  center?: Center; process?: boolean; returnsOnly?: boolean; search?: string; queueView?: boolean;
 }) {
   const { user: projectedUser, authenticatedUser } = useAuth(); const user = authenticatedUser ?? projectedUser; const { language, dir } = useTranslation();
   const text = operationalIssueText[language];
@@ -31,8 +32,8 @@ export function OperationalIssueQueue({ process = false, returnsOnly = false, se
   const range = operationalDateRange(filters.datePreset, filters.dateFrom, filters.dateTo);
   const invalidRange = Boolean(range.dateFrom && range.dateTo && range.dateFrom > range.dateTo);
   const list = trpc.operationalIssues.list.useQuery(paged ? {
-    search, page, focusOrderId, recipientId: filters.recipientId === "all" ? undefined : Number(filters.recipientId), ...range,
-  } : process && !returnsOnly && search ? { search } : undefined, { retry: false, enabled: !paged || !invalidRange });
+    ...(center?{overview:true,status:center.opStatus,oldest:center.oldest}:{}), search, page, focusOrderId, recipientId: filters.recipientId === "all" ? undefined : Number(filters.recipientId), ...range,
+  } : center?{overview:true,search}:process && !returnsOnly && search ? { search } : undefined, { retry: false, enabled: !paged || !invalidRange });
   const previousSearch = useRef(search);
   useEffect(() => {
     if (previousSearch.current === search) return;
@@ -40,7 +41,12 @@ export function OperationalIssueQueue({ process = false, returnsOnly = false, se
     if (paged) { setPage(1); setFocusOrderId(undefined); }
   }, [search, paged]);
   const changeFilters = (value: OperationalQueueFiltersValue) => { setFilters(value); setPage(1); setFocusOrderId(undefined); };
-  const [id, setId] = useState<number | null>(null);
+  const [localId, setId] = useState<number | null>(null);
+  const selectedOrderId = center?.selected?.startsWith("op-") ? Number(center.selected.slice(3)) : null;
+  const id = center
+    ? (!invalidRange && selectedOrderId && list.data?.orders.some(order => Number(order.id) === selectedOrderId) ? selectedOrderId : null)
+    : localId;
+  useEffect(()=>{if(center&&paged){setPage(1);setFocusOrderId(undefined)}},[center?.opStatus,center?.oldest]);
   useEffect(() => {
     const selected = typeof window === "undefined" ? NaN : Number(new URLSearchParams(window.location?.search || "").get("orderId"));
     if (process && Number.isSafeInteger(selected) && selected > 0) { setId(selected); if (paged) setFocusOrderId(selected); }
@@ -70,7 +76,7 @@ export function OperationalIssueQueue({ process = false, returnsOnly = false, se
     try { await work(); toast.success(text.success); await refresh(); }
     catch (error) { toast.error(error instanceof Error ? error.message : text.error); await refresh(); }
   };
-  if (!paged) {
+  if (!paged && !center) {
     if (list.isLoading) return <p>{text.load}</p>;
     if (list.error) return <p role="alert" className="text-destructive">{list.error.message}</p>;
     if (!list.data?.enabled) return <p>{text.disabled}</p>;
@@ -117,6 +123,27 @@ export function OperationalIssueQueue({ process = false, returnsOnly = false, se
       {detail.data.deliveries.map(delivery => <OperationalReturnPanel key={delivery.id} delivery={delivery} orderId={Number(id)} canProcess={canProcess} refresh={refresh} />)}
     </CardContent></Card>}
   </>;
+  const pagination = paged && !invalidRange && Boolean(list.data?.enabled) && <nav aria-label={labels.page} className="flex flex-wrap items-center justify-between gap-3">
+      <p className="text-sm text-muted-foreground">{labels.total}: {list.data?.total ?? orders.length} · {labels.page} {list.data?.page ?? page} {labels.of} {Math.max(1, Math.ceil((list.data?.total ?? orders.length) / OPERATIONAL_QUEUE_PAGE_SIZE))}</p>
+      <div className="flex gap-2">
+        <Button variant="outline" disabled={list.isFetching || (list.data?.page ?? page) <= 1} onClick={() => { setPage((list.data?.page ?? page) - 1); setFocusOrderId(undefined); }}>{labels.previous}</Button>
+        <Button variant="outline" disabled={list.isFetching || (list.data?.page ?? page) * OPERATIONAL_QUEUE_PAGE_SIZE >= (list.data?.total ?? orders.length)} onClick={() => { setPage((list.data?.page ?? page) + 1); setFocusOrderId(undefined); }}>{labels.next}</Button>
+      </div>
+    </nav>;
+  if(center){
+    const focus=typeof window==="undefined"?0:Number(new URLSearchParams(window.location.search).get("orderId"));
+    return center.present({source:"operational",loading:list.isLoading,fetching:list.isFetching,failed:!!list.error,
+      refresh,limited:!paged&&orders.length>=500,
+      lines:invalidRange||!list.data?.enabled?[]:orders.map(order=>operationalLine(order,()=>detailPanel,Number(order.id)===focus)),
+      operational: paged ? {
+        counts: list.data?.overviewCounts, total: list.data?.total ?? 0,
+        filtered: filters.recipientId !== "all" || filters.datePreset !== "all",
+        clear: () => changeFilters({ recipientId: "all", datePreset: "all", dateFrom: "", dateTo: "" }),
+      } : undefined,
+      controls:paged?<OperationalQueueFilters language={language} value={filters} recipients={list.data?.recipients || []} onChange={changeFilters}/>:undefined,
+      extra:invalidRange?<p role="alert" className="text-destructive">{labels.invalidRange}</p>:list.data?.enabled===false?<p>{text.disabled}</p>:null,
+      pagination});
+  }
   return <div className="space-y-4" dir={dir}>
     {paged && <OperationalQueueFilters language={language} value={filters} recipients={list.data?.recipients || []} onChange={changeFilters} />}
     {paged && invalidRange && <p role="alert" className="text-destructive">{labels.invalidRange}</p>}
@@ -135,13 +162,7 @@ export function OperationalIssueQueue({ process = false, returnsOnly = false, se
       </CardContent>
     </Card>{paged && Number(order.id) === id && detailPanel}</Fragment>)}</div>
     {!paged && detailPanel}
-    {paged && !invalidRange && Boolean(list.data?.enabled) && <nav aria-label={labels.page} className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-sm text-muted-foreground">{labels.total}: {list.data?.total ?? orders.length} · {labels.page} {list.data?.page ?? page} {labels.of} {Math.max(1, Math.ceil((list.data?.total ?? orders.length) / OPERATIONAL_QUEUE_PAGE_SIZE))}</p>
-      <div className="flex gap-2">
-        <Button variant="outline" disabled={list.isFetching || (list.data?.page ?? page) <= 1} onClick={() => { setPage((list.data?.page ?? page) - 1); setFocusOrderId(undefined); }}>{labels.previous}</Button>
-        <Button variant="outline" disabled={list.isFetching || (list.data?.page ?? page) * OPERATIONAL_QUEUE_PAGE_SIZE >= (list.data?.total ?? orders.length)} onClick={() => { setPage((list.data?.page ?? page) + 1); setFocusOrderId(undefined); }}>{labels.next}</Button>
-      </div>
-    </nav>}
+    {pagination}
   </div>;
 }
 

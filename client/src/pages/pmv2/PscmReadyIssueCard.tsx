@@ -19,7 +19,8 @@ interface PscmReadyIssueItem {
   lots: { id: number; code: string; quantity: number; unit: string }[];
 }
 
-export function PscmReadyIssueCard({ item, recipients, readOnly, onIssued }: {
+export function PscmReadyIssueCard({ item, recipients, readOnly, onIssued, expanded }: {
+  expanded?: boolean;
   item: PscmReadyIssueItem;
   recipients: { id: number; name: string | null }[];
   readOnly: boolean;
@@ -75,7 +76,7 @@ export function PscmReadyIssueCard({ item, recipients, readOnly, onIssued }: {
           PSCM · <bdi>{item.requisitionNumber}</bdi> · <bdi>{item.purchaseOrderNumber}</bdi>
         </p>
       </CardHeader>
-      <details>
+      <details open={expanded}>
         <summary className="cursor-pointer px-6 py-3 text-sm font-medium text-primary">{readOnly ? t.common.details : labels.showDetailsIssue}</summary>
         <CardContent className="space-y-3 pt-2">
           {readOnly ? (

@@ -277,7 +277,7 @@ export class SqlTicketTeamAssignmentRepository implements TeamAssignmentReposito
   }
   async queue(
     actor: TeamManagementActor,
-    options: { materialsOnly?: boolean; search?: string; assignmentId?: number } = {}
+    options: { materialsOnly?: boolean; overview?: boolean; search?: string; assignmentId?: number } = {}
   ): Promise<AssignedTeamTicket[]> {
     const { db } = await this.load();
     const scope = ticketTeamQueueScope(actor);
@@ -318,13 +318,28 @@ export class SqlTicketTeamAssignmentRepository implements TeamAssignmentReposito
         return { ...t, reportMedia: reportMedia.get(t.assignmentId) || [], executionInProgress: session.working, hasOpenVisit: !!session.openVisit };
       });
     }
+    // Only the explicit warehouse overview needs the additional display fields.
+    // Require a unique active main warehouse and a unique, compatible stock card.
+    const overview = !!options.overview && ["warehouse", "admin", "owner"].includes(actor.role);
+    const overviewColumns = overview ? sql`
+      CASE WHEN NOT EXISTS (SELECT 1 FROM inventory v JOIN warehouses wh ON wh.id=v.warehouseId
+        WHERE wh.type='main' AND wh.isActive=1 AND v.linkedItemId=n.catalogItemId) THEN 0 ELSE
+      CASE WHEN (SELECT COUNT(*) FROM inventory v WHERE v.warehouseId=(SELECT MIN(id) FROM warehouses WHERE type='main' AND isActive=1) AND v.linkedItemId=n.catalogItemId)=1
+      THEN (SELECT LEAST(FLOOR(v.quantity),COALESCE((SELECT SUM(FLOOR(${specificationAvailableSql("l", sql`v.id`, sql`b.quantity`)})) FROM inventory_lot_balances b INNER JOIN inventory_lots l ON l.id=b.lotId WHERE b.inventoryId=v.id AND b.quantity>0 AND l.catalogItemId=n.catalogItemId AND COALESCE(NULLIF(l.issueUnit,''),NULLIF(v.issueUnit,''),v.unit)=n.unitSnapshot),0)) FROM inventory v INNER JOIN warehouses w ON w.id=v.warehouseId AND w.isActive=1 WHERE v.warehouseId=(SELECT MIN(id) FROM warehouses WHERE type='main' AND isActive=1) AND v.linkedItemId=n.catalogItemId AND COALESCE(v.isFrozen,0)=0 AND COALESCE(NULLIF(v.issueUnit,''),v.unit)=n.unitSnapshot) ELSE NULL END END AS overviewMain,
+      (SELECT COUNT(*) FROM warehouses WHERE type='main' AND isActive=1) AS mainCount,
+      (SELECT SUM(sl.linkedQuantity) FROM ticket_team_supply_links sl
+        JOIN purchase_order_items pi ON pi.id=sl.sourceId
+        JOIN purchase_orders po ON po.id=pi.purchaseOrderId AND po.ticketId=a.ticketId AND po.ticketItemId=a.ticketItemId
+        WHERE sl.needId=n.id AND sl.sourceKind='purchase' AND sl.status='pending'
+          AND pi.status NOT IN ('cancelled','purchase_cancelled','rejected') AND po.status<>'rejected'
+          AND pi.receivedAt IS NULL AND pi.unit=n.unitSnapshot AND pi.catalogItemId=n.catalogItemId) AS pendingPurchase,` : sql``;
     const needs = rows(
       await db.execute(sql`SELECT n.id,n.assignmentId,n.materialRound,n.catalogItemId,n.itemNameSnapshot,n.originalItemName,n.unitSnapshot,n.requestedQuantity,n.usedQuantity,
       n.createdAt AS requestCreatedAt,u.name AS requestCreatorName,
       COALESCE(d.issued,0) AS issued,COALESCE(d.returned,0) AS returned,
       CASE WHEN (SELECT COUNT(*) FROM inventory v WHERE v.warehouseId=n.warehouseId AND v.linkedItemId=n.catalogItemId)=1
       THEN COALESCE((SELECT LEAST(FLOOR(v.quantity),COALESCE((SELECT SUM(FLOOR(${specificationAvailableSql("l", sql`v.id`, sql`b.quantity`)})) FROM inventory_lot_balances b INNER JOIN inventory_lots l ON l.id=b.lotId WHERE b.inventoryId=v.id AND b.quantity>0 AND l.catalogItemId=n.catalogItemId AND COALESCE(NULLIF(l.issueUnit,''),NULLIF(v.issueUnit,''),v.unit)=n.unitSnapshot),0)) FROM inventory v INNER JOIN warehouses w ON w.id=v.warehouseId AND w.isActive=1 WHERE v.warehouseId=n.warehouseId AND v.linkedItemId=n.catalogItemId AND COALESCE(v.isFrozen,0)=0 AND COALESCE(NULLIF(v.issueUnit,''),v.unit)=n.unitSnapshot),0) ELSE 0 END AS available,
-      a.materialRound AS currentRound
+      ${overviewColumns} a.materialRound AS currentRound
       FROM ticket_team_material_needs n INNER JOIN ticket_team_assignments a ON a.id=n.assignmentId
       LEFT JOIN users u ON u.id=n.requestedById
       LEFT JOIN (SELECT needId,SUM(issuedQuantity) AS issued,SUM(returnedQuantity) AS returned FROM ticket_team_delivery_links GROUP BY needId) d ON d.needId=n.id
@@ -408,6 +423,16 @@ export class SqlTicketTeamAssignmentRepository implements TeamAssignmentReposito
               unit: String(n.unitSnapshot ?? ""),
               section,
               requestCreatorName: n.requestCreatorName == null ? null : String(n.requestCreatorName),
+              ...(overview ? {
+                requestedQuantity: Number(n.requestedQuantity), issuedQuantity: issued,
+                returnedQuantity: returned, availableQuantity: Number(n.available),
+                overview: {
+                  main: Number(n.mainCount) === 1 && n.overviewMain != null && n.catalogItemId != null ? Number(n.overviewMain) : null,
+                  pending: Number(n.pendingPurchase ?? 0),
+                  shortage: section === "waiting" ? Math.max(0, left - Number(n.available), supplyLeft) : 0,
+                  unlisted: n.catalogItemId == null,
+                },
+              } : {}),
               requestCreatedAt: n.requestCreatedAt instanceof Date ? n.requestCreatedAt.toISOString() : n.requestCreatedAt == null ? null : String(n.requestCreatedAt),
               ...(actor.role === "senior_management" ? {
                 requestedQuantity: Number(n.requestedQuantity), issuedQuantity: issued,

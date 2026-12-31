@@ -1037,9 +1037,9 @@ view tab client/src/pages/pmv2/ScheduledMaintenance.tsx programs
 view tab client/src/pages/pmv2/ScheduledMaintenance.tsx simplified
 view tab client/src/pages/pmv2/ScheduledMaintenance.tsx tasks
 view tab client/src/pages/pmv2/ScheduledMaintenance.tsx workload
+view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx all
 view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx documents
 view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx operational
-view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx operations
 view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx pmv2
 view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx pscm
 view tab client/src/pages/pmv2/WarehouseRequestsPage.tsx tickets

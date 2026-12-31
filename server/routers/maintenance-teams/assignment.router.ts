@@ -30,7 +30,7 @@ export function createTicketTeamAssignmentRouter(service: TicketTeamAssignmentSe
       const page = await service.list(actor(ctx), input);
       return { ...page, items: await localizeTeamTicketQueue(page.items, input.language) };
     })),
-    warehouseRequests: protectedProcedure.input(z.object({ search: z.string().max(200).optional() }).optional()).query(({ ctx, input }) => result(() => service.warehouseRequests(actor(ctx), input?.search))),
+    warehouseRequests: protectedProcedure.input(z.object({ overview: z.boolean().optional(), search: z.string().max(200).optional() }).optional()).query(({ ctx, input }) => result(() => service.warehouseRequests(actor(ctx), input?.search, input?.overview))),
     assign: protectedProcedure.input(z.object({ ticketId: z.number().int().positive(), taskId: z.number().int().positive(), teamId: z.number().int().positive(), inspectionMinutes: z.number().int().min(1).max(525600) }).strict())
       .mutation(({ ctx, input }) => result(() => service.assign(actor(ctx), input))),
   });

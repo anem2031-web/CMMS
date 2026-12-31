@@ -62,6 +62,6 @@ describe("Independent operational issue pages and existing warehouse source tabs
     expect(warehouseRequestsSelection("?source=tickets&ticketId=12")).toEqual({ source: "tickets", ticketId: 12 });
     expect(warehouseRequestsSelection("").source).toBe("pmv2");
     state.search = "?source=tickets"; expect(renderToStaticMarkup(<WarehouseRequestsPage />)).toContain("Existing ticket queue");
-    state.search = ""; expect(renderToStaticMarkup(<WarehouseRequestsPage />)).toContain("Existing PMV2 queue");
+    state.search = "?source=pmv2"; expect(renderToStaticMarkup(<WarehouseRequestsPage />)).toContain("Existing PMV2 queue");
   });
 });

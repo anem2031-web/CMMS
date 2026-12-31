@@ -84,6 +84,28 @@ function fixture() {
 }
 
 describe("personal ticket material operations", () => {
+  it("loads the optional warehouse overview only on scoped parents, independently of item count",async()=>{
+    const {SqlTicketTeamAssignmentRepository}=await import("../routers/maintenance-teams/assignment.repository");
+    const {TicketTeamAssignmentService}=await import("../maintenance-team-tickets/assignment/service");
+    const f=fixture();
+    f.add(1); f.stock(1,7); f.source(1);
+    const service=new TicketTeamAssignmentService(new SqlTicketTeamAssignmentRepository(async()=>({db:f.db,tickets:{} as any})));
+    const who={id:7,role:"warehouse" as const,active:true};
+    const read=async()=>service.warehouseRequests(who,"",true);
+    const first=await read();
+    expect(first[0].materialNeeds?.[0]).toMatchObject({overview:{main:7,pending:5,shortage:5},requestedQuantity:5,issuedQuantity:0});
+    const count=f.queries.length;
+    f.queries.length=0;
+    for(let i=2;i<=75;i++) f.add(i);
+    f.memory.exec("UPDATE purchase_order_items SET status='cancelled' WHERE id=1; DELETE FROM ticket_items WHERE id=2");
+    const many=await read();
+    expect(many).toHaveLength(74);
+    expect(many.find(t=>t.ticketId===1)?.materialNeeds?.[0].overview?.pending).toBe(0);
+    expect(f.queries).toHaveLength(count);
+    expect((await service.warehouseRequests(who))[0].materialNeeds?.[0].overview).toBeUndefined();
+    await expect(service.warehouseRequests({...who,active:false},"",true)).rejects.toThrow();
+    await expect(service.warehouseRequests({...who,role:"technician"},"",true)).rejects.toThrow();
+  });
   it("models the TiDB JOIN ON restriction while allowing subqueries in WHERE", () => {
     expect(() => assertTiDbJoinShape("SELECT n.id FROM ticket_team_material_needs n JOIN ticket_team_assignments a ON EXISTS (SELECT 1 FROM tickets t WHERE t.id=a.ticketId)"))
       .toThrow("TiDB does not support subqueries in JOIN ON");

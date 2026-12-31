@@ -173,10 +173,10 @@ describe("consolidated warehouse source tabs use mocked boundaries only", () => 
       "searchMaterialIdentityCandidates",
     ]);
   });
-  it("preserves PMV2 as default without loading ticket requests", () => {
-    const html = render();
+  it("keeps direct PMV2 access without loading ticket requests", () => {
+    const html = render("source=pmv2");
     expect(html).toContain("existing PMV2 queue");
-    expect(html).toContain("تذاكر الصيانة");
+    expect(html).toContain("بلاغات الصيانة");
     expect(fixture.pmv2Renders).toBe(1);
     expect(fixture.queryCalls).toHaveLength(0);
     expect(html).toContain('data-slot="tabs-trigger"');
@@ -196,12 +196,12 @@ describe("consolidated warehouse source tabs use mocked boundaries only", () => 
     expect(html).toContain('data-execution-mode="warehouse"');
     expect(html).toContain('data-need="12"');
   });
-  it("ticket tab renders independent material cards without requiring a selected ticket", () => {
+  it("ticket tab keeps actions unmounted until the selected need is opened", () => {
     const html = render("source=tickets");
     expect(html).toContain("MT-2026-00566-01");
-    expect(html).toContain("existing warehouse actions");
+    expect(html).not.toContain("existing warehouse actions");
     expect(html).not.toContain("existing PMV2 queue");
-    for (const label of ["تحتاج معالجة", "جاهزة للصرف", "المرتجعات"])
+    for (const label of ["تحتاج إجراء", "جاهزة للصرف", "المرتجعات"])
       expect(html).toContain(label);
   });
   it.each(["owner", "admin"])("%s uses existing warehouse access", role => {
@@ -219,26 +219,26 @@ describe("consolidated warehouse source tabs use mocked boundaries only", () => 
       expect(render("source=tickets", role, active)).toContain(
         "طلبات مواد التذاكر للمستودع فقط"
       );
-      expect(fixture.queryCalls[0].enabled).toBe(false);
+      expect(fixture.queryCalls).toHaveLength(0);
     }
   });
   it("empty queue and query errors are visible", () => {
     render("source=tickets");
     fixture.rows = [];
     expect(renderToStaticMarkup(<WarehouseRequestsPage />)).toContain(
-      "لا توجد طلبات مواد لتذاكر الصيانة في هذا القسم."
+      "لا توجد نتائج مطابقة"
     );
     fixture.queryError = { message: "تعذر تحميل الطلبات" };
     expect(renderToStaticMarkup(<WarehouseRequestsPage />)).toContain(
-      "تعذر تحميل الطلبات"
+      "تعذر تحميل بعض البيانات"
     );
   });
   it("English ticket tab retains its original document number", () => {
     const html = render("source=tickets", "warehouse", 1, "en");
-    expect(html).toContain("Maintenance Tickets");
+    expect(html).toContain("Maintenance tickets");
     expect(html).toContain("MT-2026-00566-01");
   });
-  it("counts material needs, renders independent need IDs and caps initial cards at twenty", () => {
+  it("groups all 25 material needs under one ticket and paginates by ticket", () => {
     render("source=tickets");
     fixture.rows = [
       {
@@ -252,11 +252,12 @@ describe("consolidated warehouse source tabs use mocked boundaries only", () => 
       },
     ];
     const html = renderToStaticMarkup(<WarehouseRequestsPage />);
-    expect((html.match(/data-need=/g) ?? []).length).toBe(20);
-    expect(html).toContain('data-need="100"');
-    expect(html).toContain('data-need="119"');
-    expect(html).not.toContain('data-need="124"');
-    expect(html).toContain("عرض المزيد من الاحتياجات");
-    expect(html).toContain(">25</span>");
+    expect((html.match(/MT-2026-00566-01<\/bdi>/g) ?? []).length).toBe(1);
+    expect(html).toContain(">25");
+    expect(html).not.toContain("data-need=");
+    fixture.rows=Array.from({length:25},(_,i)=>({...row,ticketId:600+i,ticketNumber:"MT-GROUP-"+(600+i)}));
+    const page=renderToStaticMarkup(<WarehouseRequestsPage/>);
+    expect((page.match(/MT-GROUP-\d+<\/bdi>/g)??[]).length).toBe(20);
+    expect(page).not.toContain("MT-GROUP-624");
   });
 });

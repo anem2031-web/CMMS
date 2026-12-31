@@ -70,6 +70,17 @@ function fixture(prepared = true) {
 }
 
 describe("Operational warehouse queue: server-side filters and twenty-order pages", () => {
+  it("counts only scoped orders and filters by status before paging in either order",async()=>{
+    const f=fixture();
+    for(let id=1;id<=45;id++) f.order(id,{createdById:id===2?11:10});
+    f.memory.exec("UPDATE operational_issue_orders SET status='pending' WHERE id<=3");
+    const input={overview:true,page:1,status:"approved" as const,oldest:true};
+    const page=await readOperationalQueue(f.db,manager,input);
+    expect(page.overviewCounts).toEqual({pending:2,approved:42});
+    expect(page.orders.map(o=>o.id)).toEqual(Array.from({length:20},(_,i)=>i+4));
+    expect((await readOperationalQueue(f.db,warehouse,{...input,focusOrderId:45})).page).toBe(3);
+    expect((await readOperationalQueue(f.db,warehouse,{...input,status:"pending"})).orders.map(o=>o.id)).toEqual([1,2,3]);
+  });
   it("returns twenty orders per page in the existing newest-ID order and clamps the last page", async () => {
     const f = fixture();
     for (let id = 1; id <= 48; id++) f.order(id);

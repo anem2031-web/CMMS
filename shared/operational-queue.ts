@@ -4,6 +4,9 @@ import type { OperationalOrder } from "./operational-issues";
 export const OPERATIONAL_QUEUE_PAGE_SIZE = 20;
 const day = z.iso.date();
 export const operationalQueueInputSchema = z.object({
+  overview: z.boolean().optional(),
+  status: z.enum(["pending","approved","completed","cancelled"]).optional(),
+  oldest: z.boolean().optional(),
   search: z.string().max(200).optional(),
   page: z.number().int().min(1).max(1_000_000).optional(),
   recipientId: z.number().int().positive().optional(),
@@ -16,9 +19,11 @@ export const operationalQueueInputSchema = z.object({
 export type OperationalQueueInput = z.infer<typeof operationalQueueInputSchema>;
 export type OperationalRecipient = { id: number; name: string };
 export type OperationalQueuePage = {
+  overviewCounts?: {pending:number;approved:number};
   orders: OperationalOrder[]; total: number; page: number; recipients: OperationalRecipient[];
 };
 export type OperationalListResponse = {
+  overviewCounts?: OperationalQueuePage["overviewCounts"];
   enabled: boolean; orders: OperationalOrder[];
   total?: number; page?: number; recipients?: OperationalRecipient[];
 };

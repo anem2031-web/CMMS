@@ -22,10 +22,10 @@ export class TicketTeamAssignmentService {
     if (!this.repository.list) throw new TeamTicketError("UNAVAILABLE", "قائمة تذاكر الصيانة غير متاحة");
     return this.repository.list(actor, ticketTeamListInput.parse(input));
   }
-  async warehouseRequests(actor: TeamManagementActor, search = "") {
+  async warehouseRequests(actor: TeamManagementActor, search = "", overview = false) {
     if (!actor.active || !["warehouse", "owner", "admin", "senior_management"].includes(actor.role))
       throw new TeamTicketError("FORBIDDEN", "طلبات مواد التذاكر للمستودع فقط");
-    return this.repository.queue(actor, { materialsOnly: true, ...(search.trim() ? { search } : {}) });
+    return this.repository.queue(actor, { materialsOnly: true, ...(overview ? { overview } : {}), ...(search.trim() ? { search } : {}) });
   }
   private context(actor: TeamManagementActor, c: AssignmentContext, input: TeamAssignmentInput) {
     if (c.parent.id !== input.ticketId || c.task.id !== input.taskId || c.task.ticketId !== input.ticketId || c.department.ticketId !== input.ticketId || c.task.ticketDepartmentId !== c.department.id)

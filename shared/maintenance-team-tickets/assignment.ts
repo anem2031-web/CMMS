@@ -87,6 +87,8 @@ export interface AssignedTeamTicket {
     requestCreatorName?: string | null;
     requestCreatedAt?: string | null;
     requestedQuantity?: number;
+    /** Read-only stock snapshot for the warehouse overview, never an issue authorization. */
+    overview?: { main: number | null; pending: number; shortage: number; unlisted: boolean };
     issuedQuantity?: number;
     returnedQuantity?: number;
     availableQuantity?: number;
@@ -121,7 +123,7 @@ export interface TeamAssignmentRepository {
   candidates(): Promise<AssignmentTeam[]>;
   queue(
     actor: TeamManagementActor,
-    options?: { materialsOnly?: boolean; search?: string; assignmentId?: number }
+    options?: { materialsOnly?: boolean; overview?: boolean; search?: string; assignmentId?: number }
   ): Promise<AssignedTeamTicket[]>;
   list?(actor: TeamManagementActor, input: TicketTeamListInput): Promise<TicketTeamListResult>;
 }

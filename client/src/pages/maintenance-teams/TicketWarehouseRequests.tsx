@@ -1,3 +1,5 @@
+import type { Center, Line } from "../pmv2/warehouseOverview";
+import { ticketStatus } from "../pmv2/warehouseOverview";
 import { useAuth } from "@/_core/hooks/useAuth";
 import { useTranslation } from "@/contexts/LanguageContext";
 import { trpc } from "@/lib/trpc";
@@ -12,12 +14,12 @@ import { MaterialRequestMeta } from "@/components/inventory/MaterialRequestMeta"
 import { LegacyTicketMaterialCard } from "./LegacyTicketMaterialCard";
 
 export default function TicketWarehouseRequests({
-  ticketId,
+  ticketId, center,
   section: selectedSection,
   embedded = false,
   search = "",
 }: {
-  ticketId?: number;
+  ticketId?: number; center?: Center;
   section?: "returns";
   embedded?: boolean;
   search?: string;
@@ -47,7 +49,7 @@ export default function TicketWarehouseRequests({
   const allowed =
     user?.isActive === 1 && ["warehouse", "owner", "admin", "senior_management"].includes(user.role);
   const requests = trpc.ticketTeamAssignments.warehouseRequests.useQuery(
-    !returnsOnly && (search || workReference) ? { search: search || workReference } : undefined,
+    center ? { overview:true,search:search||workReference||undefined } : !returnsOnly && (search || workReference) ? { search: search || workReference } : undefined,
     { enabled: !!allowed, retry: false, refetchOnWindowFocus: false }
   );
   const legacy = trpc.purchaseOrders.legacyTicketMaterials.useQuery(undefined, {
@@ -67,7 +69,7 @@ export default function TicketWarehouseRequests({
     ...purchases.map(material => ({ kind: "purchase" as const, ticketId: material.ticketId, section: "ready" as const, material })),
   ].sort((a, b) => Number(b.ticketId === ticketId) - Number(a.ticketId === ticketId));
   useEffect(() => {
-    if (returnsOnly || hasWorkTarget || !ticketId || focused.current === ticketId) return;
+    if (center || returnsOnly || hasWorkTarget || !ticketId || focused.current === ticketId) return;
     const ticket = requests.data?.find(t => t.ticketId === ticketId);
     const legacyTicket = legacy.data?.some(row => row.ticketId === ticketId);
     if (!ticket && (!legacyTicket || requests.isLoading)) return;
@@ -76,7 +78,7 @@ export default function TicketWarehouseRequests({
     setLimit(20);
   }, [ticketId, requests.data, requests.isLoading, legacy.data, returnsOnly, hasWorkTarget]);
   useEffect(() => {
-    if (returnsOnly || !hasWorkTarget || !allowed || typeof document === "undefined") return;
+    if (center || returnsOnly || !hasWorkTarget || !allowed || typeof document === "undefined") return;
     const key = `${workAssignment}:${workNeed}`;
     if (workFocused.current === key) return;
     const row = sorted.find(m => m.kind === "team" && Number(m.ticket.assignmentId) === workAssignment && Number(m.need.needId) === workNeed);
@@ -91,6 +93,96 @@ export default function TicketWarehouseRequests({
     target.classList.add("ring-2", "ring-violet-400", "scroll-mt-6");
     target.scrollIntoView?.({ block: "center" }); target.focus?.({ preventScroll: true });
   }, [requests.data, legacy.data, section, limit, search, returnsOnly, allowed, hasWorkTarget, workAssignment, workNeed]);
+  const renderNeed = (row:typeof sorted[number], value:WarehouseSection) => {
+                if (row.kind === "purchase") return <LegacyTicketMaterialCard
+                  key={`purchase-${row.material.purchaseItemId}`}
+                  material={row.material}
+                  readOnly={user!.role === "senior_management"}
+                  onIssued={() => {
+                    utils.purchaseOrders.legacyTicketMaterials.setData(undefined, current =>
+                      current?.filter(material => material.purchaseItemId !== row.material.purchaseItemId)
+                    );
+                    void Promise.all([legacy.refetch(), requests.refetch(), utils.ticketTeamExecution.balances.invalidate()]);
+                  }}
+                />;
+                const { ticket, need } = row;
+                return (
+                <div
+                  key={`${ticket.assignmentId}:${need.needId}`}
+                  id={`ticket-material-${ticket.assignmentId}-${need.needId}`}
+                  className={
+                    ticket.ticketId === ticketId
+                      ? "rounded-xl ring-2 ring-primary/40"
+                      : undefined
+                  }
+                >
+                  <div className="rounded-t-xl border border-b-0 bg-muted/20 p-3">
+                    <MaterialRequestMeta creatorName={need.requestCreatorName} sentAt={need.requestCreatedAt} language={language} />
+                  </div>
+                  {user!.role === "senior_management" ? <div className="rounded-b-xl border bg-card p-4 space-y-2">
+                    <div className={returnsOnly ? undefined : "rounded-md border border-orange-500 p-3 dark:border-orange-400"}>
+                      <p className="font-semibold"><span className={returnsOnly ? undefined : "font-bold text-emerald-700 dark:text-emerald-300"}>{need.name}</span> — {need.unit}</p>
+                      <p>{ticket.ticketNumber} · {ticket.title}</p>
+                    </div>
+                    <p>{ticket.teamName} · {ticket.warehouseName || "—"}</p>
+                    <p>{ticket.siteName || "—"} · {ticket.sectionName || "—"}</p>
+                    {ticket.description && <p className="text-sm text-muted-foreground">{ticket.description}</p>}
+                    <p>{l("المطلوب", "Requested", "درخواست")}: {need.requestedQuantity} {need.unit} · {l("المصروف", "Issued", "جاری")}: {need.issuedQuantity} {need.unit}</p>
+                    <p>{l("المستخدم", "Used", "استعمال")}: {need.usedQuantity ?? "—"} · {l("المرتجع", "Returned", "واپسی")}: {need.returnedQuantity} · {l("المتاح", "Available", "دستیاب")}: {need.availableQuantity} {need.unit}</p>
+                    {returnsOnly && <details className="rounded-lg border">
+                      <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-primary">{l("عرض تفاصيل مرتجع التذكرة", "Show ticket return details", "ٹکٹ کی واپسی کی تفصیلات دیکھیں")}</summary>
+                      <div className="space-y-3 border-t p-3 text-sm">
+                        {(need.returnDeliveries ?? []).map(delivery => <div key={delivery.id} className="space-y-1 rounded-md border p-3">
+                          <p className="font-medium" dir="auto">{delivery.deliveryNumber} — {delivery.itemName}</p>
+                          <p dir="auto">{l("اللوت", "Lot", "لاٹ")}: {delivery.lotCode || `#${delivery.lotId}`}</p>
+                          <p>{l("المصروف / المستلم", "Issued / received", "جاری / وصول شدہ")}: {delivery.quantity} {delivery.unit}</p>
+                          <p>{l("المستلم", "Recipient", "وصول کنندہ")}: {delivery.recipientName || `#${delivery.recipientId}`}</p>
+                          <p>{l("المستخدم من السند", "Used from this delivery", "اس رسید سے استعمال شدہ")}: {delivery.usedQuantity == null ? "—" : `${delivery.usedQuantity} ${delivery.unit}`} · {l("المرتجع المؤكد", "Confirmed return", "تصدیق شدہ واپسی")}: {delivery.returnedQuantity} {delivery.unit}</p>
+                          {delivery.usedQuantity == null && <p className="text-xs text-muted-foreground">{l("لم يُوزّع الاستخدام على هذا السند بعد؛ كمية الاستخدام الإجمالية موضحة أعلى البطاقة.", "Usage has not been allocated to this delivery yet; the total used quantity appears above.", "استعمال ابھی اس رسید پر تقسیم نہیں ہوا؛ مجموعی استعمال اوپر دکھایا گیا ہے۔")}</p>}
+                        </div>)}
+                        {!need.returnDeliveries?.length && <p className="text-muted-foreground">{l("لا تتوفر تفاصيل سندات الصرف لهذا المرتجع.", "No delivery details are available for this return.", "اس واپسی کے لیے اجرا کی رسیدوں کی تفصیل دستیاب نہیں۔")}</p>}
+                      </div>
+                    </details>}
+                  </div> : <ExecutionPanel
+                    assignmentId={ticket.assignmentId}
+                    warehouseNeedId={need.needId}
+                    warehouseTicket={ticket}
+                    actorId={user!.id}
+                    role={user!.role}
+                    language={language}
+                    mode="warehouse"
+                    warehouseSection={value}
+                    returnsOnly={returnsOnly}
+                    onChanged={() => {
+                      void requests.refetch();
+                      if (!returnsOnly) void legacy.refetch();
+                    }}
+                  />}
+                </div>
+                );
+  };
+  if(center){
+    const lines: Line[] = !allowed ? [] : sorted.map(row=>{
+      const panel=()=>renderNeed(row,row.section);
+      const group="ticket-"+row.ticketId;
+      const focusGroup=ticketId===row.ticketId;
+      if(row.kind==="purchase"){
+        const m=row.material;
+        return {group,focusGroup,panel,source:"tickets",key:"legacy-"+m.purchaseItemId,ref:m.ticketNumber,name:m.itemName,
+          title:[m.poNumber,m.lotCode].join(" · "),left:m.quantity,unit:m.unit,status:"ready"};
+      }
+      const {ticket,need}=row;
+      return {group,focusGroup,panel,source:"tickets",key:"need-"+ticket.assignmentId+"-"+need.needId,
+        focus:hasWorkTarget&&ticket.assignmentId===workAssignment&&need.needId===workNeed,
+        ref:ticket.ticketNumber,title:[ticket.title,ticket.teamName,ticket.warehouseName].filter(Boolean).join(" · "),site:ticket.siteName,department:ticket.sectionName,
+        name:need.name,unit:need.unit,status:ticketStatus(need),creator:need.requestCreatorName,date:need.requestCreatedAt,
+        qty:need.requestedQuantity,issued:need.issuedQuantity,team:need.availableQuantity,main:need.overview?.main,
+        left:need.section!=="returns"&&need.requestedQuantity!=null&&need.issuedQuantity!=null?Math.max(0,need.requestedQuantity-need.issuedQuantity):undefined};
+    });
+    return center.present({source:"tickets",lines,loading:loading||requests.isLoading||legacy.isLoading,failed:!allowed||!!requests.error||!!legacy.error,
+      limited:(requests.data?.length??0)>=200,fetching:requests.isFetching||legacy.isFetching,
+      refresh:()=>allowed&&Promise.all([requests.refetch(),legacy.refetch(),utils.ticketTeamExecution.details.invalidate(),utils.ticketTeamExecution.balances.invalidate()])});
+  }
   if (loading || (allowed && requests.isLoading))
     return <p className="p-6">{t.common.loading}</p>;
   if (!allowed)
@@ -177,74 +269,7 @@ export default function TicketWarehouseRequests({
                   )}
                 </p>
               )}
-              {rows.slice(0, limit).map(row => {
-                if (row.kind === "purchase") return <LegacyTicketMaterialCard
-                  key={`purchase-${row.material.purchaseItemId}`}
-                  material={row.material}
-                  readOnly={user!.role === "senior_management"}
-                  onIssued={() => {
-                    utils.purchaseOrders.legacyTicketMaterials.setData(undefined, current =>
-                      current?.filter(material => material.purchaseItemId !== row.material.purchaseItemId)
-                    );
-                    void Promise.all([legacy.refetch(), requests.refetch(), utils.ticketTeamExecution.balances.invalidate()]);
-                  }}
-                />;
-                const { ticket, need } = row;
-                return (
-                <div
-                  key={`${ticket.assignmentId}:${need.needId}`}
-                  id={`ticket-material-${ticket.assignmentId}-${need.needId}`}
-                  className={
-                    ticket.ticketId === ticketId
-                      ? "rounded-xl ring-2 ring-primary/40"
-                      : undefined
-                  }
-                >
-                  <div className="rounded-t-xl border border-b-0 bg-muted/20 p-3">
-                    <MaterialRequestMeta creatorName={need.requestCreatorName} sentAt={need.requestCreatedAt} language={language} />
-                  </div>
-                  {user!.role === "senior_management" ? <div className="rounded-b-xl border bg-card p-4 space-y-2">
-                    <div className={returnsOnly ? undefined : "rounded-md border border-orange-500 p-3 dark:border-orange-400"}>
-                      <p className="font-semibold"><span className={returnsOnly ? undefined : "font-bold text-emerald-700 dark:text-emerald-300"}>{need.name}</span> — {need.unit}</p>
-                      <p>{ticket.ticketNumber} · {ticket.title}</p>
-                    </div>
-                    <p>{ticket.teamName} · {ticket.warehouseName || "—"}</p>
-                    <p>{ticket.siteName || "—"} · {ticket.sectionName || "—"}</p>
-                    {ticket.description && <p className="text-sm text-muted-foreground">{ticket.description}</p>}
-                    <p>{l("المطلوب", "Requested", "درخواست")}: {need.requestedQuantity} {need.unit} · {l("المصروف", "Issued", "جاری")}: {need.issuedQuantity} {need.unit}</p>
-                    <p>{l("المستخدم", "Used", "استعمال")}: {need.usedQuantity ?? "—"} · {l("المرتجع", "Returned", "واپسی")}: {need.returnedQuantity} · {l("المتاح", "Available", "دستیاب")}: {need.availableQuantity} {need.unit}</p>
-                    {returnsOnly && <details className="rounded-lg border">
-                      <summary className="cursor-pointer px-3 py-2 text-sm font-medium text-primary">{l("عرض تفاصيل مرتجع التذكرة", "Show ticket return details", "ٹکٹ کی واپسی کی تفصیلات دیکھیں")}</summary>
-                      <div className="space-y-3 border-t p-3 text-sm">
-                        {(need.returnDeliveries ?? []).map(delivery => <div key={delivery.id} className="space-y-1 rounded-md border p-3">
-                          <p className="font-medium" dir="auto">{delivery.deliveryNumber} — {delivery.itemName}</p>
-                          <p dir="auto">{l("اللوت", "Lot", "لاٹ")}: {delivery.lotCode || `#${delivery.lotId}`}</p>
-                          <p>{l("المصروف / المستلم", "Issued / received", "جاری / وصول شدہ")}: {delivery.quantity} {delivery.unit}</p>
-                          <p>{l("المستلم", "Recipient", "وصول کنندہ")}: {delivery.recipientName || `#${delivery.recipientId}`}</p>
-                          <p>{l("المستخدم من السند", "Used from this delivery", "اس رسید سے استعمال شدہ")}: {delivery.usedQuantity == null ? "—" : `${delivery.usedQuantity} ${delivery.unit}`} · {l("المرتجع المؤكد", "Confirmed return", "تصدیق شدہ واپسی")}: {delivery.returnedQuantity} {delivery.unit}</p>
-                          {delivery.usedQuantity == null && <p className="text-xs text-muted-foreground">{l("لم يُوزّع الاستخدام على هذا السند بعد؛ كمية الاستخدام الإجمالية موضحة أعلى البطاقة.", "Usage has not been allocated to this delivery yet; the total used quantity appears above.", "استعمال ابھی اس رسید پر تقسیم نہیں ہوا؛ مجموعی استعمال اوپر دکھایا گیا ہے۔")}</p>}
-                        </div>)}
-                        {!need.returnDeliveries?.length && <p className="text-muted-foreground">{l("لا تتوفر تفاصيل سندات الصرف لهذا المرتجع.", "No delivery details are available for this return.", "اس واپسی کے لیے اجرا کی رسیدوں کی تفصیل دستیاب نہیں۔")}</p>}
-                      </div>
-                    </details>}
-                  </div> : <ExecutionPanel
-                    assignmentId={ticket.assignmentId}
-                    warehouseNeedId={need.needId}
-                    warehouseTicket={ticket}
-                    actorId={user!.id}
-                    role={user!.role}
-                    language={language}
-                    mode="warehouse"
-                    warehouseSection={value}
-                    returnsOnly={returnsOnly}
-                    onChanged={() => {
-                      void requests.refetch();
-                      if (!returnsOnly) void legacy.refetch();
-                    }}
-                  />}
-                </div>
-                );
-              })}
+              {rows.slice(0, limit).map(row => renderNeed(row,value))}
               {rows.length > limit && (
                 <Button
                   variant="outline"

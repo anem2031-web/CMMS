@@ -35,6 +35,9 @@ export async function readOperationalQueue(db: any, actor: OperationalActor, inp
     WHERE item.orderId=o.id AND ${recipientId}=${input.recipientId})`);
   if (input.dateFrom) conditions.push(sql`o.createdAt>=${operationalDateBound(input.dateFrom)}`);
   if (input.dateTo) conditions.push(sql`o.createdAt<${operationalDateBound(input.dateTo, true)}`);
+  const [totals] = input.overview ? await rows(db, sql`SELECT SUM(o.status='pending') AS pending, SUM(o.status='approved') AS approved
+    ${joins} WHERE ${sql.join(conditions, sql` AND `)}`) : [];
+  if (input.status) conditions.push(sql`o.status=${input.status}`);
   const where = sql.join(conditions, sql` AND `);
   const [count] = await rows(db, sql`SELECT COUNT(*) AS total ${joins} WHERE ${where}`);
   const total = Number(count?.total || 0);
@@ -43,12 +46,12 @@ export async function readOperationalQueue(db: any, actor: OperationalActor, inp
   if (input.focusOrderId) {
     const [target] = await rows(db, sql`SELECT o.id ${joins} WHERE ${where} AND o.id=${input.focusOrderId}`);
     if (target) {
-      const [ahead] = await rows(db, sql`SELECT COUNT(*) AS total ${joins} WHERE ${where} AND o.id>${input.focusOrderId}`);
+      const [ahead] = await rows(db, sql`SELECT COUNT(*) AS total ${joins} WHERE ${where} AND o.id${input.oldest ? sql`<` : sql`>`}${input.focusOrderId}`);
       page = Math.floor(Number(ahead?.total || 0) / OPERATIONAL_QUEUE_PAGE_SIZE) + 1;
     }
   }
   const orders = await rows(db, sql`SELECT o.*,u.name AS creatorName,c.name AS collectorName,s.name AS siteName,x.name AS sectionName
-    ${joins} WHERE ${where} ORDER BY o.id DESC LIMIT ${OPERATIONAL_QUEUE_PAGE_SIZE} OFFSET ${(page - 1) * OPERATIONAL_QUEUE_PAGE_SIZE}`) as OperationalOrder[];
+    ${joins} WHERE ${where} ORDER BY o.id ${input.oldest ? sql`ASC` : sql`DESC`} LIMIT ${OPERATIONAL_QUEUE_PAGE_SIZE} OFFSET ${(page - 1) * OPERATIONAL_QUEUE_PAGE_SIZE}`) as OperationalOrder[];
   // Options come from the actor's entire readable queue, not just these twenty rows.
   const recipients = await rows(db, sql`SELECT DISTINCT ${recipientId} AS id,${recipientName} AS name
     FROM operational_issue_orders o LEFT JOIN users c ON c.id=o.collectorId ${recipientsJoin}
@@ -56,5 +59,5 @@ export async function readOperationalQueue(db: any, actor: OperationalActor, inp
   const unique = new Map<number, OperationalRecipient>();
   for (const recipient of recipients) if (!unique.has(Number(recipient.id)))
     unique.set(Number(recipient.id), { id: Number(recipient.id), name: recipient.name });
-  return { orders, total, page, recipients: Array.from(unique.values()) };
+  return { orders, total, page, ...(totals ? {overviewCounts:{pending:Number(totals.pending||0),approved:Number(totals.approved||0)}} : {}), recipients: Array.from(unique.values()) };
 }

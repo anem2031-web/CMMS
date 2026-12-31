@@ -37,7 +37,7 @@ export function createOperationalIssuesRouter(ports: OperationalPorts, enabled: 
       if (!enabled()) return { enabled: false, orders: [] };
       return input?.page !== undefined
         ? { enabled: true, ...await service.page(ctx.user, input) }
-        : { enabled: true, orders: await service.list(ctx.user, input?.search) };
+        : { enabled: true, orders: await service.list(ctx.user, input?.search, input?.overview && !input.search?.trim()) };
     }),
     detail: protectedProcedure.input(z.object({ id })).query(({ ctx, input }) => { read(ctx.user); available(); return service.detail(ctx.user, input.id); }),
     availability: protectedProcedure.input(z.object({ id })).query(({ ctx, input }) => { read(ctx.user); available(); return service.availability(ctx.user, input.id); }),

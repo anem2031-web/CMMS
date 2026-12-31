@@ -139,7 +139,7 @@ describe("purchase cycle warehouse tab visibility", () => {
     const t = { purchaseOrders: textProxy, workflow: { purchase: textProxy } };
     const exports: any = {};
     const code = ts.transpileModule(`export function nav(){return (${list!.getText(ast)});}`, { compilerOptions: { jsx: ts.JsxEmit.React, module: ts.ModuleKind.CommonJS } }).outputText;
-    vm.runInNewContext(code, { exports, React, t, isAdminOrOwner, isDelegate, isWarehouse, role, showDeliveryDocuments,
+    vm.runInNewContext(code, { exports, React, t, isSenior: false, canViewEntry:isWarehouse, isAdminOrOwner, isDelegate, isWarehouse, role, showDeliveryDocuments,
       pendingEstimate: [], pendingPurchase: [], pendingWarehouse: [], groupedByInvoiceNumber: {}, pendingDelivery: [], inventoryItems: [],
       TabsList: (p: any) => <div {...p} />, TabsTrigger: (p: any) => <button {...p} />, Badge: () => null,
       Clock: () => null, ShoppingCart: () => null, Package: () => null, Archive: () => null, Truck: () => null, FileText: () => null });

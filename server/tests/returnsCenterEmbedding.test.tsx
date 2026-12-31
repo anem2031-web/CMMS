@@ -61,7 +61,7 @@ vi.mock("../../client/src/lib/trpc", () => {
     purchaseOrders: { legacyTicketMaterials: query("legacyMaterials", () => []) },
     operationalIssues: {
       list: query("operationalList", () => ({ enabled: true, orders: fixture.orders })), detail: query("operationalDetail", () => fixture.detail),
-      availability: query("availability", () => ({ items: [] })), approve: mutation(), returnMaterial: mutation(input => { fixture.returnInput = input; }),
+      availability: query("availability", () => ({ items: [] })), approve: mutation(), cancel: mutation(), returnMaterial: mutation(input => { fixture.returnInput = input; }),
     },
     returnDocuments: { list: query("documents", () => fixture.docs), incrementPrint: mutation(input => { fixture.increments.push(input); }) },
   } };

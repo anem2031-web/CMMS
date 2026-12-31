@@ -1,3 +1,4 @@
+import type { Center } from "./warehouseOverview";
 import { useState } from "react";
 import { Loader2, PackageCheck, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -7,12 +8,15 @@ import { useTranslation } from "@/contexts/LanguageContext";
 import { trpc } from "@/lib/trpc";
 import { PscmReadyIssueCard } from "./PscmReadyIssueCard";
 
-export default function PscmWarehouseQueue({ search, readOnly }: { search: string; readOnly: boolean }) {
+export default function PscmWarehouseQueue({ search, readOnly, center }: { center?: Center; search: string; readOnly: boolean }) {
   const { t, language } = useTranslation();
   const labels = t.workflow.pmv2;
   const utils = trpc.useUtils();
-  // The parent keys this queue by search term so cursors never cross searches.
-  const [cursors, setCursors] = useState<number[]>([]);
+  // Keep the shared search input mounted when a new search starts.
+  const [paging, setPaging] = useState<{search:string;cursors:number[]}>({search,cursors:[]});
+  const cursors=paging.search===search?paging.cursors:[];
+  if(paging.search!==search)setPaging({search,cursors:[]});
+  const setCursors=(next:number[]|((current:number[])=>number[]))=>setPaging({search,cursors:typeof next==="function"?next(cursors):next});
   const ready = trpc.pscmFulfillment.ready.useQuery(
     { after: cursors.at(-1), ...(search.trim() ? { search: search.trim() } : {}) },
     { refetchOnWindowFocus: false },
@@ -33,6 +37,20 @@ export default function PscmWarehouseQueue({ search, readOnly }: { search: strin
   const pageLabel = language === "ar" ? "في هذه الصفحة" : language === "ur" ? "اس صفحے پر" : "on this page";
   const empty = language === "ar" ? "لا توجد نتائج مطابقة للبحث." : language === "ur" ? "تلاش سے کوئی نتیجہ نہیں ملا۔" : "No matching results.";
 
+  const pager = paged && <div className="flex justify-end gap-2">
+        <Button variant="outline" size="sm" disabled={!cursors.length || ready.isFetching}
+          onClick={() => setCursors(current => current.slice(0, -1))}>{t.common.previous}</Button>
+        <Button variant="outline" size="sm" disabled={next == null || ready.isFetching}
+          onClick={() => { if (next != null) setCursors(current => [...current, next]); }}>{t.common.next}</Button>
+      </div>;
+  if(center)return center.present({source:"pscm",loading:ready.isLoading,fetching:ready.isFetching,failed:!!ready.error||(!readOnly&&!!recipients.error),
+    refresh:()=>{void ready.refetch();if(!readOnly&&items.length)void recipients.refetch()},limited:paged,pagination:pager,
+    lines:items.map(item=>({
+      source:"pscm",key:"ps-"+item.purchaseOrderItemId,group:"ps-"+(item.requisitionNumber||item.purchaseOrderItemId),
+      ref:item.requisitionNumber||item.purchaseOrderNumber,name:item.itemName,title:item.purchaseOrderNumber,
+      site:item.projectName,department:item.taskName,status:"ready",
+      panel:()=> <PscmReadyIssueCard expanded key={item.purchaseOrderItemId} item={item} recipients={recipients.data??[]} readOnly={readOnly} onIssued={onIssued}/>
+    }))});
   return (
     <section className="space-y-3" aria-label={labels.pscmReadyTitle}>
       <div className="flex flex-wrap items-center gap-3 border-b pb-3">
@@ -58,12 +76,7 @@ export default function PscmWarehouseQueue({ search, readOnly }: { search: strin
           {items.map(item => <PscmReadyIssueCard key={item.purchaseOrderItemId}
             item={item} recipients={recipients.data ?? []} readOnly={readOnly} onIssued={onIssued} />)}
         </>}
-      {paged && <div className="flex justify-end gap-2">
-        <Button variant="outline" size="sm" disabled={!cursors.length || ready.isFetching}
-          onClick={() => setCursors(current => current.slice(0, -1))}>{t.common.previous}</Button>
-        <Button variant="outline" size="sm" disabled={next == null || ready.isFetching}
-          onClick={() => { if (next != null) setCursors(current => [...current, next]); }}>{t.common.next}</Button>
-      </div>}
+      {pager}
     </section>
   );
 }

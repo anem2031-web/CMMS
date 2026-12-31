@@ -78,7 +78,7 @@ describe("material request metadata reads", () => {
       INSERT INTO ticket_team_assignments VALUES(1,1),(2,1);
       INSERT INTO ticket_team_material_needs VALUES(10,1,1,NULL,'A','A','piece',2,NULL,1,5,'2026-11-05 09:15:00'),(11,2,1,NULL,'B','B','piece',1,NULL,2,5,'2026-11-05 11:40:00');
     `);
-    const result = await readExpression("server/routers/maintenance-teams/assignment.repository.ts", "queue", "needs", { db: f.db, tickets: [{ assignmentId: 1 }] });
+    const result = await readExpression("server/routers/maintenance-teams/assignment.repository.ts", "queue", "needs", { db: f.db, tickets: [{ assignmentId: 1 }], overviewColumns:sql``, specificationAvailableSql:(await import("../services/purchase-specification-guards")).specificationAvailableSql });
     expect(result).toHaveLength(1); expect(result[0]).toMatchObject({ id: 10, requestCreatorName: "Original inactive creator", requestCreatedAt: "2026-11-05 09:15:00" });
     expect(f.queries).toHaveLength(1); expect(f.queries.every(q => /^\s*SELECT/.test(q.sql))).toBe(true);
   });
