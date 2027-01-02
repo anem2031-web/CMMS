@@ -78,7 +78,9 @@ export async function issuance(t) {
     CREATE TABLE custody_delegate_sequences(delegateId INTEGER PRIMARY KEY,delegateCode INTEGER UNIQUE,lastNumber INTEGER,createdAt,updatedAt);
     CREATE TABLE custody_statements(id INTEGER PRIMARY KEY,statementNumber,statementCode TEXT UNIQUE,requestHash,statementDate,delegateId,
       delegateName,preparedById,preparedByName,invoiceCount,returnCount,subtotal,taxAmount,grandTotal,returnsTotal,netTotal,notes,
-      idempotencyKey TEXT UNIQUE,createdAt,issuedAt,UNIQUE(delegateId,statementNumber));
+      idempotencyKey TEXT UNIQUE,createdAt,issuedAt,
+      statementYear INTEGER GENERATED ALWAYS AS (CAST(substr(statementDate,1,4) AS INTEGER)) VIRTUAL,
+      UNIQUE(delegateId,statementYear,statementNumber));
     CREATE TABLE custody_statement_invoices(id INTEGER PRIMARY KEY,statementId REFERENCES custody_statements(id),
       sequenceNumber,receiptId UNIQUE,receiptNumber,invoiceNumber,invoiceDate,vendorName,vendorTaxNumber,description,itemCount,
       subtotal,taxAmount,grandTotal,createdAt,unregisteredSupplierId,UNIQUE(unregisteredSupplierId,invoiceNumber),UNIQUE(vendorTaxNumber,invoiceNumber),UNIQUE(statementId,sequenceNumber));

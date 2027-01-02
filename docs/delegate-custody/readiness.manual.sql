@@ -10,13 +10,13 @@ SELECT
       AND COLUMN_NAME IN ('statementCode','requestHash') AND IS_NULLABLE='NO') AS numbering_fields,
   (SELECT COUNT(*) FROM information_schema.STATISTICS
     WHERE TABLE_SCHEMA='cmms' AND TABLE_NAME='custody_statements'
-      AND INDEX_NAME='uq_custody_statement_number') AS old_index_columns,
+      AND INDEX_NAME IN ('uq_custody_statement_number','uq_custody_delegate_statement')) AS old_index_columns,
   (SELECT COUNT(*) FROM (
     SELECT INDEX_NAME FROM information_schema.STATISTICS
     WHERE TABLE_SCHEMA='cmms' AND TABLE_NAME='custody_statements' AND NON_UNIQUE=0
     GROUP BY INDEX_NAME
     HAVING (INDEX_NAME='uq_custody_statement_code' AND GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX)='statementCode')
-        OR (INDEX_NAME='uq_custody_delegate_statement' AND GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX)='delegateId,statementNumber')
+        OR (INDEX_NAME='uq_custody_delegate_year_number' AND GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX)='delegateId,statementYear,statementNumber')
         OR (INDEX_NAME='uq_custody_idempotency' AND GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX)='idempotencyKey')
   ) AS verified_indexes) AS statement_unique_keys,
   (SELECT COUNT(*) FROM cmms.warehouse_receipts

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql, type SQL } from "drizzle-orm";
 import { normalizeSupplierVat } from "../../../shared/purchase-receipt-totals.ts";
-import { utcTime, riyadhTime } from "../timestamp-audit/clock.ts";
+import { utcTime } from "../timestamp-audit/clock.ts";
 import { allocateNumber, rows, writeOne, type CustodyTx } from "./numbering.ts";
 import { loadForIssue, type Invoice } from "./history.ts";
 import { custodyInput, verifyPhotos, type CustodyInput, type ReadUpload } from "./photos.ts";
@@ -141,8 +141,7 @@ export async function issueCustodyStatement(port: CustodyIssuePort, actor: Actor
           throw new Error("أرفق صورة لكل إشعار مرتجع مطابق ثم أعد المحاولة.");
         const values = totals(data);
         const now = utcTime(port.now?.() ?? Date.now());
-        const date = riyadhTime(now).slice(0, 10);
-        const { code, number } = await allocateNumber(tx, delegate.id, now);
+        const { code, number, date } = await allocateNumber(tx, delegate.id, now);
         const id = await insert(tx, sql`INSERT INTO custody_statements
           (statementNumber,statementCode,requestHash,statementDate,delegateId,delegateName,preparedById,preparedByName,
            invoiceCount,returnCount,subtotal,taxAmount,grandTotal,returnsTotal,netTotal,notes,idempotencyKey,createdAt,issuedAt)

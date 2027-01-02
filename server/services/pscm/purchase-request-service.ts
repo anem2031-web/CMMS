@@ -337,7 +337,7 @@ export async function importApprovedPscmPurchase(
       );
       await validateReferences(tx, items);
       const photos = await validateCatalogAndLoadPhotos(tx, items);
-      const purchaseRequestNumber = await getNextPONumber(tx);
+      const purchaseRequestNumber = await getNextPONumber(tx, submittedAt);
       const { siteId, sectionId, assetId, categoryId } = purchaseItems[0];
       const purchaseRequestId = await createPurchaseOrder(
         {

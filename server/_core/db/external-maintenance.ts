@@ -388,7 +388,8 @@ export async function approveExternalMaintenanceGateExit(input: {
 
     // Do not reserve a PR number for an unaccepted/stale preparation. The job
     // and parent locks make a concurrent/repeated gate approval a single PO.
-    const poNumber = await getNextPONumber();
+    const submittedAt = new Date();
+    const poNumber = await getNextPONumber(tx, submittedAt);
     // Use the locked ticket's location for both new records. Keep missing legacy values unset.
     const ticketLocation = { siteId: ticket.siteId ?? null, sectionId: ticket.sectionId ?? null };
 
@@ -400,7 +401,7 @@ export async function approveExternalMaintenanceGateExit(input: {
       requestedById: job.warehousePreparedById || input.gateUserId,
       status: "pending_estimate",
       notes: `صيانة خارجية للأصل: ${job.assetName || ticket.title}`,
-      submittedAt: new Date(),
+      submittedAt,
     } as any);
     const purchaseOrderId = Number(poResult[0].insertId);
 

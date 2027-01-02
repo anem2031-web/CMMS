@@ -1726,7 +1726,7 @@ export const purchaseOrdersRouter = router({
         try { return { ...item, ...itemContexts[index], ...resolvePurchaseItemNeedTiming(item, submittedAt) }; }
         catch (error) { throw new TRPCError({ code: "BAD_REQUEST", message: `${error instanceof Error ? error.message : "تاريخ الاحتياج غير صالح"}: ${item.itemName || item.id}` }); }
       });
-      const officialPoNumber = await db.getNextPONumber();
+      const officialPoNumber = await db.getNextPONumber(tx, submittedAt);
       for (const item of datedItems) {
         await db.updatePOItem(item.id, { siteId: item.siteId, sectionId: item.sectionId, assetId: item.assetId, categoryId: item.categoryId, requiredDate: item.requiredDate, deliveryLeadDays: item.deliveryLeadDays, ...(isRoutedPurchaseItem(item) && !["cancelled", "rejected"].includes(item.status) ? { status: "pending_review", delegateId: null } : {}) }, tx, {
           actorUserId: ctx.user.id, actorName: ctx.user.name, eventType: "item_updated",
@@ -1920,15 +1920,13 @@ export const purchaseOrdersRouter = router({
       throw new TRPCError({ code: "BAD_REQUEST", message: "يجب اختيار التصنيف قبل إرسال طلب الشراء للمراجعة" });
     }
     const itemContexts = await resolveAndValidatePurchaseOrderItemContexts(input.items, purchaseContext, { requireCategory: true });
-    let poNumber = await db.getNextPONumber();
     // ✅ إصلاح حرج #5: إنشاء رأس الطلب وبنوده معاً ضمن معاملة ذرية واحدة —
     // إما ينجحان كلاهما أو يُلغى كل شيء تلقائياً (rollback) عند أي فشل جزئي.
     // سابقاً كانا استدعاءين منفصلين تحت autocommit، فكان يمكن أن ينجح إنشاء
     // الرأس ويفشل إدراج البنود، تاركاً طلباً "رأساً بلا أصناف" للأبد.
-    let poId: number | null = null;
-    let ticketTeamCreated = true;
+    let result: { id: number; poNumber: string; created: boolean };
     try {
-      poId = await db.withTransaction(async (tx: any) => {
+      result = await db.withTransaction(async (tx: any) => {
         if (!input.pmv2RequestItemId && !input.ticketTeam) await assertPurchaseCatalogBaseUnits(tx, input.items);
         const replacement = input.supplierReturnPlanId
           ? await (await import("../../supplier-return-followup/purchase-bridge")).prepareReplacementPurchase(tx, ctx.user, input.supplierReturnPlanId, {
@@ -1936,19 +1934,17 @@ export const purchaseOrdersRouter = router({
             })
           : null;
         if (input.ticketTeam) {
-          const linked = await createTicketMaterialPurchase(tx, { id: ctx.user.id, role: ctx.user.role, active: ctx.user.isActive === 1 }, input, async handoff => {
+          return createTicketMaterialPurchase(tx, { id: ctx.user.id, role: ctx.user.role, active: ctx.user.isActive === 1 }, input, async handoff => {
             if (!handoff.approvedStockUnit) await assertPurchaseCatalogBaseUnits(tx, input.items);
             const breakdown = ticketPurchaseBreakdown(handoff, handoff.unit);
             const submittedAt = new Date();
+            const poNumber = await db.getNextPONumber(tx, submittedAt);
             const id = Number(await db.createPurchaseOrder({ poNumber, ticketId: input.ticketId, ticketItemId: input.ticketItemId, requestedById: ctx.user.id, status: "pending_review", submittedAt, notes: [input.notes?.trim(), breakdown].filter(Boolean).join("\n"), ...purchaseContext }, tx));
             await db.createPOItems(input.items.map((item, index) => ({ ...item, ...itemContexts[index], ...resolvePurchaseItemNeedTiming(item, submittedAt), quantity: handoff.purchaseTotalQuantity, notes: [item.notes?.trim(), breakdown].filter(Boolean).join("\n"), purchaseOrderId: id, delegateId: null, status: "pending_review" })), tx);
             const items = await db.getPOItems(id, tx);
             if (items.length !== 1 || !items[0]?.id) throw new TeamTicketError("CONFLICT", "تعذر إنشاء بند شراء الفريق");
             return { id, poNumber, source: { sourceId: Number(items[0].id), sourceNumber: poNumber, quantity: Number(items[0].quantity), status: "pending" as const } };
           });
-          poNumber = linked.poNumber;
-          ticketTeamCreated = linked.created;
-          return linked.id;
         }
         const idea = input.fromIdeaId ? await prepareIdeaExecution(tx, input.fromIdeaId, ctx.user, purchaseContext) : null;
         // Serialize IT orders on the execution ticket, including direct manager orders.
@@ -1977,6 +1973,7 @@ export const purchaseOrdersRouter = router({
         if (pmv2Atomic && !approvedPmv2StockUnit) await assertPurchaseCatalogBaseUnits(tx, input.items);
 
         const submittedAt = new Date();
+        const poNumber = await db.getNextPONumber(tx, submittedAt);
         const newPoId = await db.createPurchaseOrder({
           poNumber,
           ticketId: input.ticketId,
@@ -2020,7 +2017,7 @@ export const purchaseOrdersRouter = router({
         }
 
         if (idea) await linkCreatedExecution(tx, idea, "purchase", Number(newPoId), ctx.user.id);
-        return Number(newPoId);
+        return { id: Number(newPoId), poNumber, created: true };
       });
     } catch (error) {
       if (input.supplierReturnPlanId) {
@@ -2033,7 +2030,8 @@ export const purchaseOrdersRouter = router({
     }
 
     // ترجمة حقول الطلب والأصناف في الخلفية
-    if (input.ticketTeam && !ticketTeamCreated) return { id: poId, poNumber, pmv2Linked: false };
+    const { id: poId, poNumber } = result;
+    if (input.ticketTeam && !result.created) return { id: poId, poNumber, pmv2Linked: false };
     const poItemsCreated = await db.getPOItems(poId!);
     queuePOItemsTranslation(poItemsCreated, ctx.user.id);
     if (input.notes) queuePONotesTranslation(poId!, input.notes, ctx.user.id);

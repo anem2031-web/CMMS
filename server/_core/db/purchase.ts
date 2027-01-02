@@ -372,32 +372,12 @@ const {
   ...purchaseOrderReadColumns
 } = getTableColumns(purchaseOrders);
 
-export async function getNextPONumber(tx?: any) {
-  const db = tx || await getDb();
-  if (!db) return "PR-2026-0001";
-  const year = new Date().getFullYear();
-  const prefix = `PR-${year}-`;
-
-  // PR number reservation is DB-backed and atomic.
-  // The counter table is intentionally independent from purchase_orders so concurrent
-  // requests cannot read the same "last" PR number and generate a duplicate.
-  const [result] = await (db as any).execute(sql`
-    INSERT INTO purchase_order_number_counter (year)
-    VALUES (${year})
-  `);
-  const seq = Number((result as any)?.insertId ?? 0);
-  if (!seq) throw new Error("Failed to reserve purchase request number");
-
-  return `${prefix}${String(seq).padStart(4, "0")}`;
-}
+export { getNextPONumber } from "../../services/purchase-order-number";
 
 /**
  * رقم المسودة (2026-08-13) — تسلسل مستقل تمامًا عن getNextPONumber أعلاه، بادئة
  * مختلفة (DFT- بدل PR-) قصدًا: حفظ مسودة يجب ألا يستهلك أو يحجز رقمًا من تسلسل
- * طلبات الشراء الرسمية. بما أن getNextPONumber يفلتر بـ`LIKE 'PR-{year}-%'`،
- * فصفوف المسودات بادئتها DFT- لا تُحسَب ضمنه أصلًا بلا أي تعديل على تلك الدالة —
- * التمييز يقع بالكامل على البادئة، لا بحقل status، فلا خطر من عدّ مسودة سهوًا
- * ضمن تسلسل الأرقام الرسمية حتى لو تغيّرت حالتها لاحقًا لأي سبب.
+ * طلبات الشراء الرسمية التي لها عدّاد مستقل لكل سنة.
  * يُستبدَل هذا الرقم برقم رسمي حقيقي عبر getNextPONumber عند submitDraft فقط —
  * راجع purchase-orders.router.ts::submitDraft.
  */

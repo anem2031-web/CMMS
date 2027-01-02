@@ -14,10 +14,14 @@ const state = vi.hoisted(() => ({
   failCreate: false, failItemId: 0, lockStatus: "", lastDelegate: 0,
 }));
 const store = vi.hoisted(() => ({ tx: {} as any }));
+vi.mock("../_core/env", () => ({ ENV: {} }));
+vi.mock("../_core/db/client", () => ({}));
 vi.mock("../_core/db", () => ({
+  getDb: vi.fn(async () => { throw Error("Unexpected database access"); }),
   withTransaction: vi.fn(async (work: (tx: any) => Promise<any>) => {
     const snapshot = structuredClone({ orders: state.orders, items: state.items, writes: state.writes });
     store.tx = {
+      execute: async () => [[{ id: 5, unit: "حبة", nameAr: "حبة", unitActive: 1 }]],
       select: () => ({ from: () => ({ where: () => ({ for: async () => [{ status: state.lockStatus || state.orders[0]?.status }] }) }) }),
       delete: () => ({ where: async () => undefined }),
     };
@@ -48,7 +52,12 @@ vi.mock("../_core/db", () => ({
   }),
   getPOItems: vi.fn(async (id: number) => state.items.filter(item => item.purchaseOrderId === id).map(item => ({ ...item }))),
   getNextDraftNumber: vi.fn(async () => "DFT-TEST"),
-  getNextPONumber: vi.fn(async () => "PR-TEST"),
+  getNextPONumber: vi.fn(async (tx: any, submittedAt: Date) => {
+    expect(tx).toBe(store.tx);
+    expect(submittedAt).toEqual(new Date());
+    return "PR-TEST";
+  }),
+  getAllUsers: vi.fn(async () => []),
   getExistingCatalogItemIds: vi.fn(async (ids: number[]) => ids),
   getActiveCatalogItemIds: vi.fn(async (ids: number[]) => ids),
   getSiteById: vi.fn(async () => ({ id: 1 })),
@@ -97,13 +106,16 @@ vi.mock("../_core/inventory-lots", () => ({ resolveInventoryLotForIssue: vi.fn()
 vi.mock("../routers/purchase/translation-queue", () => ({ createTranslatedProcurementComment: vi.fn(), queuePurchaseTranslation: vi.fn() }));
 
 import { purchaseOrdersRouter } from "../routers/purchase/purchase-orders.router";
+import { getNextPONumber } from "../_core/db";
+import { createTicketMaterialPurchase } from "../routers/maintenance-teams/purchase-form";
 function caller(role = "purchase_requester", id = 10) {
   return purchaseOrdersRouter.createCaller({
     user: { id, role, name: "Test creator", isActive: 1, preferredLanguage: "ar" }, req: { headers: {} }, res: {},
   } as TrpcContext);
 }
-const item = (deliveryLeadDays = 3) => ({ itemName: "Test material", catalogItemId: 5, quantity: 4, unit: "حبة", deliveryLeadDays });
-const body = (items = [item()]) => ({ siteId: 1, sectionId: 2, categoryId: 3, items });
+const item = (deliveryLeadDays = 3) => ({ itemName: "Test material", catalogItemId: 5, quantity: 4, unit: "حبة", reviewRole: "general_maintenance_manager" as const, deliveryLeadDays });
+type TestItem = ReturnType<typeof item> & { siteId?: number; sectionId?: number; categoryId?: number; assetId?: number | null };
+const body = (items: TestItem[] = [item()]) => ({ siteId: 1, sectionId: 2, categoryId: 3, items });
 beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(state, { orders: [], items: [], writes: [], nextId: 1, failCreate: false, failItemId: 0, lockStatus: "", lastDelegate: 0 });
@@ -113,6 +125,36 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("Actual purchase create/draft/update/submit routes", () => {
+  it("reserves an official PR only on submission, using that transaction and submission instant", async () => {
+    const saved = await caller().saveDraft(body());
+    expect(getNextPONumber).not.toHaveBeenCalled();
+    await caller().submitDraft({ id: saved.id! });
+    expect(getNextPONumber).toHaveBeenCalledTimes(1);
+    expect(getNextPONumber).toHaveBeenCalledWith(store.tx, state.orders[0].submittedAt);
+    expect(state.orders[0].poNumber).toBe("PR-TEST");
+  });
+  it("reserves a direct PR with the same transaction and time as its header", async () => {
+    const created = await caller().create(body());
+    expect(getNextPONumber).toHaveBeenCalledTimes(1);
+    expect(getNextPONumber).toHaveBeenCalledWith(store.tx, state.orders[0].submittedAt);
+    expect(created.poNumber).toBe("PR-TEST");
+  });
+  it("reserves an official PR for the scheduled maintenance handoff only once", async () => {
+    const created = await caller("admin").create({ ...body(), pmv2RequestItemId: 70 });
+    expect(created).toMatchObject({ poNumber: "PR-TEST", pmv2Linked: true });
+    expect(getNextPONumber).toHaveBeenCalledTimes(1);
+    expect(getNextPONumber).toHaveBeenCalledWith(store.tx, state.orders[0].submittedAt);
+  });
+  it("uses one PR for a team purchase and reuses its number on workflow replay", async () => {
+    const input = { ...body(), ticketTeam: { assignmentId: 20, needId: 21, expectedRevision: 1, operationKey: "test-1" } };
+    const first = await caller("admin").create(input);
+    expect(first.poNumber).toBe("PR-TEST");
+    expect(getNextPONumber).toHaveBeenCalledWith(store.tx, state.orders[0].submittedAt);
+    vi.mocked(createTicketMaterialPurchase).mockResolvedValueOnce({ id: first.id, poNumber: first.poNumber, created: false });
+    expect(await caller("admin").create(input)).toEqual(first);
+    expect(getNextPONumber).toHaveBeenCalledTimes(1);
+    expect(state.orders).toHaveLength(1);
+  });
   it("allows an uncategorized draft but blocks submission until category is selected", async () => {
     const saved = await caller().saveDraft({ siteId: 1, sectionId: 2, items: [item()] });
     expect(state.orders[0]).toMatchObject({ status: "draft", categoryId: null });

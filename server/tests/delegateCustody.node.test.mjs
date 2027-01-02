@@ -114,7 +114,7 @@ test("three modes, no supplier on summary, protected Arabic fields, both kinds o
   assert.ok(summary.includes("الرئيس التنفيذي"));
   for(const html of [summary,annex,reportHtml(data,"both",now)]){
     assert.match(html,/&lt;علامة&gt;&amp;/);
-    assert.ok(html.includes("-115.00")&&html.includes("-35.75")&&html.includes("D01-001"));
+    assert.ok(html.includes("-115.00")&&html.includes("-35.75")&&html.includes("D01-27-001"));
     assert.ok(html.includes("7,209.25"));
   }
   data.statement.netTotal="7209.26";
@@ -141,7 +141,7 @@ test("a valid replacement with different invoice details requires a new preview"
   await assert.rejects(issue(req),/تغيّرت/);
   assert.equal(one("SELECT COUNT(*) AS n FROM custody_statements").n,0);
   await preview();
-  assert.equal((await issue(req)).statementCode,"D01-001");
+  assert.equal((await issue(req)).statementCode,"D01-27-001");
 });
 
 test("inclusive supplier date cutoff also applies to direct requests, uploads and writes",async t=>{
@@ -158,7 +158,7 @@ test("inclusive supplier date cutoff also applies to direct requests, uploads an
   port.canIssue=issueScope;
   await assert.rejects(issue(input()),/غير مصرح/);
   await read((tx,a)=>checkTarget(tx,a,{delegateId:5,kind:"invoice",receiptId:2,sourceId:2}));
-  assert.equal((await issue(input([2]))).statementCode,"D01-001");
+  assert.equal((await issue(input([2]))).statementCode,"D01-27-001");
 });
 test("bounded parent windows and billing guard incl repeated, foreign and missing parents",async t=>{
   const {actor,port,addReceipt,exec}=await issuance(t);
@@ -218,7 +218,7 @@ test("previous refund appears in the next snapshot and cannot be uploaded agains
   await issue(input());refund();addReceipt(2);
   const read=f=>port.transaction(tx=>f(tx,actor));
   const data=await read((tx,u)=>late(tx,u,5));
-  assert.equal(data[0].credits[0].previousStatement,"D01-001");
+  assert.equal(data[0].credits[0].previousStatement,"D01-27-001");
   assert.equal((await read((tx,u)=>candidates(tx,u,{mode:"returns"}))).invoices[0].credits[0].amountHalalas,-1150);
   const target={kind:"return_notice",receiptId:1,sourceId:61,delegateId:5};
   await read((tx,u)=>checkTarget(tx,u,target));
@@ -461,7 +461,7 @@ test("distinct codes, stable identities across renaming and role changes, and no
   const {input,issue,one,addReceipt,exec,port} = await issuance(t);
   const request = input();
   const first = await issue(request);
-  assert.equal(first.statementCode,"D01-001");
+  assert.equal(first.statementCode,"D01-27-001");
   const h = one("SELECT * FROM custody_statements");
   assert.equal(h.statementDate,"2027-01-27");
   assert.equal(h.preparedByName,"أمين المستودع");
@@ -476,15 +476,68 @@ test("distinct codes, stable identities across renaming and role changes, and no
   await assert.rejects(issue(input()),/سبق تصفية/);
   exec("UPDATE users SET role='accountant' WHERE id=5");
   addReceipt(2,6);
-  assert.equal((await issue(input([2],6))).statementCode,"D02-001");
+  assert.equal((await issue(input([2],6))).statementCode,"D02-27-001");
   addReceipt(3);
   await assert.rejects(issue(input([3])),/إثبات/);
   exec("UPDATE users SET role='delegate_manager',name='اسم جديد' WHERE id=5");
-  assert.equal((await issue(input([3]))).statementCode,"D01-002");
+  assert.equal((await issue(input([3]))).statementCode,"D01-27-002");
   assert.equal(one("SELECT delegateName FROM custody_statements WHERE id=1").delegateName,"مندوب أ");
   port.canIssue = async () => false;
   await assert.rejects(issue(request),/مصرح/);
-  assert.equal(statementCode(101,1000),"D101-1000");
+  assert.equal(statementCode(101,2027,1000),"D101-27-1000");
+});
+
+test("Riyadh midnight resets each delegate independently, including a skipped year and a replay",async t=>{
+  const {input,issue,one,addReceipt,port,actor,exec}=await issuance(t);
+  const midnight=Date.parse("2027-12-31T21:00:00.000Z");
+  port.now=()=>midnight-1;
+  const old=input();
+  const first=await issue(old);
+  assert.equal(first.statementCode,"D01-27-001");
+  assert.equal(one("SELECT statementDate FROM custody_statements").statementDate,"2027-12-31");
+  addReceipt(2);
+  assert.equal((await issue(input([2]))).statementCode,"D01-27-002");
+  addReceipt(3,6);
+  assert.equal((await issue(input([3],6))).statementCode,"D02-27-001");
+  port.now=()=>midnight;
+  assert.deepEqual(await issue(old),first);
+  addReceipt(4);
+  assert.equal((await issue(input([4]))).statementCode,"D01-28-001");
+  assert.equal(one("SELECT statementDate FROM custody_statements WHERE statementYear=2028").statementDate,"2028-01-01");
+  addReceipt(5);
+  assert.equal((await issue(input([5]))).statementCode,"D01-28-002");
+  assert.throws(()=>exec("UPDATE custody_statements SET statementNumber=1 WHERE statementCode='D01-28-002'"),/UNIQUE/);
+  port.now=()=>Date.parse("2029-06-01T12:00:00Z");
+  addReceipt(6,6);
+  assert.equal((await issue(input([6],6))).statementCode,"D02-29-001");
+  const result=await port.transaction(tx=>archive(tx,actor,{search:"D01-28-001"}));
+  assert.deepEqual(result.statements.map(s=>s.statementCode),["D01-28-001"]);
+});
+
+test("legacy codes are preserved, including retries and late refunds, and occupy their original sequence",async t=>{
+  const {input,issue,exec,addReceipt,port,actor,refund}=await issuance(t);
+  const old=input();
+  await issue(old);
+  exec("UPDATE custody_statements SET statementCode='D01-001'");
+  assert.equal((await issue(old)).statementCode,"D01-001");
+  addReceipt(2);
+  assert.equal((await issue(input([2]))).statementCode,"D01-27-002");
+  refund();
+  const [invoice]=await port.transaction(tx=>late(tx,actor,5));
+  assert.equal(invoice.credits[0].previousStatement,"D01-001");
+});
+
+test("a clock rollback or a code with a mismatched year cannot reset a counter",async t=>{
+  const {input,issue,exec,port,addReceipt,one}=await issuance(t);
+  port.now=()=>Date.parse("2028-01-01T00:00:00Z");
+  await issue(input());
+  addReceipt(2);
+  port.now=()=>Date.parse("2027-12-31T20:59:59Z");
+  await assert.rejects(issue(input([2])),/سنة الإصدار/);
+  port.now=()=>Date.parse("2029-01-01T00:00:00Z");
+  exec("UPDATE custody_statements SET statementCode='D01-27-001'");
+  await assert.rejects(issue(input([2])),/تسلسل المندوب/);
+  assert.equal(one("SELECT lastNumber FROM custody_delegate_sequences").lastNumber,1);
 });
 
 test("an inactive owner is flagged before upload and reconsidered on the next request",async t=>{
@@ -544,24 +597,32 @@ test("only contemporaneous successful delegate purchase evidence clears former-r
   exec("UPDATE timestamp_audit_events SET completedAt=1750000000,roleSnapshot='admin'");
   await assert.rejects(issue(input()),/إثبات/);
   exec("UPDATE timestamp_audit_events SET roleSnapshot='delegate'");
-  assert.equal((await issue(input())).statementCode,"D01-001");
+  assert.equal((await issue(input())).statementCode,"D01-27-001");
 });
 
 test("a failed final attachment rolls back all six tables and both new and existing counters", async t => {
-  const {input,issue,one,exec,addReceipt} = await issuance(t);
+  const {input,issue,one,exec,addReceipt,port} = await issuance(t);
   const fail = () => exec("CREATE TRIGGER bad BEFORE INSERT ON custody_statement_attachments BEGIN SELECT RAISE(ABORT,'attachment failure'); END");
   fail();
   await assert.rejects(issue(input()),/attachment failure/);
   for (const table of ["delegate_sequences","statements","statement_items","statement_invoices","statement_returns","statement_attachments"])
     assert.equal(one("SELECT COUNT(*) AS n FROM custody_"+table).n,0);
   exec("DROP TRIGGER bad");
-  assert.equal((await issue(input())).statementCode,"D01-001");
+  assert.equal((await issue(input())).statementCode,"D01-27-001");
   addReceipt(2);
   fail();
   await assert.rejects(issue(input([2])),/attachment failure/);
   assert.equal(one("SELECT lastNumber FROM custody_delegate_sequences").lastNumber,1);
   exec("DROP TRIGGER bad");
-  assert.equal((await issue(input([2]))).statementCode,"D01-002");
+  assert.equal((await issue(input([2]))).statementCode,"D01-27-002");
+  addReceipt(3);
+  port.now=()=>Date.parse("2027-12-31T21:00:00Z");
+  const nextYear=input([3]);
+  fail();
+  await assert.rejects(issue(nextYear),/attachment failure/);
+  assert.equal(one("SELECT lastNumber FROM custody_delegate_sequences").lastNumber,2);
+  exec("DROP TRIGGER bad");
+  assert.equal((await issue(nextYear)).statementCode,"D01-28-001");
 });
 
 test("mandatory evidence for a refund and a negative entry under the original invoice", async t => {
@@ -586,12 +647,12 @@ test("late refund is mandatory exactly once and links to the earlier frozen item
   await assert.rejects(issue(req),/كشف سابق/);
   req.lateReceiptIds=[1];
   req.photos.push(photo(61,"return_notice"));
-  assert.equal((await issue(req)).statementCode,"D01-002");
+  assert.equal((await issue(req)).statementCode,"D01-27-002");
   assert.equal(one("SELECT netTotal FROM custody_statements WHERE id=1").netTotal,"46.00");
   assert.equal(one("SELECT netTotal FROM custody_statements WHERE id=2").netTotal,"0.00");
   assert.equal(one("SELECT originalStatementItemId FROM custody_statement_returns").originalStatementItemId,2);
   await assert.rejects(issue({...input([3]),lateReceiptIds:[1]}),/مرتجع جديد/);
-  assert.equal((await issue(input([3]))).statementCode,"D01-003");
+  assert.equal((await issue(input([3]))).statementCode,"D01-27-003");
 });
 
 test("rejects invalid input, duplicate evidence, missing receipts and mixed ownership; accepts 18 invoices", async t => {
@@ -675,7 +736,7 @@ test("a retry after contention gets a fresh transaction and does not consume the
       return result;
     },
   }));
-  assert.equal((await issue(input())).statementCode,"D01-001");
+  assert.equal((await issue(input())).statementCode,"D01-27-001");
   assert.equal(one("SELECT COUNT(*) AS n FROM custody_statements").n,1);
 });
 

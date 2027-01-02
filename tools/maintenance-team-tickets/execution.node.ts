@@ -802,6 +802,8 @@ function stockGateway(
             ],
             [],
           ];
+        if (q.sql.includes("FROM inventory_lots WHERE id IN"))
+          return [[80, 81].map(id => ({ id, specificationStatus: "approved", purchaseOrderItemId: null })), []];
         if (q.sql.includes("FROM delivery_documents"))
           return [[{ id: 77, lotId: 80, deliveredToId: 3 }], []];
         throw new Error(`Unexpected SQL: ${q.sql}`);
@@ -968,8 +970,13 @@ test("purchase creates header and one linked item through existing writers in th
   const tx = {
     async execute(query: any): Promise<any> {
       const q = dialect.sqlToQuery(query);
-      if (q.sql.startsWith("INSERT INTO purchase_order_number_counter"))
-        return [{ insertId: 55 }, []];
+      if (q.sql.startsWith("INSERT INTO purchase_order_year_sequences"))
+        return [{ affectedRows: 2 }, []];
+      if (q.sql.startsWith("SELECT lastNumber FROM purchase_order_year_sequences")) {
+        assert.match(q.sql, /FOR UPDATE$/);
+        return [[{ lastNumber: 55 }], []];
+      }
+      if (q.sql.startsWith("SELECT 1 FROM purchase_order_number_counter")) return [[], []];
       if (q.sql.includes("FROM purchase_order_items"))
         return [[{ id: 99 }], []];
       if (q.sql.includes("FROM users")) return [[], []];
@@ -1005,6 +1012,7 @@ test("purchase creates header and one linked item through existing writers in th
   });
   assert.equal(calls[0].ticketId, 1001);
   assert.equal(calls[0].ticketItemId, 5001);
+  assert.match(calls[0].poNumber, /^PR-\d{4}-0055$/);
   assert.equal(calls[0].status, "pending_review");
   assert.equal(calls[1].length, 1);
   assert.equal(calls[1][0].purchaseOrderId, 88);
@@ -1083,7 +1091,9 @@ test("purchase receipt verifies canonical receipt and rejects changed catalog or
             ],
             [],
           ];
-        if (q.sql.includes("SUM(b.quantity)"))
+        if (q.sql.includes("FROM information_schema.TABLES") && q.sql.includes("emergency_purchase_items"))
+          return [[], []];
+        if (q.sql.includes("FROM inventory_lots l INNER JOIN inventory_lot_balances") && q.sql.includes("SUM("))
           return [[{ quantity: balance }], []];
         throw new Error(q.sql);
       },

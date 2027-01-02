@@ -1,5 +1,6 @@
 import { selectFullIssueLots, type WarehouseLotOption, type WarehouseLotSelection } from "../../../shared/warehouse-lot-selection";
 import { sql } from "drizzle-orm";
+import { getNextPONumber } from "../../services/purchase-order-number";
 import { filterSpecificationLots, specificationAvailableSql } from "../../services/purchase-specification-guards";
 import { loadEmergencyItemStates } from "../../services/emergency-purchases/service";
 import {
@@ -518,13 +519,8 @@ export class ProductionMaterialGateway implements MaterialGateway {
       new Date(date).toISOString().slice(0, 10) !== date
     )
       throw new TeamTicketError("INVALID", "حدد تاريخ الاحتياج الصحيح للشراء");
-    const year = new Date().getFullYear();
-    // Reuse the existing reservation table inside this same transaction; no alternate numbering scheme.
-    const [counter] = (await this.tx.execute(
-      sql`INSERT INTO purchase_order_number_counter (year) VALUES (${year})`
-    )) as [{ insertId: number }];
-    if (!Number(counter?.insertId)) throw new Error("تعذر حجز رقم طلب الشراء");
-    const number = `PR-${year}-${String(counter.insertId).padStart(4, "0")}`,
+    const submittedAt = new Date();
+    const number = await getNextPONumber(this.tx, submittedAt),
       writers = await this.writers();
     const poId = Number(
       await writers.createPurchase(
@@ -534,7 +530,7 @@ export class ProductionMaterialGateway implements MaterialGateway {
           ticketItemId: a.ticketItemId,
           requestedById: this.actor.id,
           status: "pending_review",
-          submittedAt: new Date(),
+          submittedAt,
           siteId: input.location.siteId,
           sectionId: input.location.sectionId,
           assetId: input.location.assetId,

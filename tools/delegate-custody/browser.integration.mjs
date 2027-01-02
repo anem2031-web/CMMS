@@ -162,8 +162,10 @@ test("isolated Chromium, real page and custody API, in-memory fixtures only", as
       await click("مراجعة الكشف");
       await text("تأكيد إصدار الكشف");
       await click("تأكيد إصدار الكشف");
-      await text("D01-001");
       await text("تنزيل PDF");
+      const { statementDate } = db.one("SELECT statementDate FROM custody_statements");
+      const expectedCode = "D01-" + statementDate.slice(2, 4) + "-001";
+      await text(expectedCode);
       expect(mock.files.size).toBe(3);
       expect(db.one("SELECT invoiceCount,netTotal FROM custody_statements")).toMatchObject({
         invoiceCount: 2,
@@ -208,11 +210,11 @@ test("isolated Chromium, real page and custody API, in-memory fixtures only", as
       await page.reload();
       await text("أرشيف الكشوف");
       await page.click('[role="tab"][data-audit-tab="archive"]');
-      await text("D01-001");
-      await page.evaluate(() =>
+      await text(expectedCode);
+      await page.evaluate(code =>
         Array.from(document.querySelectorAll("button"))
-          .find(b => b.innerText.includes("D01-001"))
-          .click()
+          .find(b => b.innerText.includes(code))
+          .click(), expectedCode
       );
       await text("تنزيل PDF");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);

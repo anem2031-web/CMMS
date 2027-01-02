@@ -2130,13 +2130,16 @@ export const purchasePackages = mysqlTable("purchase_packages", {
 	uniqueIndex("purchase_packages_number_idx").on(table.packageNumber),
 ]);
 
-// [PR] عدّاد ترقيم مستقل لطلبات الشراء (2026-09-02). تمت إضافته فعليًا
-// لقاعدة البيانات بنفس نمط عدّادات المشروع المعتمدة. ربطه بمولّد رقم PR
-// سيتم في خطوة مستقلة حتى لا يتغير السلوك التشغيلي الحالي قبل اعتماد الإصلاح.
+// حجوزات الترقيم السابق محفوظة لتجنب إعادة استعمال أرقام الطلبات المحذوفة.
 export const purchaseOrderNumberCounter = mysqlTable("purchase_order_number_counter", {
 	id: int().autoincrement().notNull(),
 	year: int().notNull(),
 	createdAt: timestamp({ mode: 'string' }).default('CURRENT_TIMESTAMP').notNull(),
+});
+
+export const purchaseOrderYearSequences = mysqlTable("purchase_order_year_sequences", {
+	sequenceYear: smallint({ unsigned: true }).notNull().primaryKey(),
+	lastNumber: int({ unsigned: true }).notNull(),
 });
 
 // [PB] عدّاد ترقيم مستقل للحزمة (2026-08-29). AUTO_INCREMENT بقاعدة
